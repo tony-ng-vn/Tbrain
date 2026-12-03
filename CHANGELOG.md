@@ -4,6 +4,16 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.49.0
+
+2026-12-03
+
+**Tools**
+
+- Agents can search archived evidence by keyword through an authenticated HTTP MCP preview while the Mac is offline.
+
+---
+
 ## v0.48.1
 
 2026-09-29
