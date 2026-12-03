@@ -4,6 +4,17 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.49.2
+
+2026-12-03
+
+**Tools**
+
+- The recall benchmark safety test now fails directly when its directory or safety helper is missing instead of passing or skipping.
+- Four more Tbrain database test files now use the shared local environment helper instead of loading the recall and embedding modules.
+
+---
+
 ## v0.49.1
 
 2026-12-03
