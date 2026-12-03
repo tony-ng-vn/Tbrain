@@ -29,6 +29,8 @@ async function search(input) {
   return searchArchive(pool, process.env.TBRAIN_READONLY_SCHEMA || "public", input);
 }
 
-export default {
+const archiveSearchFunction = {
   fetch: createHandler({ token: process.env.TBRAIN_MCP_TOKEN, search }),
 };
+
+export default archiveSearchFunction;
