@@ -4,6 +4,17 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.49.1
+
+2026-12-03
+
+**Tools**
+
+- The test suite runs fewer duplicate checks and reports missing recall files through the tests that actually use them.
+- Database tests that used identical local environment setup now share it.
+
+---
+
 ## v0.49.0
 
 2026-12-03
