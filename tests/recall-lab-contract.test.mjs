@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,14 +11,7 @@ const seedPath = join(lab, "seed.sql");
 const runnerPath = join(lab, "run.mjs");
 const nativePgGraphPath = join(lab, "native-pggraph.sql");
 
-test("the isolated recall lab has schema, seed, and runner files", () => {
-  assert.equal(existsSync(schemaPath), true, "create the lab schema");
-  assert.equal(existsSync(seedPath), true, "create the synthetic fixture");
-  assert.equal(existsSync(runnerPath), true, "create the lab runner");
-});
-
 test("the lab schema models evidence, claims, indexes, resolution paths, and traces", () => {
-  if (!existsSync(schemaPath)) return;
   const sql = readFileSync(schemaPath, "utf8");
 
   for (const table of [
@@ -46,7 +39,6 @@ test("the lab schema models evidence, claims, indexes, resolution paths, and tra
 });
 
 test("the fixture is synthetic, idempotent, and confined to lab tables", () => {
-  if (!existsSync(seedPath)) return;
   const sql = readFileSync(seedPath, "utf8");
   assert.match(sql, /on conflict/i);
   assert.match(sql, /Safford/);
@@ -57,7 +49,6 @@ test("the fixture is synthetic, idempotent, and confined to lab tables", () => {
 });
 
 test("the runner refuses non-sandbox writes and verifies public counts are unchanged", () => {
-  if (!existsSync(runnerPath)) return;
   const source = readFileSync(runnerPath, "utf8");
   assert.match(source, /brain_dev/);
   assert.match(source, /publicBefore/);
@@ -67,8 +58,6 @@ test("the runner refuses non-sandbox writes and verifies public counts are uncha
 });
 
 test("the disposable pgGraph probe uses a named graph and edge-table labels", () => {
-  assert.equal(existsSync(nativePgGraphPath), true, "create the native pgGraph probe");
-  if (!existsSync(nativePgGraphPath)) return;
 
   const sql = readFileSync(nativePgGraphPath, "utf8");
   assert.match(sql, /recall_lab_native\.entities/);

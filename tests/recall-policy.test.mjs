@@ -1,18 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const modulePath = join(root, "experiments", "polygres-recall-lab", "recall-policy.mjs");
 
-test("the recall policy exists as an isolated experiment module", () => {
-  assert.equal(existsSync(modulePath), true, "create the recall policy in the isolated lab");
-});
-
 test("the recall policy classifies supported, missing, blocked, broken, and conflicting states", async () => {
-  if (!existsSync(modulePath)) return;
   const { classifyEpistemicState } = await import(pathToFileURL(modulePath));
   const currentClaim = {
     subject: "doan",
@@ -91,7 +85,6 @@ test("the recall policy classifies supported, missing, blocked, broken, and conf
 });
 
 test("historical claims do not conflict with the current answer", async () => {
-  if (!existsSync(modulePath)) return;
   const { classifyEpistemicState } = await import(pathToFileURL(modulePath));
   const result = classifyEpistemicState({
     asOf: "2026-07-10T00:00:00Z",
@@ -120,7 +113,6 @@ test("historical claims do not conflict with the current answer", async () => {
 });
 
 test("the planner uses reusable operators instead of case-specific source rules", async () => {
-  if (!existsSync(modulePath)) return;
   const { buildRecallPlan } = await import(pathToFileURL(modulePath));
 
   assert.deepEqual(buildRecallPlan({ hasKnownAnchor: false, maxSteps: 7 }), [

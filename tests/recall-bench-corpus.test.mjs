@@ -6,7 +6,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -36,16 +35,7 @@ async function loadFixture() {
   return { generateMemories, buildMemoryIndex, generateQueries, paraphraseOverlapStems, tier };
 }
 
-test("config.mjs and gen-corpus.mjs land as the frozen contract this suite depends on", () => {
-  assert.equal(existsSync(configPath), true, "config.mjs is Track 0's contract; see DESIGN.md section 3.4");
-  assert.equal(existsSync(genCorpusPath), true, "gen-corpus.mjs is Track 2's generator; see DESIGN.md section 3.6");
-});
-
-test("generateMemories is deterministic for a fixed tier", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("generateMemories is deterministic for a fixed tier", async () => {
   const { generateMemories, tier } = await loadFixture();
 
   const runA = [...generateMemories(tier)];
@@ -55,11 +45,7 @@ test("generateMemories is deterministic for a fixed tier", async (t) => {
   assert.deepEqual(runA, runB, "same tier/config must produce byte-identical output (DESIGN.md section 1)");
 });
 
-test("memory records match the documented shape and are dense-id (DESIGN.md section 3.1)", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("memory records match the documented shape and are dense-id (DESIGN.md section 3.1)", async () => {
   const { generateMemories, tier } = await loadFixture();
   const memories = [...generateMemories(tier)];
   const seenIds = new Set();
@@ -100,11 +86,7 @@ test("memory records match the documented shape and are dense-id (DESIGN.md sect
   );
 });
 
-test("generated queries carry a solvable certificate and only target real memory ids (DESIGN.md section 4.2)", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("generated queries carry a solvable certificate and only target real memory ids (DESIGN.md section 4.2)", async () => {
   const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
 
   const memories = [...generateMemories(tier)];
@@ -129,11 +111,7 @@ test("generated queries carry a solvable certificate and only target real memory
 // does not, every range-filtered lane returns NULL for that target and the
 // query is unsolvable by the one mechanism the family exists to test -- which
 // reads as "the filter did not help" rather than "the range is wrong".
-test("date_filter targets fall inside the range their own query declares", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("date_filter targets fall inside the range their own query declares", async () => {
   const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
   const memories = [...generateMemories(tier)];
   const index = buildMemoryIndex(memories);
@@ -163,11 +141,7 @@ test("date_filter targets fall inside the range their own query declares", async
 // --self-check prints these overlaps; nothing asserted them, and an assertion
 // is what stops a future frame-table edit from quietly reintroducing a shared
 // stem and turning the family back into a lexical test.
-test("paraphrase_nolex queries share zero content stems with their target (DESIGN.md 4.2 rule 4)", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("paraphrase_nolex queries share zero content stems with their target (DESIGN.md 4.2 rule 4)", async () => {
   const { generateMemories, buildMemoryIndex, generateQueries, paraphraseOverlapStems, tier } = await loadFixture();
   const memories = [...generateMemories(tier)];
   const index = buildMemoryIndex(memories);
@@ -197,11 +171,7 @@ test("paraphrase_nolex queries share zero content stems with their target (DESIG
 // Zero stem overlap is satisfiable by unrelated text -- that is exactly what
 // the previous ABSTRACT_* implementation did -- so this pins the other half:
 // both sides come from one frame, and the query only names slots the body kept.
-test("paraphrase_nolex queries verbalize the same frame their target was rendered from", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("paraphrase_nolex queries verbalize the same frame their target was rendered from", async () => {
   const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
   const { PARAPHRASE_DOMAINS } = await import(pathToFileURL(join(benchRoot, "lib", "lexicon.mjs")));
   const memories = [...generateMemories(tier)];
@@ -243,11 +213,7 @@ test("paraphrase_nolex queries verbalize the same frame their target was rendere
 // node invocations agreeing is the check that actually covers the RNG call
 // sites -- and those moved when the confusion-set families switched to a
 // shared fork label.
-test("generateMemories is deterministic ACROSS processes, not just within one", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("generateMemories is deterministic ACROSS processes, not just within one", async () => {
   const script = `
     const { generateMemories } = await import(${JSON.stringify(pathToFileURL(genCorpusPath).href)});
     const { resolveTier } = await import(${JSON.stringify(pathToFileURL(configPath).href)});
@@ -267,11 +233,7 @@ test("generateMemories is deterministic ACROSS processes, not just within one", 
 // trigram-lane bound in gen-corpus.mjs is only sound if these sets match what
 // Postgres builds, and the previous implementation padded the whole string
 // once -- inventing cross-word trigrams like "e s" that pg never produces.
-test("charTrigrams matches pg_trgm's show_trgm, which every trigram bound rests on", async (t) => {
-  if (!existsSync(genCorpusPath)) {
-    t.skip("gen-corpus.mjs not landed yet");
-    return;
-  }
+test("charTrigrams matches pg_trgm's show_trgm, which every trigram bound rests on", async () => {
   const { charTrigrams, wordSimilarityBounds } = await import(pathToFileURL(genCorpusPath));
 
   // show_trgm('the skilet and garlic') on Postgres 17 with pg_trgm:
@@ -309,10 +271,6 @@ test("charTrigrams matches pg_trgm's show_trgm, which every trigram bound rests 
 test("quality50k: anchor resampling converges the corpus to fully solvable, and its evidence lands in both the stats and the written queries", async (t) => {
   if (!HEAVY) {
     t.skip(HEAVY_SKIP);
-    return;
-  }
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
     return;
   }
   const { generateMemories, buildMemoryIndex, generateQueries, getRepairStats } = await import(pathToFileURL(genCorpusPath));
@@ -377,10 +335,6 @@ test("quality50k: anchor resampling is split-order-independent -- '--split test'
     t.skip(HEAVY_SKIP);
     return;
   }
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
   const scriptFor = (splits) => `
     const { generateMemories, buildMemoryIndex, generateQueries } = await import(${JSON.stringify(pathToFileURL(genCorpusPath).href)});
     const { resolveTier } = await import(${JSON.stringify(pathToFileURL(configPath).href)});
@@ -413,11 +367,7 @@ test("quality50k: anchor resampling is split-order-independent -- '--split test'
 // Re-targeting (DESIGN.md 4.3.1's repair loop, calibration decision 2026-08-24):
 // when re-verbalizing cannot converge a query, the repair loop points it at a
 // DIFFERENT memory instead. Pure function, no database and no embedding model.
-test("retargetQuery moves a query onto a different member of its own confusion set", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("retargetQuery moves a query onto a different member of its own confusion set", async () => {
   const { retargetQuery } = await import(pathToFileURL(genCorpusPath));
   const { PEOPLE } = await import(pathToFileURL(join(benchRoot, "lib", "lexicon.mjs")));
   const tier = { name: "smoke1k" };
@@ -461,11 +411,7 @@ test("retargetQuery moves a query onto a different member of its own confusion s
     "the re-targeted range must still contain its own new target");
 });
 
-test("retargetQuery refuses the families that have no honest re-target", async (t) => {
-  if (!existsSync(genCorpusPath) || !existsSync(configPath)) {
-    t.skip("gen-corpus.mjs / config.mjs not landed yet");
-    return;
-  }
+test("retargetQuery refuses the families that have no honest re-target", async () => {
   const { retargetQuery } = await import(pathToFileURL(genCorpusPath));
   const index = { byId: new Map() };
   for (const family of ["near_dup", "rare_token", "typo_noisy", "partial_ref"]) {
