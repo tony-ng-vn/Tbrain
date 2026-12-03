@@ -5,8 +5,9 @@
 // allowlist -> DB exclusions -> CLI verbs -> episodes + evidence.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
@@ -575,15 +576,3 @@ test("a chunk flushes early once its pending raw bytes cross the size cap, even 
     rmSync(home, { recursive: true, force: true });
   }
 });
-
-function loadEnvLocal() {
-  try {
-    const text = readFileSync(join(here, "..", ".env.local"), "utf8");
-    for (const line of text.split("\n")) {
-      const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (match && !(match[1] in process.env)) process.env[match[1]] = match[2];
-    }
-  } catch {
-    // no .env.local; rely on the environment
-  }
-}

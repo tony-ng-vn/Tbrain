@@ -4,12 +4,9 @@
 // transaction that always rolls back.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import pg from "pg";
 
-const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal();
 
 function vectorLiteral(dim, fill = 0.1) {
@@ -175,15 +172,3 @@ test("retrieval schema: embedding and full-text columns", async (t) => {
     return ep.rows[0].id;
   }
 });
-
-function loadEnvLocal() {
-  try {
-    const text = readFileSync(join(here, "..", ".env.local"), "utf8");
-    for (const line of text.split("\n")) {
-      const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (match && !(match[1] in process.env)) process.env[match[1]] = match[2];
-    }
-  } catch {
-    // no .env.local; rely on the environment
-  }
-}

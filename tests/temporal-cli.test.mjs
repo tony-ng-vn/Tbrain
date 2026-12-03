@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
@@ -82,15 +82,3 @@ test("temporal CLI appends a deadline and completion without rewriting the node"
     await client.end();
   }
 });
-
-function loadEnvLocal() {
-  try {
-    const text = readFileSync(join(root, ".env.local"), "utf8");
-    for (const line of text.split("\n")) {
-      const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (match && !(match[1] in process.env)) process.env[match[1]] = match[2];
-    }
-  } catch {
-    // no .env.local; rely on the environment
-  }
-}
