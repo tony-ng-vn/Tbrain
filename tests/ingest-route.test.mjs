@@ -32,7 +32,6 @@ test("runIngest surfaces a subprocess failure as a structured error, never throw
     const err = new Error("no ingest config at ~/.fuzzy-brain/ingest.json; create it with at least an allowlist");
     throw err;
   };
-  await assert.doesNotReject(() => runIngest(fakeExec));
   const result = await runIngest(fakeExec);
   assert.equal(result.ok, false);
 });

@@ -16,15 +16,6 @@ function cli(args, extra = {}) {
   }));
 }
 
-test("CLI help and invalid argument feedback work without a reachable database", () => {
-  const help = cli(["--help"]);
-  assert.equal(help.state, "help");
-  assert.match(JSON.stringify(help), /evidence|--offset/);
-  for (const args of [["unknown"], ["search", "clue", "--limit", "0"], ["search", "clue", "--invented", "x"]]) {
-    assert.throws(() => cli(args), error => /invalid/.test(error.stderr) && !/unavailable/.test(error.stderr));
-  }
-});
-
 test("portable validation explains which field failed without echoing its value", () => {
   const dir = mkdtempSync(join(tmpdir(), "agent-cli-"));
   try {

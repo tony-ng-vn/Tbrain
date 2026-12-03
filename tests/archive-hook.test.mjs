@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -33,7 +33,6 @@ test("archives the transcript into the project-slug directory", () => {
       { FUZZY_BRAIN_HOME: home },
     );
     const archived = join(home, "session-archive", "claude-code", "-Users-tony-Desktop-fuzzy-brain", "abc-123.jsonl");
-    assert.ok(existsSync(archived), "transcript must be copied into the archive");
     assert.equal(readFileSync(archived, "utf8"), '{"type":"user"}\n');
   } finally {
     rmSync(home, { recursive: true, force: true });

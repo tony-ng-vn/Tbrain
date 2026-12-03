@@ -110,7 +110,7 @@ test("resolveNodePath falls back to process.execPath only when nothing stable ex
   assert.equal(selected, "/it/self");
 });
 
-test("replaceTomlTable replaces the table in place and leaves every other table byte-for-byte untouched", () => {
+test("replaceTomlTable replaces a table in place, preserves other tables, and is idempotent", () => {
   const body = ["[mcp_servers.fuzzy-brain]", 'command = "/Users/tony/.fuzzy-brain/bin/brain-run"', 'args = ["fuzzy-brain-mcp.mjs"]'].join("\n");
   const once = replaceTomlTable(CODEX_FIXTURE, "mcp_servers.fuzzy-brain", body);
 
@@ -120,13 +120,7 @@ test("replaceTomlTable replaces the table in place and leaves every other table 
   assert.match(once, /Bearer napi_FAKETOKEN12345/);
   assert.match(once, /\[mcp_servers\.openaiDeveloperDocs\]/);
   assert.match(once, /\[mcp_servers\.node_repl\.env\]\nFOO = "bar"/);
-});
-
-test("replaceTomlTable is idempotent: a second identical call reproduces the first call's output byte-for-byte", () => {
-  const body = ["[mcp_servers.fuzzy-brain]", 'command = "/Users/tony/.fuzzy-brain/bin/brain-run"', 'args = ["fuzzy-brain-mcp.mjs"]'].join("\n");
-  const once = replaceTomlTable(CODEX_FIXTURE, "mcp_servers.fuzzy-brain", body);
-  const twice = replaceTomlTable(once, "mcp_servers.fuzzy-brain", body);
-  assert.equal(twice, once);
+  assert.equal(replaceTomlTable(once, "mcp_servers.fuzzy-brain", body), once);
 });
 
 test("replaceTomlTable appends the table when it is missing, and stays idempotent once appended", () => {

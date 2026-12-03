@@ -23,11 +23,6 @@ test("database schema and constraints", async (t) => {
       assert.equal(rows[0].exists, true, "run npm run db:migrate to create the sandbox schema");
     });
 
-    await t.test("connection is healthy", async () => {
-      const { rows } = await client.query("select 1 as ok");
-      assert.equal(rows[0].ok, 1);
-    });
-
     await t.test("nodes and edges round-trip inside a transaction", async () => {
       await client.query("begin");
       try {

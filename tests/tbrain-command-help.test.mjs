@@ -13,6 +13,8 @@ function cli(args) {
 
 test("every portable command explains its use without storage or input files", () => {
   const general = JSON.parse(cli(["--help"]).stdout);
+  assert.equal(general.state, "help");
+  assert.ok(general.commands.some(usage => usage.startsWith("evidence ")));
   for (const usage of general.commands) {
     const command = usage.split(" ")[0];
     for (const args of [[command, "--help"], ["help", command]]) {
@@ -46,13 +48,16 @@ test("file commands expose the actual JSON format without reading a supplied fil
   assert.equal(evidence.input_schema.properties.text_offset.maximum, Number.MAX_SAFE_INTEGER);
 });
 
-test("unknown commands remain invalid and point to offline help without echoing input", () => {
-  for (const args of [["PRIVATE_UNKNOWN", "--help"], ["help", "PRIVATE_UNKNOWN"], ["search", "PRIVATE_QUERY", "--limit", "0"]]) {
+test("invalid commands and options point to offline help without echoing input", () => {
+  for (const args of [
+    ["PRIVATE_UNKNOWN"], ["PRIVATE_UNKNOWN", "--help"], ["help", "PRIVATE_UNKNOWN"],
+    ["search", "PRIVATE_QUERY", "--limit", "0"], ["search", "PRIVATE_QUERY", "--invented", "PRIVATE_VALUE"],
+  ]) {
     const result = cli(args);
     assert.equal(result.status, 1);
     const failure = JSON.parse(result.stderr);
     assert.equal(failure.error.code, "invalid");
     assert.match(failure.error.help, /--help/);
-    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE/);
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE|unavailable|ECONNREFUSED/);
   }
 });

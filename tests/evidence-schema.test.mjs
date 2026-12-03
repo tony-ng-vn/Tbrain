@@ -448,7 +448,6 @@ test("add-episode CLI: the array form commits each episode in its own transactio
       // exchange mid-call (EPIPE, 2026-07-16) -- no caller reads raw from a
       // batch result, so the array form's success shape is deliberately slim.
       assert.deepEqual(Object.keys(results[0]).sort(), ["evidence_count", "id", "source_locator"]);
-      assert.equal(results[0].raw, undefined);
     });
 
     await t.test("the mid-array invalid episode errors in its own slot, not its neighbors'", () => {

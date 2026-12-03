@@ -60,20 +60,12 @@ test("evidence store fidelity: a hand-inserted sample round-trips intact", async
       [episodeId, sensitiveStart, sensitiveStart + SENSITIVE_TEXT.length],
     );
 
-    await t.test("counts reconcile", async () => {
-      const { rows } = await client.query("select count(*)::int as n from brain_dev.evidence where episode_id = $1", [
-        episodeId,
-      ]);
-      assert.equal(rows[0].n, 3);
-    });
-
     await t.test("non-redacted quotes are byte-for-byte identical to what was inserted", async () => {
       const { rows } = await client.query(
         "select quote from brain_dev.evidence where episode_id = $1 and redaction_reason is null order by start_offset",
         [episodeId],
       );
-      assert.equal(rows[0].quote, REAL_QUOTE_ONE);
-      assert.equal(rows[1].quote, REAL_QUOTE_TWO);
+      assert.deepEqual(rows.map(row => row.quote), [REAL_QUOTE_ONE, REAL_QUOTE_TWO]);
     });
 
     await t.test("occurred_at and ingested_at are both populated and meaningfully distinct", async () => {
