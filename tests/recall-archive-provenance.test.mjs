@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { recall } from "../scripts/recall.mjs";
 import { randomUUID } from "node:crypto";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
-import { loadEnvLocal } from "../scripts/recall.mjs";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 

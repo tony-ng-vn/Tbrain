@@ -3,7 +3,7 @@
 // discipline, applied to the bench tree instead of scripts/.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,13 +19,7 @@ const FORBIDDEN_PATTERNS = [/(?<!BENCH_)DATABASE_URL/, /\.env\.local/];
 const SKIP_DIRS = new Set([".data", ".out", "node_modules"]);
 
 function walkMjsFiles(dir, out = []) {
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out; // benchRoot itself may not exist yet on a fresh checkout of this branch
-  }
-  for (const entry of entries) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walkMjsFiles(full, out);
@@ -36,6 +30,7 @@ function walkMjsFiles(dir, out = []) {
 
 test("no .mjs file under experiments/recall-bench references DATABASE_URL or .env.local, outside lib/safety.mjs", () => {
   const files = walkMjsFiles(benchRoot);
+  assert.ok(files.length > 0, "expected recall-bench .mjs files to audit");
   const offenders = [];
 
   for (const file of files) {
@@ -54,12 +49,7 @@ test("no .mjs file under experiments/recall-bench references DATABASE_URL or .en
   );
 });
 
-test("assertBenchTarget accepts only 127.0.0.1|localhost:55433/recallbench", async (t) => {
-  if (!existsSync(safetyPath)) {
-    t.skip("lib/safety.mjs not landed yet (Track 0)");
-    return;
-  }
-
+test("assertBenchTarget accepts only 127.0.0.1|localhost:55433/recallbench", async () => {
   const { assertBenchTarget } = await import(pathToFileURL(safetyPath));
 
   assert.doesNotThrow(() => assertBenchTarget("postgres://bench:bench@127.0.0.1:55433/recallbench"));

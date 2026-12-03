@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
-import { loadEnvLocal } from "../scripts/recall.mjs";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
 loadEnvLocal();

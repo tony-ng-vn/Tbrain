@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
-import { loadEnvLocal } from "../scripts/recall.mjs";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
 loadEnvLocal();
