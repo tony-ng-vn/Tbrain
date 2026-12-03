@@ -3,8 +3,8 @@
 // only, every test wrapped in a transaction that always rolls back.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
@@ -448,7 +448,6 @@ test("add-episode CLI: the array form commits each episode in its own transactio
       // exchange mid-call (EPIPE, 2026-07-16) -- no caller reads raw from a
       // batch result, so the array form's success shape is deliberately slim.
       assert.deepEqual(Object.keys(results[0]).sort(), ["evidence_count", "id", "source_locator"]);
-      assert.equal(results[0].raw, undefined);
     });
 
     await t.test("the mid-array invalid episode errors in its own slot, not its neighbors'", () => {
@@ -490,15 +489,3 @@ test("add-episode CLI: the array form commits each episode in its own transactio
     await client.end();
   }
 });
-
-function loadEnvLocal() {
-  try {
-    const text = readFileSync(join(here, "..", ".env.local"), "utf8");
-    for (const line of text.split("\n")) {
-      const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (match && !(match[1] in process.env)) process.env[match[1]] = match[2];
-    }
-  } catch {
-    // no .env.local; rely on the environment
-  }
-}

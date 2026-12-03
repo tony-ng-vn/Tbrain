@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,15 +31,3 @@ test("recall lab evidence offsets exactly bound their quoted text", async () => 
     await client.end();
   }
 });
-
-function loadEnvLocal() {
-  try {
-    const text = readFileSync(join(root, ".env.local"), "utf8");
-    for (const line of text.split("\n")) {
-      const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (match && !(match[1] in process.env)) process.env[match[1]] = match[2];
-    }
-  } catch {
-    // No local env file; rely on the process environment.
-  }
-}

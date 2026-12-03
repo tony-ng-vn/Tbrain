@@ -1,18 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const playbookPath = join(root, "docs", "playbooks", "fuzzy-brain-recall-playbook.html");
 
-test("the Fuzzy Brain recall playbook exists", () => {
-  assert.equal(existsSync(playbookPath), true, "create the standalone HTML playbook");
-});
-
 test("the playbook is a self-contained, accessible field manual", () => {
-  if (!existsSync(playbookPath)) return;
   const html = readFileSync(playbookPath, "utf8");
   assert.match(html, /<!doctype html>/i);
   assert.equal((html.match(/<main\b/gi) ?? []).length, 1);
@@ -44,7 +39,6 @@ test("the playbook is a self-contained, accessible field manual", () => {
 });
 
 test("the traversal demo has explicit controls and valid scenario data", () => {
-  if (!existsSync(playbookPath)) return;
   const html = readFileSync(playbookPath, "utf8");
   for (const id of ["trace-play", "trace-pause", "trace-step", "trace-reset", "trace-log"]) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
