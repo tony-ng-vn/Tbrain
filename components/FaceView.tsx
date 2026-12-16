@@ -26,8 +26,8 @@ type FaceAsset = {
 const GHOST_COLOR = 0x787878; // rgb(120, 120, 120)
 const GHOST_OPACITY = 0.15;
 
-// Scene constants ported verbatim from tools/face-scatter.html, the ratified
-// render reference. FRUSTUM is the vertical world extent; horizontal scales with
+// The approved reference is tools/face-scatter.html at 5a41963.
+// FRUSTUM is the vertical world extent. Horizontal scales with
 // aspect. An orthographic camera is load-bearing: perspective would break the
 // head-on alignment that makes the reveal work.
 const FRUSTUM = 2.2;
