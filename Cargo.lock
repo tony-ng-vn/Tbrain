@@ -760,21 +760,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "tbrain-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "unicode-normalization",
-]
-
-[[package]]
 name = "tbrain-graph"
 version = "0.1.0"
 dependencies = [
  "native-tls",
  "postgres",
  "postgres-native-tls",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

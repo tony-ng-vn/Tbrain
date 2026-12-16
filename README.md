@@ -29,7 +29,12 @@ Open [http://localhost:3010](http://localhost:3010).
 
 ## Brain tools
 
-See [local snapshot search](docs/snapshot.md) for optional offline Rust search, draft previews and paths through approved connections.
+The [offline snapshot experiment](docs/snapshot.md) is archived.
+Build the live workers with `cargo build --release --locked -p tbrain-graph`.
+Each optional Rust handler has a separate switch in `.env.example`.
+Restart the application after changing a switch.
+For rollback, unset the corresponding switch and restart.
+Check receipts before retrying a write with an uncertain result.
 
 ```bash
 node scripts/brain.mjs index

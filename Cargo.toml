@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/tbrain-core", "crates/tbrain-graph"]
+members = ["crates/tbrain-graph"]
 resolver = "2"
 
 [workspace.lints.rust]
