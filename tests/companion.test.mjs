@@ -8,6 +8,7 @@ import {
   buildSystemPrompt,
   extractDrafts,
   renderBrainSnapshot,
+  readCompanionContext,
   runCompanionTurn,
 } from "../lib/companion.ts";
 
@@ -52,8 +53,10 @@ test("renderBrainSnapshot caps a pathological node instead of shipping it whole"
 });
 
 test("buildSystemPrompt embeds the style guide and the no-tools contract", () => {
-  const prompt = buildSystemPrompt([NODE], [], "STYLE-GUIDE-MARKER");
+  const prompt = buildSystemPrompt("STYLE-GUIDE-MARKER");
   assert.match(prompt, /STYLE-GUIDE-MARKER/);
+  assert.doesNotMatch(prompt, /whole brain|remembers everything/);
+  assert.match(prompt, /only the latest reference/);
   assert.match(prompt, /Tools are switched off/);
   assert.match(prompt, /brain-node/);
 });
@@ -109,7 +112,7 @@ test("extractDrafts strips a connection with a blank why instead of offering it"
   assert.equal(drafts[0].connections.length, 0);
 });
 
-test("a new session spawns claude default-closed: empty tool set, no slash commands, snapshot aboard", async () => {
+test("a new session spawns claude default-closed: empty tool set, no slash commands, static instructions aboard", async () => {
   let seen;
   const execFn = async (cmd, args, opts) => {
     seen = { cmd, args, opts };
@@ -197,7 +200,7 @@ test("a resumed session must be one this route minted, and skips the system prom
   const resumed = await runCompanionTurn({ message: "again", sessionId: first.sessionId }, { execFn });
   assert.equal(resumed.ok, true);
   assert.equal(seen[seen.indexOf("--resume") + 1], first.sessionId);
-  assert.ok(!seen.includes("--append-system-prompt"), "resume must not resend the brain");
+  assert.ok(!seen.includes("--append-system-prompt"), "resume should retain the static instructions");
 });
 
 test("a second turn while one is running comes back busy instead of racing", async () => {
@@ -291,4 +294,55 @@ test("the companion preserves exact user turns and excludes assistant text and o
   assert.deepEqual(next.drafts.map(d => d.raw), [turn]);
   const other = await ask("new", null, draftReply(turn), "other-session");
   assert.deepEqual(other.drafts, []);
+});
+
+test("long stories leave room for the latest story and approved reasons", () => {
+  const nodes = Array.from({ length: 60 }, (_, i) => ({
+    ...NODE, id: String(i), title: "Story " + i, raw: "x".repeat(9000),
+    created_at: new Date(Date.UTC(2026, 0, i + 1)),
+  }));
+  const text = renderBrainSnapshot(nodes, [{ source: "59", target: "0", why: "revised the plan" }]);
+  assert.ok(text.length < 20_000);
+  assert.match(text, /Story 59/);
+  assert.match(text, /revised the plan/);
+  assert.match(text, /partial/i);
+});
+
+test("a resumed turn gets fresh context and cannot quote it as Tony's message", async () => {
+  const sent = [];
+  let body = "early version", why = "first reason";
+  const searches = [];
+  const db = { query: async (_, params) => {
+    searches.push(params[0]);
+    return { rows: [{ nodes: [{ ...NODE, body }], edges: [{ ...EDGE, why }] }] };
+  } };
+  const deps = {
+    systemPrompt: () => buildSystemPrompt("style"),
+    context: text => readCompanionContext(db, text),
+    execFn: async (_, args) => {
+      sent.push(args);
+      return { stdout: okPayload(draftReply(body), "fresh-context-session") };
+    },
+  };
+  const first = await runCompanionTurn({ message: "vision" }, deps);
+  assert.equal(first.ok, true);
+  body = "edited version";
+  why = "revised reason";
+  const second = await runCompanionTurn({ message: "and now?", sessionId: first.sessionId }, deps);
+  assert.deepEqual(second.drafts, []);
+  assert.equal(searches.length, 2);
+  assert.match(searches[1], /vision/);
+  assert.match(searches[1], /now/);
+  assert.equal(JSON.parse(sent[1].at(-1)).message, "and now?");
+  assert.match(sent[0].at(-1), /early version/);
+  assert.match(sent[0].at(-1), /first reason/);
+  assert.match(sent[1].at(-1), /edited version/);
+  assert.match(sent[1].at(-1), /revised reason/);
+  assert.doesNotMatch(sent[1].at(-1), /early version|first reason/);
+  assert.equal(sent[1][sent[1].indexOf("--tools") + 1], "");
+  const failed = await runCompanionTurn({ message: "again", sessionId: first.sessionId }, {
+    ...deps, context: async () => { throw new Error("offline"); },
+  });
+  assert.equal(failed.unavailable, true);
+  assert.equal(sent.length, 2, "do not ask the model to answer from stale data");
 });

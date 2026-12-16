@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { buildSystemPrompt, runCompanionTurn } from "@/lib/companion";
+import { buildSystemPrompt, readCompanionContext, runCompanionTurn } from "@/lib/companion";
 
 // A single turn is one paste at most; anything past this is a mistake or an
 // accident, and it would be paid for on every later turn in the session.
@@ -62,25 +62,13 @@ export async function POST(request: Request) {
   }
   const resumeId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : null;
 
-  // Only a new session pays for the snapshot; a resumed one already holds it.
-  let systemPrompt = () => "";
-  if (!resumeId) {
-    try {
-      const [nodes, edges, styleGuide] = await Promise.all([
-        pool.query("select id, type, title, body, raw, created_at from nodes order by created_at"),
-        pool.query("select source, target, why from edges order by created_at"),
-        loadStyleGuide(),
-      ]);
-      systemPrompt = () => buildSystemPrompt(nodes.rows, edges.rows, styleGuide);
-    } catch (err) {
-      console.error("[companion] could not load the brain:", err);
-      return NextResponse.json({ error: "Cannot reach the brain right now." }, { status: 503 });
-    }
-  }
-
-  const result = await runCompanionTurn({ message, sessionId: resumeId }, { systemPrompt });
+  const style = resumeId ? "" : await loadStyleGuide();
+  const result = await runCompanionTurn({ message, sessionId: resumeId }, {
+    systemPrompt: () => buildSystemPrompt(style),
+    context: text => readCompanionContext(pool, text),
+  });
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.busy ? 409 : 502 });
+    return NextResponse.json({ error: result.error }, { status: result.busy ? 409 : result.unavailable ? 503 : 502 });
   }
   return NextResponse.json(
     { reply: result.reply, drafts: result.drafts, sessionId: result.sessionId },
