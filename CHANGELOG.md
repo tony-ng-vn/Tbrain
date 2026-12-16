@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.4
+
+2026-12-16
+
+**Tools**
+
+- Reserve space for eligible contradictory stories and archive corrections, and report incomplete conflict checks.
+
 ## v0.52.3
 
 2026-12-16
