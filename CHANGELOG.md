@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.1
+
+2026-12-16
+
+**API**
+
+- Refresh the partial story and approved connection context on every companion turn.
+
 ## v0.52.0
 
 2026-12-16

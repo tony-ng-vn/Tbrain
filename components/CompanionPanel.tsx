@@ -121,8 +121,8 @@ export default function CompanionPanel({
       <div ref={scrollRef} style={styles.scroll}>
         {turns.length === 0 && !thinking && (
           <p style={{ fontSize: 13, opacity: 0.45, lineHeight: 1.6 }}>
-            Say what is on your mind. The companion holds the whole brain; when something is worth
-            keeping it will propose a node, and nothing is saved until you say so.
+            Say what is on your mind. The companion sees a selection of saved stories and connections.
+            You choose what to save.
           </p>
         )}
         {turns.map((turn, i) => (
