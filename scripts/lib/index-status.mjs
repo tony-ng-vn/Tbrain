@@ -1,3 +1,4 @@
+import { NODE_EMBEDDING_CONFIG } from "./embeddings.mjs";
 import { z } from "zod";
 import { schemaTables } from "../brain.mjs";
 
@@ -44,12 +45,14 @@ export async function indexStatus(client, schema, input = {}) {
   const tables = schemaTables(schema);
   const selected = Boolean(scope.source_id || scope.receipt_id);
   const filter = episodeId ? " where v.episode_id=$1" : scope.source_id ? " where e.source_id=$1" : "";
-  const params = selected ? [episodeId ?? scope.source_id] : [];
+  const params = [selected ? episodeId ?? scope.source_id : NODE_EMBEDDING_CONFIG];
   const count = "count(*)::int as total, count(embedding)::int as indexed, count(*) filter (where embedding is null)::int as pending";
   // Read both counts in one statement so a concurrent sweep cannot split the snapshot.
   const result = await client.query(`select 'evidence' as layer, ${count}
     from ${tables.evidence} v join ${tables.episodes} e on e.id=v.episode_id${filter}
-    ${selected ? "" : `union all select 'nodes', ${count} from ${tables.nodes}`}`, params);
+    ${selected ? "" : `union all select 'nodes', count(*)::int,
+      count(*) filter (where embedding is not null and embedding_config=$1)::int,
+      count(*) filter (where embedding is null or embedding_config is distinct from $1)::int from ${tables.nodes}`}`, params);
   const counts = layer => {
     const row = result.rows.find(row => row.layer === layer);
     return row ? { total: row.total, indexed: row.indexed, pending: row.pending } : null;
@@ -61,7 +64,7 @@ export async function indexStatus(client, schema, input = {}) {
     scope, evidence, nodes, text_search_available: total > 0,
     semantic_index: {
       state: !total ? "empty" : pending ? "pending" : "complete",
-      note: "Stored vectors enable semantic matching but do not guarantee useful results. Exact source reads and text search do not require vectors.",
+      note: "Nodes with missing or incompatible vector provenance are pending. Stored vectors enable semantic matching but do not guarantee useful results. Exact source reads and text search do not require vectors.",
     },
   };
 }

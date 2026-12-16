@@ -114,6 +114,9 @@ const CHAR_CAP_OVERRIDE = Number.parseInt(process.env.EMBEDDING_CHAR_CAP ?? "", 
 export const EMBED_CHAR_CAP =
   Number.isInteger(CHAR_CAP_OVERRIDE) && CHAR_CAP_OVERRIDE > 0 ? CHAR_CAP_OVERRIDE : 2048;
 
+// Bump the recipe when node text composition, task prefix, or pooling changes.
+export const NODE_EMBEDDING_CONFIG = [MODEL_ID, WEIGHTS_DTYPE, EMBEDDING_DIM, EMBED_CHAR_CAP, "node-v1"].join(":");
+
 let extractorPromise = null;
 function loadExtractor() {
   // fp32 weights: reference quality, and now also the measured choice. q8 was
