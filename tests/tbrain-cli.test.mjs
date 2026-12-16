@@ -1,54 +1,67 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
+import { tempDirectory } from "./helpers/temp-directory.mjs";
+import { sandbox, offline } from "./helpers/transport.mjs";
+import { searchArchive } from "../scripts/lib/tbrain-store.mjs";
 
 loadEnvLocal();
-test("portable transfer crosses real CLI and fresh process boundaries", async t => {
-  const database=await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const dir=mkdtempSync(join(tmpdir(),"tbrain-cli-")); const path=join(dir,"day.json");
-  const sourceId=randomUUID(); const input=fixture({source_id:sourceId,source_key:randomUUID()});
-  writeFileSync(path,JSON.stringify(input),{mode:0o600});
-  const env={...process.env,DATABASE_URL:database.url,DATABASE_URL_DEV:database.url,BRAIN_SCHEMA:"brain_dev",TBRAIN_ALLOWED_SOURCE_IDS:sourceId};
-  const run=(args,e=env)=>JSON.parse(execFileSync(process.execPath,["scripts/tbrain.mjs",...args],{env:e,encoding:"utf8",timeout:10000,stdio:["ignore","pipe","pipe"]}));
-  const client=database.client;
-  try {
-    await client.query("insert into brain_dev.sources(id,kind,label) values($1,'tbrain_cli_test',$2)",[sourceId,sourceId]);
-    await t.test("validate prepares without needing database",()=>{
-      const result=run(["validate",path],{...env,DATABASE_URL:"postgresql://invalid:1/no"});
-      assert.equal(result.state,"prepared"); assert.equal(result.saved,false);
-    });
-    await t.test("import requires explicit authorization",()=>{
-      assert.throws(()=>run(["import",path]),e=>e.status!==0 && /unauthorized/.test(e.stderr.toString()));
-    });
-    let receipt;
-    await t.test("one authorized invocation imports a day",()=>{
-      receipt=run(["import",path,"--authorize"]); assert.equal(receipt.state,"committed");
-    });
-    await t.test("new process verifies persistence and original speaker",()=>{
-      const verified=run(["verify",receipt.id]); assert.equal(verified.state,"verified");
-      assert.equal(verified.receipt.id,receipt.id);
-      const read=run(["read",receipt.id]); assert.equal(read.messages[0].role,"user");
-    });
-    await t.test("timeout-equivalent retry returns the existing receipt",()=>{
-      assert.equal(run(["import",path,"--authorize"]).id,receipt.id);
-    });
-    await t.test("CLI source consent matches whitespace-tolerant server configuration",()=>{
-      assert.equal(run(["import",path,"--authorize"],{...env,TBRAIN_ALLOWED_SOURCE_IDS:` ${sourceId}, `}).id,receipt.id);
-    });
-    await t.test("conflicting content causes nonzero safe error",()=>{
-      input.messages[0].text="Private test conflict payload";writeFileSync(path,JSON.stringify(input));
-      assert.throws(()=>run(["import",path,"--authorize"]),e=>e.status!==0 && /conflict/.test(e.stderr.toString()) && !e.stderr.toString().includes(input.messages[0].text));
-    });
-    await t.test("database outage is not reported as no matches",()=>{
-      assert.throws(()=>run(["search","pottery"],{...env,DATABASE_URL:"postgresql://127.0.0.1:1/no"}),e=>e.status!==0 && /unavailable/.test(e.stderr.toString()));
-    });
-  } finally {await database.close();rmSync(dir,{recursive:true,force:true});}
+
+test("portable CLI validates offline, imports only with consent and reads by source and role", async t => {
+  const { cli, portable, env, db } = await sandbox(t);
+  const path = join(tempDirectory(t), "day.json");
+  const write = input => writeFileSync(path, JSON.stringify(input), { mode: 0o600 });
+  const unavailable = { DATABASE_URL: offline, DATABASE_URL_DEV: offline };
+  const source_id = cli("add-source", { kind: "test", label: "CLI" }).id;
+  env.TBRAIN_ALLOWED_SOURCE_IDS = source_id;
+  const packet = fixture({ source_id });
+  packet.messages[1].text = "Pottery remains a possibility.";
+  const invalid = structuredClone(packet);
+  invalid.messages[0].at = "PRIVATE_BAD_DATE";
+  write(invalid);
+  assert.throws(() => portable(["validate", path], unavailable), error => {
+    const result = JSON.parse(error.stderr);
+    assert.equal(result.saved, false);
+    assert.ok(result.issues.some(issue => issue.path === "messages.0.at"));
+    assert.doesNotMatch(error.stderr, /PRIVATE_BAD_DATE/);
+    return true;
+  });
+  write(packet);
+  const validated = portable(["validate", path], unavailable);
+  assert.equal(validated.state, "prepared");
+  assert.equal(validated.saved, false);
+  assert.throws(() => portable(["import", path]), e => e.status > 0 && /unauthorized/.test(e.stderr));
+  const save = extra => portable(["import", path, "--authorize"], extra);
+  const receipt = save();
+  assert.equal(receipt.state, "committed");
+  const verified = portable(["verify", receipt.id]);
+  assert.equal(verified.state, "verified");
+  assert.equal(verified.receipt.id, receipt.id);
+  assert.equal(portable(["read", receipt.id]).messages[0].role, "user");
+  for (const config of [{}, { TBRAIN_ALLOWED_SOURCE_IDS: ` ${source_id}, ` }]) {
+    const replay = save(config);
+    assert.equal(replay.id, receipt.id);
+    assert.equal(replay.replayed, true);
+  }
+
+  const query = "pottery";
+  const search = options => searchArchive(db.client, "brain_dev", { query, ...options });
+  const { hits } = await search({ source_id, role: "user" });
+  assert.deepEqual(hits.map(hit => hit.role), ["user"]);
+  assert.equal(hits[0].source.id, source_id);
+  assert.deepEqual(hits[0].read, { tool: "read_evidence", arguments: { id: receipt.evidence_ids[0] } });
+  assert.deepEqual((await search({ source_id: randomUUID() })).hits, []);
+  const page = portable(["search", query, "--source-id", source_id, "--role", "assistant", "--limit", "1"]);
+  assert.deepEqual(page.hits.map(hit => hit.role), ["assistant"]);
+  const read = portable(["evidence", page.hits[0].id, "--context", "0", "--text-offset", "3", "--text-limit", "8"]);
+  assert.equal(read.evidence.text, packet.messages[1].text.slice(3, 11));
+  assert.deepEqual(portable(["search", query, "--offset", "2"]).hits, []);
+  packet.messages[0].text = "PRIVATE_CONFLICT";
+  write(packet);
+  assert.throws(() => save(), e => e.status > 0 && /conflict/.test(e.stderr) && !/PRIVATE_CONFLICT/.test(e.stderr));
+  assert.throws(() => portable(["search", query], unavailable), e => e.status > 0 && /unavailable/.test(e.stderr));
 });

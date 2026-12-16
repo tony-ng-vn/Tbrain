@@ -1,7 +1,3 @@
-// Integration tests for the Phase 3 retrieval columns (embeddings +
-// full-text) on evidence and nodes. Same discipline as
-// evidence-schema.test.mjs: brain_dev only, every test wrapped in a
-// transaction that always rolls back.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
@@ -9,129 +5,50 @@ import { schemaTests } from "./helpers/schema-tests.mjs";
 
 loadEnvLocal();
 
-function vectorLiteral(dim, fill = 0.1) {
-  return `[${Array.from({ length: dim }, () => fill).join(",")}]`;
-}
-
-test("retrieval schema: embedding and full-text columns", async (t) => {
-  const { client, transaction, insertEpisode } = await schemaTests(t);
-
-  await t.test("evidence and nodes carry a nullable vector(768) embedding column", async () => {
-    const { rows } = await client.query(
-      `select c.relname as tbl, a.attnotnull, format_type(a.atttypid, a.atttypmod) as coltype
-       from pg_attribute a
-       join pg_class c on c.oid = a.attrelid
-       join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'brain_dev' and c.relname in ('evidence', 'nodes')
-         and a.attname = 'embedding' and not a.attisdropped`,
-    );
-    assert.equal(rows.length, 2, "run npm run db:migrate to add the embedding columns");
-    for (const r of rows) {
-      assert.equal(r.coltype, "vector(768)", `${r.tbl}.embedding must be vector(768)`);
-      assert.equal(r.attnotnull, false, `${r.tbl}.embedding must be nullable (derived data fills later)`);
-    }
+test("retrieval schema and derived text", async t => {
+  const { sql, transaction, insertEpisode } = await schemaTests(t);
+  for (const table of ["evidence", "nodes"]) await t.test(table + " column and index contracts", async () => {
+    const [embedding, fts] = await sql(`select attname,attnotnull,attgenerated,format_type(atttypid,atttypmod) as type
+      from pg_attribute where attrelid=$1::regclass and attname in ('embedding','fts') and not attisdropped
+      order by attname`, "brain_dev." + table);
+    assert.equal(embedding.attname, "embedding");
+    assert.equal(embedding.type, "vector(768)");
+    assert.equal(embedding.attnotnull, false);
+    assert.equal(fts.attname, "fts");
+    assert.equal(fts.type, "tsvector");
+    assert.equal(fts.attgenerated, "s");
+    const indexes = await sql("select indexdef from pg_indexes where schemaname='brain_dev' and tablename=$1", table);
+    assert.ok(indexes.some(row => /using gin .*fts/i.test(row.indexdef)), "GIN text index");
+    assert.ok(indexes.some(row => /using hnsw .*embedding vector_cosine_ops/i.test(row.indexdef)), "cosine vector index");
   });
 
-  await t.test("evidence and nodes carry a stored generated tsvector column", async () => {
-    const { rows } = await client.query(
-      `select c.relname as tbl, a.attgenerated, format_type(a.atttypid, a.atttypmod) as coltype
-       from pg_attribute a
-       join pg_class c on c.oid = a.attrelid
-       join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'brain_dev' and c.relname in ('evidence', 'nodes')
-         and a.attname = 'fts' and not a.attisdropped`,
-    );
-    assert.equal(rows.length, 2);
-    for (const r of rows) {
-      assert.equal(r.coltype, "tsvector");
-      assert.equal(r.attgenerated, "s", `${r.tbl}.fts must be a stored generated column`);
-    }
+  const insert = "insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset) values ($1,$2,0,$3)";
+  await transaction("English quote search and vector dimension enforcement", async () => {
+    const text = "the sky over safford arizona was clear";
+    const [row] = await sql(`${insert} returning id, embedding, fts = to_tsvector('english',quote) as matches,
+      fts @@ websearch_to_tsquery('english','arizona') as found`, await insertEpisode(text), text, text.length);
+    assert.equal(row.embedding, null);
+    assert.equal(row.matches, true);
+    assert.equal(row.found, true);
+    const setVector = size => sql("update brain_dev.evidence set embedding=$1::vector where id=$2",
+      JSON.stringify(Array(size).fill(0.1)), row.id);
+    await setVector(768);
+    assert.deepEqual(await sql("select vector_dims(embedding) as dims from brain_dev.evidence where id=$1", row.id), [{ dims: 768 }]);
+    await assert.rejects(setVector(8), /768 dimensions/);
   });
 
-  await t.test("GIN indexes exist on fts; HNSW cosine indexes exist on embedding", async () => {
-    const { rows } = await client.query(
-      `select tablename, indexname, indexdef from pg_indexes
-       where schemaname = 'brain_dev' and tablename in ('evidence', 'nodes')`,
-    );
-    const defs = rows.map((r) => r.indexdef.toLowerCase());
-    for (const tbl of ["evidence", "nodes"]) {
-      assert.ok(
-        defs.some((d) => d.includes(`brain_dev.${tbl}`) && d.includes("using gin") && d.includes("fts")),
-        `${tbl} needs a GIN index on fts`,
-      );
-      assert.ok(
-        defs.some(
-          (d) => d.includes(`brain_dev.${tbl}`) && d.includes("using hnsw") && d.includes("vector_cosine_ops"),
-        ),
-        `${tbl} needs an HNSW cosine index on embedding`,
-      );
-    }
+  await transaction("node text weights title over raw over body", async () => {
+    const rows = await sql(`insert into brain_dev.nodes(type,title,raw,body)
+      values ('moment','yosemite trip','i felt the mountain silence','a readable line')
+      returning embedding, fts=(setweight(to_tsvector('english',title),'A')
+        || setweight(to_tsvector('english',raw),'B') || setweight(to_tsvector('english',body),'C')) as matches,
+        fts @@ websearch_to_tsquery('english','mountain silence') as found`);
+    assert.deepEqual(rows, [{ embedding: null, matches: true, found: true }]);
   });
 
-  await transaction("evidence fts is generated from quote and matches to_tsvector", async () => {
-    const ep = await insertEpisode("the sky over safford arizona was clear");
-    const { rows } = await client.query(
-      `insert into brain_dev.evidence (episode_id, quote, start_offset, end_offset)
-       values ($1, 'the sky over safford arizona was clear', 0, 39)
-       returning embedding, fts = to_tsvector('english', quote) as fts_matches,
-                 fts @@ websearch_to_tsquery('english', 'arizona') as finds_arizona`,
-      [ep],
-    );
-    assert.equal(rows[0].embedding, null, "a fresh row has no embedding until the sweep");
-    assert.equal(rows[0].fts_matches, true);
-    assert.equal(rows[0].finds_arizona, true);
-  });
-
-  await transaction("nodes fts weights title over raw over body and matches its expression", async () => {
-    const { rows } = await client.query(
-      `insert into brain_dev.nodes (type, title, raw, body)
-       values ('moment', 'yosemite trip', 'i felt the mountain silence', 'a readable line')
-       returning embedding,
-         fts = (setweight(to_tsvector('english', title), 'A')
-             || setweight(to_tsvector('english', raw), 'B')
-             || setweight(to_tsvector('english', body), 'C')) as fts_matches,
-         fts @@ websearch_to_tsquery('english', 'mountain silence') as finds_raw_text`,
-    );
-    assert.equal(rows[0].embedding, null);
-    assert.equal(rows[0].fts_matches, true);
-    assert.equal(rows[0].finds_raw_text, true);
-  });
-
-  await transaction("a 768-dim embedding writes and reads back; wrong dimension is rejected", async () => {
-    const ep = await insertEpisode("hello world");
-    const ev = await client.query(
-      "insert into brain_dev.evidence (episode_id, quote, start_offset, end_offset) values ($1, 'hello', 0, 5) returning id",
-      [ep],
-    );
-    await client.query("update brain_dev.evidence set embedding = $1::vector where id = $2 and embedding is null", [
-      vectorLiteral(768),
-      ev.rows[0].id,
-    ]);
-    const back = await client.query("select vector_dims(embedding) as dims from brain_dev.evidence where id = $1", [
-      ev.rows[0].id,
-    ]);
-    assert.equal(back.rows[0].dims, 768);
-    await client.query("savepoint sp");
-    await assert.rejects(
-      client.query("update brain_dev.evidence set embedding = $1::vector where id = $2", [
-        vectorLiteral(8),
-        ev.rows[0].id,
-      ]),
-      /768 dimensions/,
-    );
-    await client.query("rollback to savepoint sp");
-  });
-
-  await transaction("a giant span cannot break the generated column (tsvector 1MB cap)", async () => {
-    // 400k chars of unique-ish words: uncapped to_tsvector output could
-    // exceed the 1MB tsvector limit; the left() cap must absorb it.
+  await transaction("a giant span cannot break the generated tsvector column", async () => {
     const giant = Array.from({ length: 40000 }, (_, i) => `w${i}x${i % 97}`).join(" ").slice(0, 400000);
-    const ep = await insertEpisode(giant);
-    const { rows } = await client.query(
-      `insert into brain_dev.evidence (episode_id, quote, start_offset, end_offset)
-       values ($1, $2, 0, $3) returning fts is not null as has_fts`,
-      [ep, giant, giant.length],
-    );
-    assert.equal(rows[0].has_fts, true);
+    const rows = await sql(insert + " returning fts is not null as present", await insertEpisode(giant), giant, giant.length);
+    assert.deepEqual(rows, [{ present: true }]);
   });
 });
