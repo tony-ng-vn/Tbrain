@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.6
+
+2026-12-16
+
+**Map**
+
+- Stop animating every node while idle and show static direction arrows for reduced motion or dense maps.
+
 ## v0.52.5
 
 2026-12-16
