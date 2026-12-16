@@ -149,3 +149,15 @@ test("default server error logging does not copy private service failures to std
   assert.equal(logged.length, 1);
   assert.doesNotMatch(logged.join("\n"), /PRIVATE DATABASE DETAIL/);
 });
+
+test("shutdown drains a final request still waiting on the journal", async () => {
+  const replies = [];
+  const inner = { async start() {}, async send(m) { replies.push(m.id); }, async close() { this.onclose(); } };
+  const journal = { async start() { await new Promise(resolve => setImmediate(resolve)); return { recorded: false }; } };
+  const wrapped = traceTransport(inner, { journal });
+  wrapped.onmessage = m => setImmediate(() => wrapped.send({ id: m.id, result: {} }));
+  await wrapped.start();
+  void inner.onmessage({ method: "initialize", id: 7 });
+  await wrapped.close();
+  assert.deepEqual(replies, [7]);
+});
