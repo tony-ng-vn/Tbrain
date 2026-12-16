@@ -2,6 +2,7 @@ use super::{Graph, Result};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
@@ -64,11 +65,79 @@ fn signatures(word: &str) -> impl Iterator<Item = String> + '_ {
     }))
 }
 
+// These fingerprints only select candidates. Every match still has to pass
+// the edit check on the original token, including on a hash collision.
+fn fingerprint(word: &str) -> u64 {
+    let mut hash = DefaultHasher::new();
+    word.hash(&mut hash);
+    hash.finish()
+}
+
+#[derive(Default)]
+struct TypoIndex {
+    words: Vec<Arc<str>>,
+    keys: Vec<(u64, usize)>,
+    overlay: HashMap<String, BTreeSet<Arc<str>>>,
+}
+
+impl TypoIndex {
+    fn finish(&mut self) {
+        self.keys.sort_unstable();
+        self.keys.dedup();
+        self.keys.shrink_to_fit();
+    }
+
+    fn add(&mut self, key: &Arc<str>, draft: bool) {
+        if !(3..=25).contains(&key.chars().count()) {
+            return;
+        }
+        if draft {
+            for sig in signatures(key) {
+                self.overlay.entry(sig).or_default().insert(key.clone());
+            }
+        } else {
+            let i = self.words.len();
+            self.words.push(key.clone());
+            self.keys
+                .extend(signatures(key).map(|sig| (fingerprint(&sig), i)));
+        }
+    }
+
+    fn matches(&self, word: &str) -> Vec<&Arc<str>> {
+        let mut candidates = Vec::new();
+        for sig in signatures(word) {
+            let hash = fingerprint(&sig);
+            let start = self.keys.partition_point(|&(h, _)| h < hash);
+            for &(h, i) in &self.keys[start..] {
+                if h != hash {
+                    break;
+                }
+                candidates.push(&self.words[i]);
+            }
+            if let Some(more) = self.overlay.get(&sig) {
+                candidates.extend(more);
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+        candidates.retain(|key| key.as_ref() != word && within_one_edit(word, key));
+        candidates
+    }
+}
+
 fn within_one_edit(a: &str, b: &str) -> bool {
-    let a: Vec<_> = a.chars().collect();
-    let b: Vec<_> = b.chars().collect();
+    if a.is_ascii() && b.is_ascii() {
+        return compare_edit(a.as_bytes(), b.as_bytes());
+    }
+    compare_edit(
+        &a.chars().collect::<Vec<_>>(),
+        &b.chars().collect::<Vec<_>>(),
+    )
+}
+
+fn compare_edit<T: Eq>(a: &[T], b: &[T]) -> bool {
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
-    let i = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let i = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     if a.len() != b.len() {
         return a.len() == b.len() + 1 && a[i + 1..] == b[i..];
     }
@@ -81,7 +150,7 @@ pub struct Search<'a> {
     graph: &'a Graph,
     titles: Vec<String>,
     index: BTreeMap<Arc<str>, Postings>,
-    deletes: HashMap<String, BTreeSet<Arc<str>>>,
+    typos: TypoIndex,
     drafts: HashMap<u32, BTreeSet<String>>,
     frequent: HashMap<Arc<str>, Vec<Hit<'a>>>,
 }
@@ -92,7 +161,7 @@ impl<'a> Search<'a> {
             graph,
             titles: Vec::with_capacity(graph.nodes.len()),
             index: BTreeMap::new(),
-            deletes: HashMap::new(),
+            typos: TypoIndex::default(),
             drafts: HashMap::new(),
             frequent: HashMap::new(),
         };
@@ -113,6 +182,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        s.typos.finish();
         // Only full, normalized tokens in at least 1024 rows. The cache
         // cannot grow with requests and never observes the preview layer.
         s.frequent = s
@@ -130,11 +200,7 @@ impl<'a> Search<'a> {
             return;
         }
         let key: Arc<str> = word.into();
-        if (3..=25).contains(&word.chars().count()) {
-            for sig in signatures(word) {
-                self.deletes.entry(sig).or_default().insert(key.clone());
-            }
-        }
+        self.typos.add(&key, field == DRAFT);
         self.index.insert(key, BTreeMap::from([(id, field)]));
     }
 
@@ -158,10 +224,10 @@ impl<'a> Search<'a> {
                 self.index.remove(word.as_str());
                 if (3..=25).contains(&word.chars().count()) {
                     for sig in signatures(word) {
-                        if let Some(set) = self.deletes.get_mut(&sig) {
+                        if let Some(set) = self.typos.overlay.get_mut(&sig) {
                             set.remove(word.as_str());
                             if set.is_empty() {
-                                self.deletes.remove(&sig);
+                                self.typos.overlay.remove(&sig);
                             }
                         }
                     }
@@ -195,14 +261,8 @@ impl<'a> Search<'a> {
                 }
             }
             Mode::Fuzzy if (4..=24).contains(&word.chars().count()) => {
-                let candidates: BTreeSet<_> = signatures(word)
-                    .filter_map(|sig| self.deletes.get(&sig))
-                    .flatten()
-                    .collect();
-                for key in candidates {
-                    if key.as_ref() != word && within_one_edit(word, key) {
-                        out.push((&self.index[key], 2));
-                    }
+                for key in self.typos.matches(word) {
+                    out.push((&self.index[key], 2));
                 }
             }
             _ => {}

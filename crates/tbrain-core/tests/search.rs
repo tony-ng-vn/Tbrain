@@ -90,3 +90,20 @@ fn frequent_results_match_full_ranking_and_bypass_for_drafts_and_filters() {
     );
     assert_eq!(s.query("harbor!", Mode::Exact, 1, None, false)[0].score, 32);
 }
+
+#[test]
+fn overlapping_typo_keys_survive_draft_churn() {
+    let g = fixture();
+    let mut s = Search::new(&g);
+    for _ in 0..10 {
+        s.preview("a", Some("lanterns seashore")).unwrap();
+        s.preview("c", Some("seashore")).unwrap();
+        assert_eq!(s.query("seashoe", Mode::Fuzzy, 3, None, true).len(), 2);
+        assert!(s.query("seashoe", Mode::Fuzzy, 3, None, false).is_empty());
+        s.preview("a", None).unwrap();
+        assert_eq!(s.query("seashoe", Mode::Fuzzy, 3, None, true)[0].id, "c");
+        s.preview("c", None).unwrap();
+        assert!(s.query("seashoe", Mode::Fuzzy, 3, None, true).is_empty());
+        assert_eq!(s.query("lantrn", Mode::Fuzzy, 3, None, true).len(), 2);
+    }
+}
