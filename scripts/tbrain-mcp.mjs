@@ -8,12 +8,11 @@ import { z } from "zod";
 import { recallInputShape } from "./lib/recall-scope.mjs";
 import { connectStdio, productionServices, residentPool } from "./fuzzy-brain-mcp.mjs";
 import { loadEnvLocal } from "./recall.mjs";
-import { runJson } from "./lib/run-json.mjs";
+import { importArchive } from "./brain.mjs";
 import { transferSchema, validateTransfer, captureShape, prepareCapture, inspectTransfer, MAX_TRANSFER_BYTES, sourceIsAllowed } from "./lib/tbrain-transfer.mjs";
-import { evidenceReadShape, archiveSearchShape, sourceReadShape } from "./lib/tbrain-store.mjs";
+import { errorCode, evidenceReadShape, archiveSearchShape, sourceReadShape } from "./lib/tbrain-store.mjs";
 import { SourceTextCache } from "./lib/source-text-cache.mjs";
 
-const brainScript = fileURLToPath(new URL("./brain.mjs", import.meta.url));
 const FAILURE_MESSAGES = Object.freeze({
   unauthorized: "This source is not authorized for capture by this server. Call transfer_format and retry with one of its authorized_source_ids. Do not invent a source_id.",
   conflict: "This archive revision conflicts with an existing record.",
@@ -47,7 +46,6 @@ export function tbrainRuntimeConfig(env = process.env) {
 
 export function productionTbrainServices(config = tbrainRuntimeConfig(), {
   pool = residentPool(),
-  run = runJson,
 } = {}) {
   const reads = productionServices({ pool, logError() {} });
   const sourceCache = new SourceTextCache();
@@ -71,10 +69,12 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
     searchArchive: input => stored("searchArchive", input),
     archiveStatus: () => stored("archiveStatus"),
     async archiveDay(transfer) {
-      if (!config.allowCapture || !sourceIsAllowed(transfer.source_id, config.allowedSourceIds)) throw codedError("unauthorized");
-      const receipt = await run(brainScript, ["import-transfer", "--authorize", "--json-errors"], transfer);
-      if (receipt?.error) throw codedError(receipt.error.code);
-      return receipt;
+      if (config.allowCapture !== true || !sourceIsAllowed(transfer.source_id, config.allowedSourceIds)) throw codedError("unauthorized");
+      try {
+        return await pool.withClient(client => importArchive(client, schema(), transfer, config), { write: true });
+      } catch (error) {
+        throw codedError(errorCode(error));
+      }
     },
     close: async () => { try { await reads.close(); } finally { sourceCache.clear(); } },
   };

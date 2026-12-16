@@ -301,6 +301,12 @@ async function addOneEpisode(client, tables, input) {
   }
 }
 
+// The import-transfer command is shared by the CLI and the resident server.
+// Storage checks the source allowlist again, validates the packet and owns the transaction.
+export function importArchive(client, schema, input, { allowCapture, allowedSourceIds }) {
+  return importTransfer(client, schema, input, { authorized: allowCapture === true, allowedSourceIds });
+}
+
 // The two read verbs the MCP server needs, as values rather than printed
 // JSON, so a resident server can answer from one connection instead of one
 // spawn per call. Both stay the only implementation: the CLI branches below
@@ -352,8 +358,8 @@ async function main() {
 
     if (command === "import-transfer") {
       const input = JSON.parse(await readStdin());
-      const receipt = await importTransfer(client, schema, input, {
-        authorized: args.includes("--authorize"),
+      const receipt = await importArchive(client, schema, input, {
+        allowCapture: args.includes("--authorize"),
         allowedSourceIds: (process.env.TBRAIN_ALLOWED_SOURCE_IDS || "").split(",").map(id => id.trim()).filter(Boolean),
       });
       emitTracedOutput(JSON.stringify(receipt, null, 2));
