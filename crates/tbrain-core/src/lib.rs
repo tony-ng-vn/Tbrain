@@ -46,6 +46,10 @@ pub struct Graph {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+fn blank(s: &str) -> bool {
+    s.chars().all(char::is_whitespace)
+}
+
 impl Graph {
     pub fn parse(input: &[u8]) -> Result<Self> {
         let Snapshot { nodes, edges } =
@@ -59,10 +63,7 @@ impl Graph {
         }
         let mut ids = HashMap::with_capacity(nodes.len());
         for (i, n) in nodes.iter().enumerate() {
-            if n.raw.trim().is_empty()
-                || n.id.trim().is_empty()
-                || ids.insert(n.id.clone(), i as u32).is_some()
-            {
+            if blank(&n.raw) || blank(&n.id) || ids.insert(n.id.clone(), i as u32).is_some() {
                 return Err("invalid or duplicate node");
             }
         }
@@ -70,14 +71,14 @@ impl Graph {
         let mut offsets = vec![0usize; nodes.len() + 1];
         let mut ends = Vec::with_capacity(edges.len());
         for e in &edges {
-            if e.why.trim().is_empty() || e.id.trim().is_empty() || !unique.insert(&e.id) {
+            if blank(&e.why) || blank(&e.id) || !unique.insert(&e.id) {
                 return Err("invalid or duplicate edge");
             }
             let a = *ids.get(&e.source).ok_or("unknown source")?;
             let b = *ids.get(&e.target).ok_or("unknown target")?;
-            offsets[a as usize + 1] += 1;
+            offsets[a as usize] += 1;
             if a != b {
-                offsets[b as usize + 1] += 1;
+                offsets[b as usize] += 1;
             }
             ends.push((a, b));
         }
@@ -88,15 +89,16 @@ impl Graph {
                 .ok_or("too many links")?;
         }
         let mut links = vec![Arc::default(); offsets[nodes.len()]];
-        let mut cursor = offsets.clone();
-        for (i, (a, b)) in ends.into_iter().enumerate() {
+        // Fill each row backwards so its ending offset becomes the start.
+        // Visiting edges in reverse retains snapshot order without a second cursor.
+        for (i, (a, b)) in ends.into_iter().enumerate().rev() {
             let mut push = |from: u32, other| {
-                let slot = &mut cursor[from as usize];
+                let slot = &mut offsets[from as usize];
+                *slot -= 1;
                 links[*slot] = Arc {
                     other,
                     edge: i as u32,
                 };
-                *slot += 1;
             };
             push(a, b);
             if a != b {
@@ -131,20 +133,16 @@ impl Graph {
         Walker {
             graph: self,
             queue: Vec::new(),
-            visited: vec![0; self.nodes.len()],
-            generation: 0,
-            parents: vec![Arc::default(); self.nodes.len()],
+            visited: vec![false; self.nodes.len()],
         }
     }
 }
 
-/// Reuse one scratch area per reader. The graph stays immutable across queries.
+/// Each discovered node keeps its incoming edge and its parent's queue position.
 pub struct Walker<'a> {
     graph: &'a Graph,
-    queue: Vec<u32>,
-    visited: Vec<u32>,
-    generation: u32,
-    parents: Vec<Arc>,
+    queue: Vec<(Arc, u32)>,
+    visited: Vec<bool>,
 }
 
 impl<'a> Walker<'a> {
@@ -156,44 +154,41 @@ impl<'a> Walker<'a> {
         if start == goal {
             return Ok(Some(vec![]));
         }
-        self.generation = self.generation.wrapping_add(1);
-        if self.generation == 0 {
-            self.visited.fill(0);
-            self.generation = 1;
+        for (link, _) in self.queue.drain(..) {
+            self.visited[link.other as usize] = false;
         }
-        self.queue.clear();
-        self.queue.push(start);
-        self.visited[start as usize] = self.generation;
+        // Position zero is the root. Reconstruction skips its placeholder edge.
+        let root = Arc {
+            other: start,
+            edge: 0,
+        };
+        self.queue.push((root, 0));
+        self.visited[start as usize] = true;
         let mut head = 0;
-        for _ in 0..max_hops {
+        for depth in 1..=max_hops {
             let end = self.queue.len();
             if head == end {
                 break;
             }
             for i in head..end {
-                let here = self.queue[i];
-                for link in self.graph.adjacent(here) {
-                    let next = link.other as usize;
-                    if self.visited[next] == self.generation {
-                        continue;
-                    }
-                    self.visited[next] = self.generation;
-                    self.parents[next] = Arc {
-                        other: here,
-                        edge: link.edge,
-                    };
+                let (here, _) = self.queue[i];
+                for link in self.graph.adjacent(here.other) {
                     if link.other == goal {
-                        let mut path = Vec::new();
-                        let mut p = goal;
-                        while p != start {
-                            let step = self.parents[p as usize];
+                        let mut path = Vec::with_capacity(depth);
+                        path.push(&self.graph.edges[link.edge as usize]);
+                        let mut p = i;
+                        while p > 0 {
+                            let (step, parent) = self.queue[p];
                             path.push(&self.graph.edges[step.edge as usize]);
-                            p = step.other;
+                            p = parent as usize;
                         }
                         path.reverse();
                         return Ok(Some(path));
                     }
-                    self.queue.push(link.other);
+                    if depth < max_hops && !self.visited[link.other as usize] {
+                        self.visited[link.other as usize] = true;
+                        self.queue.push((*link, i as u32));
+                    }
                 }
             }
             head = end;
