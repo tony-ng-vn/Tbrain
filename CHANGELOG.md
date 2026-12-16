@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.4
+
+2026-12-16
+
+**Tools**
+
+- Session ingestion indexes checkpoints once for each source and shares the file scan across both session formats.
+
 ## v0.50.3
 
 2026-12-16
