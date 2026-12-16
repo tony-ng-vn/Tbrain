@@ -9,7 +9,7 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "node tests/run.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "memory:migrate": "node scripts/memory-migrate.mjs",
     "session:migrate": "node scripts/session-migrate.mjs",
