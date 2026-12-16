@@ -28,21 +28,20 @@ test("recall claims a conflict only for an explicit link between returned nodes"
       assert.ok(result.hits.some(hit => hit.edges.some(link => link.why === why)));
     }
   });
-  await t.test("an explicit contradiction preserves both sides", async () => {
-    await db.client.query("update brain_dev.edges set why='contradicts: the meeting dates disagree.' where id=$1", [edge]);
-    const result = await read();
-    assert.equal(result.state, "conflicting");
-    assert.deepEqual(new Set(result.hits.filter(hit => hit.layer === "node").map(hit => hit.node_id)), new Set([first, second]));
+  await db.client.query("update brain_dev.edges set why='contradicts: the meeting dates disagree.' where id=$1", [edge]);
+  const both = await read();
+  const dated = await read({ from: "2026-09-15T00:00:00Z" });
+  await t.test("an explicit contradiction preserves both sides", () => {
+    assert.equal(both.state, "conflicting");
+    assert.deepEqual(new Set(both.hits.filter(hit => hit.layer === "node").map(hit => hit.node_id)), new Set([first, second]));
   });
-  await t.test("a date-excluded node cannot count as a shown side of a conflict", async () => {
-    const result = await read({ from: "2026-09-15T00:00:00Z" });
-    assert.deepEqual(result.hits.map(hit => hit.node_id), [first]);
-    assert.equal(result.state, "supported");
-    assert.ok(result.hits[0].edges.some(link => link.target_title === "Copper orchard schedule"));
+  await t.test("a date-excluded node cannot count as a shown side of a conflict", () => {
+    assert.deepEqual(dated.hits.map(hit => hit.node_id), [first]);
+    assert.equal(dated.state, "supported");
+    assert.ok(dated.hits[0].edges.some(link => link.target_title === "Copper orchard schedule"));
   });
   await t.test("either server can open the other end of a returned connection", async () => {
-    const result = await read({ from: "2026-09-15T00:00:00Z" });
-    const link = result.hits[0].edges[0];
+    const link = dated.hits[0].edges[0];
     assert.equal(link.source_id, first);
     assert.equal(link.target_id, second);
     assert.deepEqual(link.read, { tool: "get_node", arguments: { id: second } });
@@ -59,7 +58,6 @@ test("recall claims a conflict only for an explicit link between returned nodes"
         assert.equal(node.raw, "The copper orchard meeting is Tuesday.");
       } finally { await client.close(); }
     }
-    const both = await read();
     const reverse = both.hits.find(hit => hit.node_id === second).edges[0];
     assert.deepEqual(reverse.read, { tool: "get_node", arguments: { id: first } });
   });
