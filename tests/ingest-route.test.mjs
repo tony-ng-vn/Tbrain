@@ -11,8 +11,8 @@
 // of racing the same database inserts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import { join } from "node:path";
 import { runIngest } from "../lib/ingest.ts";
 
@@ -91,28 +91,20 @@ test("runIngest releases its lock after finishing, so the next call runs normall
   assert.equal(result.ok, true);
 });
 
-test("runIngest spawns and captures a real subprocess end to end via the default exec path", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fuzzy-ingest-fixture-"));
+test("runIngest spawns and captures a real subprocess end to end via the default exec path", async (t) => {
+  const dir = tempDirectory(t);
   const scriptPath = join(dir, "fixture.mjs");
   writeFileSync(scriptPath, "console.log('fixture ran ok');");
-  try {
-    const result = await runIngest(undefined, scriptPath);
-    assert.equal(result.ok, true);
-    if (result.ok) assert.match(result.output, /fixture ran ok/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const result = await runIngest(undefined, scriptPath);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.match(result.output, /fixture ran ok/);
 });
 
-test("a real nonzero-exit subprocess still produces a safe, translated failure", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fuzzy-ingest-fixture-"));
+test("a real nonzero-exit subprocess still produces a safe, translated failure", async (t) => {
+  const dir = tempDirectory(t);
   const scriptPath = join(dir, "fail.mjs");
   writeFileSync(scriptPath, "console.error('boom: /secret/path/leaked'); process.exit(1);");
-  try {
-    const result = await runIngest(undefined, scriptPath);
-    assert.equal(result.ok, false);
-    if (!result.ok) assert.doesNotMatch(result.error, /secret/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const result = await runIngest(undefined, scriptPath);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.doesNotMatch(result.error, /secret/);
 });
