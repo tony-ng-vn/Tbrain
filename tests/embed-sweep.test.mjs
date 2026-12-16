@@ -26,7 +26,7 @@ const TEST_LABEL = "embed-sweep-test";
 const NODE_TITLE = "embed-sweep-test-node";
 
 test("embed sweep uses bounded local inference and refuses a concurrent run", () => {
-  assert.equal(EMBED_BATCH_SIZE, 1, "local inference must process one document at a time");
+  assert.ok(EMBED_BATCH_SIZE <= 4, "short passage batches must stay bounded");
   assert.ok(EMBED_PAGE_SIZE <= 64, "database pages must not retain hundreds of large quotes");
   assert.equal(remainingLimit(32, 12), 20, "the row cap must be shared across evidence and nodes");
   assert.equal(remainingLimit(8, 8), 0);

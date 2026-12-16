@@ -9,16 +9,16 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import os, { tmpdir } from "node:os";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { disposeEmbeddingModel, embedDocuments, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
+import { disposeEmbeddingModel, embedDocuments, NODE_EMBEDDING_CONFIG, WEIGHTS_DTYPE } from "./lib/embeddings.mjs";
 import { acquireProcessLock } from "./lib/process-lock.mjs";
 import { parseIndexScope, resolveIndexScope } from "./lib/index-status.mjs";
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-// Inference stays single-row to bound native memory. Database reads and writes
-// stay paged so the remote connection still costs one round trip per page.
-export const EMBED_BATCH_SIZE = 1;
+// Bound padding and native memory. Only short fp32 passages from one episode
+// share inference. Nodes and quantized inference stay single-row.
+export const EMBED_BATCH_SIZE = WEIGHTS_DTYPE === "fp32" ? 4 : 1;
 export const EMBED_PAGE_SIZE = 64;
 const DEFAULT_SWEEP_LOCK_PATH = join(tmpdir(), "fuzzy-brain-embed-sweep.lock");
 
@@ -106,9 +106,22 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
   let nodes = selected ? 0 : await sweepTable(client, { ...nodeOptions, limit: nodeShare });
   const evidence = await sweepTable(client, {
     label: "evidence",
-    selectSql: `select v.id, v.quote from ${tables.evidence} v join ${tables.episodes} e on e.id=v.episode_id
+    selectSql: `select v.id, v.quote, v.episode_id, v.xmin::text as version from ${tables.evidence} v join ${tables.episodes} e on e.id=v.episode_id
       where v.embedding is null${filter} order by v.ingested_at desc,v.id limit $1`,
-    updateSql: `update ${tables.evidence} t set embedding = v.vec::vector from (select unnest($1::uuid[]) as id, unnest($2::text[]) as vec) v where t.id = v.id and t.embedding is null`,
+    updateSql: `update ${tables.evidence} t set embedding = v.vec::vector
+      from unnest($1::uuid[], $2::text[], $3::text[]) v(id, vec, version)
+      where t.id = v.id and t.embedding is null and t.xmin::text = v.version`,
+    writeGuard: rows => [rows.map(r => r.version)],
+    batchEnd: (rows, start) => {
+      // Keep single-row deadline checks in the last 100 ms.
+      if (maxDurationMs !== null && maxDurationMs - (now() - started) <= 100) return start + 1;
+      const first = rows[start];
+      const maxChars = Math.min(128, Math.max(16, first.quote.length * 2));
+      let end = start + 1;
+      while (end < rows.length && end - start < EMBED_BATCH_SIZE &&
+          rows[end].episode_id === first.episode_id && rows[end].quote.length <= maxChars) end++;
+      return end;
+    },
     selectValues: selected ? [resolved.episodeId ?? resolved.scope.source_id] : [],
     toText: row => row.quote, limit: remainingLimit(limit, nodes), embed, shouldStop,
   });
@@ -119,7 +132,7 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
   return { evidence, nodes, ...(maxDurationMs === null ? {} : { time_limit_reached: timeLimitReached }) };
 }
 
-export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, writeGuard, toText, limit, embed = embedDocuments, shouldStop = () => false }) {
+export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, writeGuard, toText, limit, batchEnd = (_, start) => start + 1, embed = embedDocuments, shouldStop = () => false }) {
   let filled = 0;
   let stalledPages = 0;
   for (;;) {
@@ -132,11 +145,13 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
     // Shorter passages go first so a time-limited page can finish more work.
     rows.sort((a, b) => toText(a).length - toText(b).length);
     const pageVectors = [];
-    for (let i = 0; i < rows.length; i += EMBED_BATCH_SIZE) {
+    for (let i = 0; i < rows.length;) {
       if (shouldStop()) break;
-      const batch = rows.slice(i, i + EMBED_BATCH_SIZE);
-      const vectors = await embed(batch.map(toText));
+      const next = batchEnd(rows, i);
+      const vectors = await embed(rows.slice(i, next).map(toText));
+      if (vectors.length !== next - i) throw new Error("Embedding count does not match batch size");
       pageVectors.push(...vectors);
+      i = next;
     }
     if (!pageVectors.length) break;
     // Commit completed vectors even if the allowance ended partway through this page.
