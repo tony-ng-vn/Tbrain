@@ -3,6 +3,7 @@
 // never data going up). If the model genuinely cannot load (offline, no
 // cache), skip with a clear message instead of failing the whole suite.
 import test from "node:test";
+import { embedWithExtractor, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } from "../scripts/lib/embeddings.mjs";
 import assert from "node:assert/strict";
 import { Tensor } from "@huggingface/transformers";
 
@@ -61,88 +62,54 @@ function fakeExtractor({ gate = null } = {}) {
   };
 }
 
-test("the idle window is measured from the last inference, not from arming", async () => {
-  const { embedWithExtractor, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } =
-    await import("../scripts/lib/embeddings.mjs");
+function idleClock(t, idleMs) {
   const clock = fakeClock();
-  let disposals = 0;
-  startEmbeddingIdleRelease({
-    idleMs: 600_000,
-    dispose: () => { disposals += 1; },
-    now: clock.now,
-    setTimer: clock.setTimer,
-    clearTimer: clock.clearTimer,
-  });
-  try {
-    // A server nobody has asked anything of holds no model worth keeping, so
-    // a long quiet stretch releases it.
-    await clock.advance(5 * 3_600_000);
-    assert.equal(disposals, 1, "a model nobody used is released once the window closes");
+  clock.disposals = 0;
+  startEmbeddingIdleRelease({ ...clock, idleMs, dispose: () => { clock.disposals++; } });
+  t.after(stopEmbeddingIdleRelease);
+  return clock;
+}
 
-    // Now the interesting half. Answering a question must restart the window,
-    // so the release is measured from that use rather than from arming.
-    await embedWithExtractor(fakeExtractor(), "search_query", ["hello"]);
-    await clock.advance(599_000);
-    assert.equal(disposals, 1, "still inside the window that follows real use");
-    assert.ok(clock.armed > 0, "the reaper stays armed while the model is in use");
+test("the idle window is measured from the last inference, not from arming", async t => {
+  const clock = idleClock(t, 600_000);
+  // A server nobody has asked anything of holds no model worth keeping, so
+  // a long quiet stretch releases it.
+  await clock.advance(5 * 3_600_000);
+  assert.equal(clock.disposals, 1, "a model nobody used is released once the window closes");
 
-    await clock.advance(2_000);
-    assert.equal(disposals, 2, "the window restarts from the last question, not from arming");
-  } finally {
-    stopEmbeddingIdleRelease();
-  }
+  // Now the interesting half. Answering a question must restart the window,
+  // so the release is measured from that use rather than from arming.
+  await embedWithExtractor(fakeExtractor(), "search_query", ["hello"]);
+  await clock.advance(599_000);
+  assert.equal(clock.disposals, 1, "still inside the window that follows real use");
+  assert.ok(clock.armed > 0, "the reaper stays armed while the model is in use");
+
+  await clock.advance(2_000);
+  assert.equal(clock.disposals, 2, "the window restarts from the last question, not from arming");
 });
 
-test("a zero idle window keeps the model resident for the life of the process", async () => {
-  const { embedWithExtractor, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } =
-    await import("../scripts/lib/embeddings.mjs");
-  const clock = fakeClock();
-  let disposals = 0;
-  startEmbeddingIdleRelease({
-    idleMs: 0,
-    dispose: () => { disposals += 1; },
-    now: clock.now,
-    setTimer: clock.setTimer,
-    clearTimer: clock.clearTimer,
-  });
-  try {
-    await embedWithExtractor(fakeExtractor(), "search_query", ["hello"]);
-    await clock.advance(3 * 3_600_000);
-    assert.equal(disposals, 0);
-    assert.equal(clock.armed, 0, "no timer is armed at all when the window is off");
-  } finally {
-    stopEmbeddingIdleRelease();
-  }
+test("a zero idle window keeps the model resident for the life of the process", async t => {
+  const clock = idleClock(t, 0);
+  await embedWithExtractor(fakeExtractor(), "search_query", ["hello"]);
+  await clock.advance(3 * 3_600_000);
+  assert.equal(clock.disposals, 0);
+  assert.equal(clock.armed, 0, "no timer is armed at all when the window is off");
 });
 
-test("inference in progress is never interrupted by the idle reaper", async () => {
-  const { embedWithExtractor, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } =
-    await import("../scripts/lib/embeddings.mjs");
-  const clock = fakeClock();
-  let disposals = 0;
+test("inference in progress is never interrupted by the idle reaper", async t => {
+  const clock = idleClock(t, 1_000);
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  startEmbeddingIdleRelease({
-    idleMs: 1_000,
-    dispose: () => { disposals += 1; },
-    now: clock.now,
-    setTimer: clock.setTimer,
-    clearTimer: clock.clearTimer,
-  });
-  try {
-    // model() parks on the gate, so the deadline passes with the caller still
-    // waiting on the model. Disposing here would take the answer away.
-    const pending = embedWithExtractor(fakeExtractor({ gate }), "search_document", ["hello"]);
-    await clock.advance(5_000);
-    assert.equal(disposals, 0, "a model mid-inference is not disposed underneath the caller");
+  const gate = new Promise(resolve => { release = resolve; });
+  // model() parks on the gate, so the deadline passes with the caller still
+  // waiting on the model. Disposing here would take the answer away.
+  const pending = embedWithExtractor(fakeExtractor({ gate }), "search_document", ["hello"]);
+  await clock.advance(5_000);
+  assert.equal(clock.disposals, 0, "a model mid-inference is not disposed underneath the caller");
 
-    release();
-    await pending;
-    await clock.advance(1_000);
-    assert.equal(disposals, 1, "the model is released once the caller is finished with it");
-  } finally {
-    stopEmbeddingIdleRelease();
-  }
+  release();
+  await pending;
+  await clock.advance(1_000);
+  assert.equal(clock.disposals, 1, "the model is released once the caller is finished with it");
 });
 
 test("embedding cleanup does not replay a failed model load", async () => {
@@ -159,7 +126,6 @@ test("embedding cleanup does not replay a failed model load", async () => {
 });
 
 test("embedding inference disposes every temporary tensor", async () => {
-  const { embedWithExtractor } = await import("../scripts/lib/embeddings.mjs");
   const disposed = new Set();
   const originalDispose = Tensor.prototype.dispose;
   Tensor.prototype.dispose = function () {

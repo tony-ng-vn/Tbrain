@@ -35,20 +35,26 @@ test("another process cannot acquire a lock while its owner publishes the PID", 
   }
 });
 
-test("a delayed stale-lock cleanup cannot remove a replacement owner's lock", { timeout: 15000 }, async t => {
-  const fixture = setup(t, "stale");
-  writeFileSync(fixture.lockPath, "99999999");
-  const worker = fixture.start();
-  assert.equal((await once(worker, "message"))[0].state, "paused");
-  const release = acquireProcessLock(fixture.lockPath, "replacement work");
-  try {
-    const result = once(worker, "message"), exited = once(worker, "exit");
-    fixture.resume();
-    assert.equal((await result)[0].state, "blocked");
-    await exited;
-    assert.throws(() => acquireProcessLock(fixture.lockPath, "third work"), /already running/i);
-  } finally { release(); }
-});
+for (const format of ["file", "directory"]) {
+  test(`cleanup of a stale ${format} preserves its replacement owner`, { timeout: 15000 }, async t => {
+    const fixture = setup(t, "stale");
+    if (format === "file") writeFileSync(fixture.lockPath, "99999999");
+    else {
+      mkdirSync(fixture.lockPath);
+      writeFileSync(join(fixture.lockPath, `99999999-${randomUUID()}.owner`), "");
+    }
+    const worker = fixture.start();
+    assert.equal((await once(worker, "message"))[0].state, "paused");
+    const release = acquireProcessLock(fixture.lockPath, "replacement work");
+    try {
+      const result = once(worker, "message"), exited = once(worker, "exit");
+      fixture.resume();
+      assert.equal((await result)[0].state, "blocked");
+      await exited;
+      assert.throws(() => acquireProcessLock(fixture.lockPath, "third work"), /already running/i);
+    } finally { release(); }
+  });
+}
 
 test("a new process recovers a lock after its owner exits without releasing it", { timeout: 15000 }, async t => {
   const fixture = setup(t, "hold"), worker = fixture.start();
@@ -61,22 +67,6 @@ test("a new process recovers a lock after its owner exits without releasing it",
   release();
   release();
   acquireProcessLock(fixture.lockPath, "later work")();
-});
-
-test("concurrent cleanup of a stale directory preserves its replacement owner", { timeout: 15000 }, async t => {
-  const fixture = setup(t, "stale");
-  mkdirSync(fixture.lockPath);
-  writeFileSync(join(fixture.lockPath, `99999999-${randomUUID()}.owner`), "");
-  const worker = fixture.start();
-  assert.equal((await once(worker, "message"))[0].state, "paused");
-  const release = acquireProcessLock(fixture.lockPath, "replacement work");
-  try {
-    const result = once(worker, "message"), exited = once(worker, "exit");
-    fixture.resume();
-    assert.equal((await result)[0].state, "blocked");
-    await exited;
-    assert.throws(() => acquireProcessLock(fixture.lockPath, "third work"), /already running/i);
-  } finally { release(); }
 });
 
 test("releasing an old claim cannot remove a replacement in the same process", t => {
