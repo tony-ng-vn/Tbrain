@@ -31,10 +31,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: cargo build --release --locked -p tbrain-graph
+      - run: cargo build --release --locked --example rank-shadow
       - run: TBRAIN_GRAPH_READER=rust node --test tests/graph-contract.test.mjs
       - name: Initialize disposable database
         run: |
           node scripts/migrate.mjs
           node scripts/tbrain-migrate.mjs
       - name: Verify transport, source fidelity, retries and recovery
+        env:
+          TBRAIN_RANK_SHADOW: "1"
         run: node --test --test-concurrency=1 tests/tbrain-*.test.mjs tests/agent-*.test.mjs tests/memory-*.test.mjs tests/operation-*.test.mjs tests/fusion-sync.test.mjs tests/process-lock.test.mjs tests/evidence-batch.test.mjs tests/evidence-schema.test.mjs tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs

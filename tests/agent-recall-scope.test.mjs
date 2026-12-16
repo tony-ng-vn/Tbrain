@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { recall } from "../scripts/recall.mjs";
+import { recall } from "./helpers/rank-shadow.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
@@ -59,6 +59,11 @@ test("ranked recall applies explicit scope before candidate limits across retrie
     assert.deepEqual(nodes.hits.map(hit => hit.node_id), [node]);
     const evidence = await recall(marker, { ...base, layer: "evidence", source_id: source });
     assert.deepEqual(evidenceIds(evidence), [user, undated, assistant, earlier, receipt.evidence_ids[0]].sort());
+  });
+  await t.test("an excluded date leaves no admitted evidence", async () => {
+    const result = await recall(marker, { ...base, ...filters, from: "2027-01-01T00:00:00Z", until: null });
+    assert.equal(result.state, "missing");
+    assert.deepEqual(result.hits, []);
   });
   await t.test("fallback queries preserve every explicit restriction", async () => {
     let rejected = false;
