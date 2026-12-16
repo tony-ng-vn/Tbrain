@@ -1,5 +1,7 @@
 "use client";
 
+import { saveNode, type SavedNode } from "@/lib/graph-client";
+
 import { memo, useCallback, useState } from "react";
 
 type BrainNode = { id: string; type: string; title: string };
@@ -34,7 +36,7 @@ export default function AddNodePanel({
 }: {
   nodes: BrainNode[];
   onClose: () => void;
-  onCreated: (nodeId: string) => void;
+  onCreated: (saved: SavedNode) => void;
 }) {
   const [title, setTitle] = useState("");
   const [raw, setRaw] = useState("");
@@ -54,14 +56,7 @@ export default function AddNodePanel({
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/nodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, raw, connections }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? `request failed (${res.status})`);
-      onCreated(data.node.id);
+      onCreated(await saveNode({ title, raw, connections }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);

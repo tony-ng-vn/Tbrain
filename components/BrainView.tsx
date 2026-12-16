@@ -6,7 +6,7 @@ import AddNodePanel from "@/components/AddNodePanel";
 import CompanionPanel from "@/components/CompanionPanel";
 import NodeDetailPanel from "@/components/NodeDetailPanel";
 import type { BrainEdge, BrainNode } from "@/components/types";
-import { fetchGraphData, reuseGraph, type GraphData } from "@/lib/graph-client";
+import { addSavedNode, fetchGraphData, reuseGraph, type GraphData, type SavedNode } from "@/lib/graph-client";
 
 // Both views touch window and WebGL at import or mount time, so neither may
 // ever server-render; BrainMap imports react-force-graph-3d at the top level.
@@ -29,10 +29,10 @@ export default function BrainView() {
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState<string | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
-  const graphRequest = useRef(0);
+  const graphRequest = useRef<symbol | null>(null);
 
   const fetchGraph = useCallback(async () => {
-    const request = ++graphRequest.current;
+    const request = graphRequest.current = Symbol();
     try {
       const data = await fetchGraphData();
       if (request !== graphRequest.current) return null;
@@ -46,15 +46,16 @@ export default function BrainView() {
           typeof end === "string" ? data.nodes.find(n => n.id === end) ?? end : end;
         return { ...edge, source: resolve(edge.source), target: resolve(edge.target) };
       });
+      graphRequest.current = null;
       setError(null);
+      setLoaded(true);
       return data.nodes;
     } catch (err) {
       if (request === graphRequest.current) {
+        setLoaded(true);
         setError(err instanceof Error ? err.message : String(err));
       }
       return null;
-    } finally {
-      if (request === graphRequest.current) setLoaded(true);
     }
   }, []);
 
@@ -84,6 +85,12 @@ export default function BrainView() {
       document.removeEventListener("visibilitychange", refreshVisibleGraph);
     };
   }, [fetchGraph]);
+
+  const applySave = (saved: SavedNode) => {
+    setGraph(previous => addSavedNode(previous, saved));
+    // Supersede an older read, or retry a failed or incomplete initial load.
+    if (!loaded || graphRequest.current) void fetchGraph();
+  };
 
   const clearSelection = useCallback(() => {
     setSelectedNode(null);
@@ -226,10 +233,10 @@ export default function BrainView() {
         <AddNodePanel
           nodes={nodes}
           onClose={() => setShowAdd(false)}
-          onCreated={async (nodeId) => {
-            const fresh = await fetchGraph();
+          onCreated={(saved) => {
+            applySave(saved);
             setShowAdd(false);
-            selectNode(fresh?.find((n) => n.id === nodeId) ?? null);
+            selectNode(saved.node);
           }}
         />
       )}
@@ -240,7 +247,7 @@ export default function BrainView() {
           onClose={() => setShowTalk(false)}
           // The talk stays open after a save: refresh the graph so the new
           // node appears in the views, but do not steal focus from the chat.
-          onSaved={() => fetchGraph()}
+          onSaved={applySave}
         />
       )}
 

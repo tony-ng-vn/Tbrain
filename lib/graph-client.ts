@@ -18,6 +18,31 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch): Promise<G
   return data as GraphData;
 }
 
+export type SavedNode = { node: BrainNode; edges: BrainEdge[] };
+
+export async function saveNode(input: unknown): Promise<SavedNode> {
+  const response = await fetch("/api/nodes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
+  if (!data?.node?.id || !Array.isArray(data.edges)) throw new Error("invalid save response");
+  return data;
+}
+
+// A focus refresh can observe the commit before the POST returns.
+// Its node and edge queries can see different snapshots.
+export function addSavedNode({ nodes, edges }: GraphData, saved: SavedNode): GraphData {
+  const added = new Map(saved.edges.map(e => [e.id, e]));
+  if (added.size) for (const edge of edges) added.delete(edge.id);
+  return {
+    nodes: nodes.some(n => n.id === saved.node.id) ? nodes : [...nodes, saved.node],
+    edges: added.size ? [...edges, ...added.values()] : edges,
+  };
+}
+
 type Connection = { edge: BrainEdge; other: BrainNode | undefined };
 
 export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
