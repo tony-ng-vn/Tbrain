@@ -1,3 +1,4 @@
+import { insertConnections } from "@/lib/insert-connections";
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { validateNodeInput } from "@/lib/validation";
@@ -30,14 +31,7 @@ export async function POST(request: Request) {
         [node.id, deadlineAt, raw, deadlineOrigin],
       );
     }
-    const edges = [];
-    for (const c of connections) {
-      const res = await client.query(
-        "insert into edges (source, target, why) values ($1, $2, $3) returning id, source, target, why, created_at",
-        [node.id, c.targetId, c.why],
-      );
-      edges.push(res.rows[0]);
-    }
+    const edges = await insertConnections(client, node.id, connections);
     await client.query("commit");
     return NextResponse.json({ node: { ...node, due_at: deadlineAt }, edges }, { status: 201 });
   } catch (err) {
