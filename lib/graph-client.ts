@@ -37,3 +37,20 @@ export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
   }
   return index;
 }
+
+// Compare only server fields. The map mutates its nodes with simulation state
+// and resolves endpoints on private copies of the links.
+export function reuseGraph(previous: GraphData, next: GraphData): GraphData {
+  const sameNodes = previous.nodes.length === next.nodes.length && next.nodes.every((n, i) => {
+    const old = previous.nodes[i];
+    return old.id === n.id && old.title === n.title && old.type === n.type &&
+      old.raw === n.raw && old.body === n.body && old.created_at === n.created_at;
+  });
+  const sameEdges = previous.edges.length === next.edges.length && next.edges.every((e, i) => {
+    const old = previous.edges[i];
+    return old.id === e.id && old.source === e.source && old.target === e.target &&
+      old.why === e.why && old.created_at === e.created_at;
+  });
+  if (sameNodes && sameEdges) return previous;
+  return { nodes: sameNodes ? previous.nodes : next.nodes, edges: sameEdges ? previous.edges : next.edges };
+}

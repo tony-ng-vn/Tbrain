@@ -86,3 +86,13 @@ test("node-to-point mapping stays stable when a newer node is appended", () => {
     assert.equal(after.get(id), before.get(id), `node ${id} changed its point`);
   }
 });
+
+test("edge lines reuse lit coordinates, preserve input order and skip unlit endpoints", async () => {
+  const { projectEdges } = await import("../lib/face-reveal.ts");
+  const lines = projectEdges(new Map([["a",0],["b",1]]),new Float32Array([1,2,3,4,5,6]),[
+    {source:"a",target:"unlit"},
+    {source:{id:"b"},target:"a"},
+    {source:"a",target:"a"},
+  ]);
+  assert.deepEqual([...lines],[4,5,6,1,2,3,1,2,3,1,2,3]);
+});

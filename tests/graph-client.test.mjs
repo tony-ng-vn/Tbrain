@@ -33,3 +33,21 @@ test("graph lookup resolves object and string endpoints in input order with no r
   assert.deepEqual(index.get("a").map(c => c.other), [b, b, a, undefined]);
   assert.deepEqual(index.get("b").map(c => c.edge), edges.slice(0, 2));
 });
+
+test("an unchanged graph keeps simulation state but never hides edited text or reasons", async () => {
+  const { reuseGraph } = await import("../lib/graph-client.ts");
+  const prev = {nodes:[{ id:"a", title:"title", raw:"x", body:"y", x:42 }], edges:[{id:"e", source:"a", target:"a", why:"z"}]};
+  const data = structuredClone(prev);
+  delete data.nodes[0].x;
+  assert.equal(reuseGraph(prev, data), prev);
+  for (const key of ["raw","body","type","title","created_at","id"]) {
+    const changed = structuredClone(data);
+    changed.nodes[0][key] = "changed";
+    assert.equal(reuseGraph(prev, changed).nodes, changed.nodes);
+  }
+  for (const key of ["id","source","target","why","created_at"]) {
+    const changed = structuredClone(data);
+    changed.edges[0][key] = "changed";
+    assert.equal(reuseGraph(prev, changed).edges, changed.edges);
+  }
+});
