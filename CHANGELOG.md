@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.53.0
+
+2026-12-16
+
+**API**
+
+- Offer a persistent Rust graph reader behind TBRAIN_GRAPH_READER=rust. The pooled Node reader remains the default.
+
 ## v0.52.7
 
 2026-12-16
