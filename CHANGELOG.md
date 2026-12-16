@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.54.0
+
+2026-12-16
+
+**Map**
+
+- Page through busy connections and show explicit contradictions, directions and full reasons on demand.
+
 ## v0.53.2
 
 2026-12-16

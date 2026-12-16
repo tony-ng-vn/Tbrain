@@ -31,16 +31,16 @@ test("graph lookup resolves object and string endpoints in input order with no r
   ];
   const nodes = [a, b];
   const index = indexConnections(nodes, edges);
-  const hits = index.get("a");
+  const hits = index.page("a").items;
   assert.deepEqual(hits.map(c => c.other), [b, b, a, undefined]);
-  assert.deepEqual(index.get("b").map(c => c.edge), edges.slice(0, 2));
-  assert.equal(index.get("missing")[0].other, a);
-  assert.equal(index.get("absent"), undefined);
-  assert.equal(indexConnections(nodes, edges).get("a"), hits, "reopening reuses the same graph");
+  assert.deepEqual(index.page("b").items.map(c => c.edge), edges.slice(0, 2));
+  assert.equal(index.page("missing").items[0].other, a);
+  assert.equal(index.page("absent").total, 0);
+  assert.equal(indexConnections(nodes, edges), index, "reopening reuses the same graph");
   const updated = { ...b, title: "updated" };
-  assert.equal(indexConnections([a, updated], edges).get("a")[0].other, updated);
-  assert.equal(indexConnections(nodes, edges.slice(1)).get("a").length, 3);
-  assert.equal(indexConnections(nodes, []).get("a"), undefined);
+  assert.equal(indexConnections([a, updated], edges).page("a").items[0].other, updated);
+  assert.equal(indexConnections(nodes, edges.slice(1)).page("a").items.length, 3);
+  assert.equal(indexConnections(nodes, []).page("a").total, 0);
 });
 
 test("an unchanged graph keeps simulation state but never hides edited text or reasons", async () => {
@@ -73,4 +73,65 @@ test("a committed save updates the graph once even if a refresh already saw part
       assert.equal(graph.nodes[0], old);
     }
   }
+});
+
+test("bounded connection pages reproduce full traversal of hubs, cycles, parallel links and disconnected nodes", async () => {
+  const { indexConnections } = await import("../lib/graph-client.ts");
+  const nodes = ["hub", "a", "b", "alone"].map(id => ({ id }));
+  const edges = Array.from({ length: 2003 }, (_, i) => ({
+    id: String(i), source: "hub", target: nodes[1], why: "parallel " + i,
+  }));
+  edges.push(
+    { id: "cycle", source: "a", target: "b", why: "not a contradiction" },
+    { id: "loop", source: nodes[0], target: "hub", why: "contradicts: self" },
+    { id: "blank", source: "hub", target: "missing", why: "contradicts:  " },
+    { id: "conflict", source: "b", target: "hub", why: "  CoNTRADICTS : the dates differ" },
+  );
+  const index = indexConnections(nodes, edges);
+  const end = x => typeof x === "string" ? x : x.id;
+  for (const { id } of nodes) {
+    const full = edges.filter(e => end(e.source) === id || end(e.target) === id);
+    const seen = [];
+    for (let n = 0; n < 300; n++) {
+      const page = index.page(id, n);
+      assert.equal(page.total, full.length);
+      assert.equal(page.start, seen.length);
+      assert.ok(page.items.length <= 10);
+      assert.equal(page.partial, page.items.length < full.length);
+      seen.push(...page.items.map(item => item.edge));
+      if (seen.length === full.length) break;
+    }
+    assert.deepEqual(seen, full);
+  }
+  assert.equal(index.page("hub").conflicts, 1);
+  const filtered = index.page("hub", 999, true);
+  assert.equal(filtered.partial, false);
+  assert.equal(filtered.start, 0);
+  assert.equal(filtered.items.length, 1);
+  assert.equal(filtered.items[0].edge, edges.at(-1));
+  assert.equal(filtered.items[0].other, nodes[2]);
+  assert.equal(filtered.items[0].direction, "From");
+  assert.equal(index.page("b", 0, true).items[0].direction, "To");
+  const last = index.page("hub", 999);
+  assert.equal(last.items.at(-3).direction, "Self");
+  assert.equal(last.items.at(-2).other, undefined);
+  assert.equal(index.page("hub", -1).start, 0);
+});
+
+test("filtered pages visit only requested links even when conflicts are sparse", async () => {
+  const { indexConnections } = await import("../lib/graph-client.ts");
+  const visited = new Set();
+  const edges = Array.from({ length: 1200 }, (_, id) => ({
+    id: String(id), source: "hub", target: "other",
+    get why() { visited.add(id); return id % 100 === 0 ? "contradicts: later account" : "related"; },
+  }));
+  const index = indexConnections([{ id: "hub" }, { id: "other" }], edges);
+  visited.clear();
+  const last = index.page("other", 1, true);
+  assert.equal(last.conflicts, 12);
+  assert.equal(last.partial, true);
+  assert.deepEqual(last.items.map(item => item.edge.id), ["1000", "1100"]);
+  assert.ok(last.items.every(item => item.conflict));
+  assert.ok(visited.size <= 2);
+  assert.deepEqual(index.page("missing", 1, true).items, []);
 });

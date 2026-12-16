@@ -43,46 +43,53 @@ export function addSavedNode({ nodes, edges }: GraphData, saved: SavedNode): Gra
   };
 }
 
-type Connection = { edge: BrainEdge; other: BrainNode | undefined };
-
-type Lookup = { get(id: string): Connection[] | undefined };
-const indexes = new WeakMap<BrainNode[], WeakMap<BrainEdge[], Lookup>>();
+const indexes = new WeakMap<BrainNode[], WeakMap<BrainEdge[], ReturnType<typeof buildIndex>>>();
 
 // The panel unmounts on close. Reuse the index only while both graph arrays survive.
-export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]): Lookup {
+export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
   let graphs = indexes.get(nodes);
   if (!graphs) indexes.set(nodes, graphs = new WeakMap());
-  const cached = graphs.get(edges);
-  if (cached) return cached;
+  let index = graphs.get(edges);
+  if (!index) graphs.set(edges, index = buildIndex(nodes, edges));
+  return index;
+}
 
-  // Keep one list of edge references per endpoint. Resolve neighbors only for opened nodes.
-  const byId = new Map<string, { node?: BrainNode; links: BrainEdge[] }>();
+const idOf = (end: BrainEdge["source"]) => typeof end === "string" ? end : end.id;
+// Only the approved prefix used by recall denotes an explicit contradiction.
+const contradiction = (edge: BrainEdge) =>
+  idOf(edge.source) !== idOf(edge.target) && /^\s*contradicts\s*:\s*\S/i.test(edge.why);
+
+function buildIndex(nodes: BrainNode[], edges: BrainEdge[]) {
+  type Row = { node?: BrainNode; links: BrainEdge[]; conflicts?: BrainEdge[] };
+  const byId = new Map<string, Row>();
   for (const node of nodes) byId.set(node.id, { node, links: [] });
-  function endpoint(id: string) {
+  function add(id: string, edge: BrainEdge, conflict: boolean) {
     let row = byId.get(id);
     if (!row) byId.set(id, row = { links: [] });
-    return row;
+    row.links.push(edge);
+    if (conflict) (row.conflicts ??= []).push(edge);
   }
-  const idOf = (end: BrainEdge["source"]) => typeof end === "string" ? end : end.id;
+  // Both lists keep snapshot order, including parallel links. Count loops once.
   for (const edge of edges) {
-    const a = endpoint(idOf(edge.source)), b = endpoint(idOf(edge.target));
-    a.links.push(edge);
-    if (a !== b) b.links.push(edge);
+    const a = idOf(edge.source), b = idOf(edge.target), conflict = contradiction(edge);
+    add(a, edge, conflict);
+    if (a !== b) add(b, edge, conflict);
   }
-  const opened = new Map<string, Connection[]>();
-  function resolve(id: string) {
-    const links = byId.get(id)?.links;
-    if (!links?.length) return;
-    const list = links.map(edge => {
-      const source = idOf(edge.source);
-      return { edge, other: byId.get(source === id ? idOf(edge.target) : source)?.node };
+  function page(id: string, requested = 0, onlyConflicts = false) {
+    const row = byId.get(id);
+    const total = row?.links.length ?? 0, conflicts = row?.conflicts?.length ?? 0;
+    const links = (onlyConflicts ? row?.conflicts : row?.links) ?? [];
+    const size = 10;
+    const number = Math.max(0, Math.min(Math.floor(requested) || 0, Math.ceil(links.length / size) - 1));
+    const start = number * size;
+    const items = links.slice(start, start + size).map(edge => {
+      const a = idOf(edge.source), b = idOf(edge.target);
+      const direction = a !== id ? "From" : b === id ? "Self" : "To";
+      return { edge, other: byId.get(a === id ? b : a)?.node, direction, conflict: contradiction(edge) };
     });
-    opened.set(id, list);
-    return list;
+    return { items, total, conflicts, number, start, count: links.length, partial: items.length < links.length };
   }
-  const index = { get: (id: string) => opened.get(id) ?? resolve(id) };
-  graphs.set(edges, index);
-  return index;
+  return { page };
 }
 
 // Compare only server fields. The map mutates its nodes with simulation state
