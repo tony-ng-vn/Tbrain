@@ -38,3 +38,11 @@ test("reminder summary groups active nodes by due date and omits completed nodes
   for (const phrase of ["OVERDUE", "Past goal", "UPCOMING", offer, "2027-08-05 America/Los_Angeles"]) assert.ok(out.includes(phrase), phrase);
   assert.doesNotMatch(out, /Finished goal/);
 });
+
+test("inferred dates use the deadline's offset even when the server or season differs", () => {
+  const referenceDate = new Date("2026-01-12T12:00:00Z");
+  const deadline = text => inferDeadline({ text, referenceDate })?.dueAt;
+  assert.equal(deadline("Due March 14 2027"), "2027-03-15T06:59:59.999Z");
+  assert.equal(deadline("Due November 7 2027"), "2027-11-08T07:59:59.999Z");
+  assert.equal(deadline("Due August 5 2027 at 3pm UTC"), "2027-08-05T15:00:00.000Z");
+});

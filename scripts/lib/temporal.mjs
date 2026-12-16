@@ -43,7 +43,16 @@ export function inferDeadline({
   const hasDeadlineCue = DEADLINE_CUE.test(source);
   if (!hasDeadlineCue) return null;
 
-  const results = chrono.parse(source, { instant: referenceDate, timezone }, { forwardDate: false });
+  // Chrono accepts numeric minute offsets. IANA names otherwise silently use
+  // the host timezone. Resolve the reference and the actual deadline separately.
+  const zone = new Intl.DateTimeFormat("en", { timeZone: timezone, timeZoneName: "longOffset" });
+  function offset(at) {
+    const name = zone.formatToParts(at).find(p => p.type === "timeZoneName").value;
+    if (name === "GMT") return 0;
+    const [hours, minutes] = name.slice(4).split(":").map(Number);
+    return (hours * 60 + minutes) * (name[3] === "-" ? -1 : 1);
+  }
+  const results = chrono.parse(source, { instant: referenceDate, timezone: offset(referenceDate) }, { forwardDate: false });
   if (results.length === 0) return null;
   const ranked = results
     .map((result) => ({ result, score: resultScore(result, source, referenceDate) }))
@@ -51,7 +60,12 @@ export function inferDeadline({
   if (ranked[0].score <= 0) return null;
 
   const best = ranked[0].result;
-  const dueAt = endOfDayWhenTimeIsImplied(best);
+  const implied = !best.start.isCertain("timezoneOffset");
+  let dueAt = endOfDayWhenTimeIsImplied(best);
+  if (implied) {
+    best.start.assign("timezoneOffset", offset(dueAt));
+    dueAt = best.start.date();
+  }
   if (dueAt.getTime() < referenceDate.getTime()) return null;
   return {
     dueAt: dueAt.toISOString(),

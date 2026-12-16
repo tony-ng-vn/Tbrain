@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.55.1
+
+2026-12-16
+
+**Tools**
+
+- Use the configured deadline time zone across hosts and daylight saving changes. Respect explicitly supplied offsets.
+
 ## v0.55.0
 
 2026-12-16
