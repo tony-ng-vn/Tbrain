@@ -34,9 +34,9 @@ export function validateNodeInput(input: unknown, referenceDate = new Date()): R
     if (typeof c !== "object" || c === null) return { ok: false, error: "each connection must be an object" };
     const cc = c as Record<string, unknown>;
     const targetId = typeof cc.targetId === "string" ? cc.targetId.trim() : "";
-    const why = typeof cc.why === "string" ? cc.why.trim() : "";
+    const why = typeof cc.why === "string" ? cc.why : "";
     if (!targetId) return { ok: false, error: "connection targetId is required" };
-    if (!why) return { ok: false, error: "every connection needs a why sentence" };
+    if (!why.trim()) return { ok: false, error: "every connection needs a why sentence" };
     connections.push({ targetId, why });
   }
   const deadline = inferDeadline({ title, text: raw, referenceDate });

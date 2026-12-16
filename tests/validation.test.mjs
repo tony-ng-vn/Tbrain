@@ -20,7 +20,7 @@ test("nodes preserve exact text, default readable to raw and trim only metadata"
   const linked = valid({ type: " lesson ", title: " Ship early ", connections: [{ targetId: " abc ", why: " it follows " }] });
   assert.equal(linked.type, "lesson");
   assert.equal(linked.title, "Ship early");
-  assert.deepEqual(linked.connections, [{ targetId: "abc", why: "it follows" }]);
+  assert.deepEqual(linked.connections, [{ targetId: "abc", why: " it follows " }]);
   const goal = valid({ type: "startup", title: "Stripe Atlas offer", raw: "I can use this offer until Aug 5 2027." });
   assert.equal(goal.deadlineAt, "2027-08-06T06:59:59.999Z");
   assert.equal(goal.deadlineOrigin, "derived");
