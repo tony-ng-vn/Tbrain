@@ -9,12 +9,10 @@ import assert from 'node:assert/strict';
 
 import { splitsToLoad } from '../experiments/recall-bench/bench-load.mjs';
 
-test('no flag loads both splits, so every committed number still reproduces', () => {
+test('split selection defaults to both and accepts either named split', () => {
   assert.deepEqual(splitsToLoad(undefined), ['dev', 'test']);
   assert.deepEqual(splitsToLoad('both'), ['dev', 'test']);
-});
 
-test('a named split loads only that split', () => {
   assert.deepEqual(splitsToLoad('dev'), ['dev']);
   assert.deepEqual(splitsToLoad('test'), ['test']);
 });

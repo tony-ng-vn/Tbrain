@@ -1,25 +1,10 @@
-// Pins the scale-path lexical redesign from DESIGN.md 6.6: rare-term anchoring,
-// the candidate caps, the AND-first gate, and query-side spell correction.
-//
-// Two halves, same reason recall-bench-rrf.test.mjs has two halves. The first
-// exercises engine.scaleQueryParams directly, because that function is where
-// the anchoring decision actually gets made. The second reads the SQL the
-// engine emits and asserts the bounds are really in it -- an anchoring rule
-// that picks the right terms is worthless if the statement then ranks an
-// unbounded candidate set anyway.
-//
-// Runs with no database: scaleQueryParams takes a vocab object, and
-// buildRetrievalSql is pure string construction.
+// Exercise both the term-selection rules and the SQL that enforces them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const benchRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments', 'recall-bench');
-const engine = await import(pathToFileURL(join(benchRoot, 'engine.mjs')));
-const { config, resolveTier } = await import(pathToFileURL(join(benchRoot, 'config.mjs')));
-
-const { parseQueryFeatures, scaleQueryParams, buildRetrievalSql, vectorSessionSettings } = engine;
+import { config, resolveTier } from '../experiments/recall-bench/config.mjs';
+import {
+  parseQueryFeatures, scaleQueryParams, buildRetrievalSql, vectorSessionSettings,
+} from '../experiments/recall-bench/engine.mjs';
 
 const scaleTier = resolveTier('rehearsal1m');
 const qualityTier = resolveTier('quality50k');
@@ -76,13 +61,13 @@ test('anchors stop at the cumulative document-frequency budget', () => {
   assert.ok(p.anchorDf <= scaleCfg.orAnchorDfBudget);
 
   const wide = vocabOf([['ochre', 12], ['lantern', 90], ['trowel', 250]]);
-  const q = scaleQueryParams(parseQueryFeatures('the ochre lantern trowel', wide, config), wide, config);
+  const q = paramsFor('the ochre lantern trowel', wide);
   assert.deepEqual(q.anchorTerms, ['ochre', 'lantern'], 'trowel would push cumulative df past the budget');
 });
 
 test('anchors never exceed orAnchorMaxTerms even when every term is rare', () => {
   const rare = vocabOf([['aa', 1], ['bb', 2], ['cc', 3], ['dd', 4], ['ee', 5]]);
-  const p = scaleQueryParams(parseQueryFeatures('aa bb cc dd ee', rare, config), rare, config);
+  const p = paramsFor('aa bb cc dd ee', rare);
   assert.equal(p.anchorTerms.length, scaleCfg.orAnchorMaxTerms);
   assert.deepEqual(p.anchorTerms, ['aa', 'bb', 'cc']);
 });
@@ -93,6 +78,7 @@ test('the OR lane stands down when even the rarest term is not selective', () =>
   // switched off rather than paid for. Measured cost of NOT doing this: 4.4 ms
   // of to_tsvector recompute per query for a ~1.7% chance of the target.
   const p = paramsFor('the gravel and the staircase');
+  assert.equal(paramsFor('the gravel staircase').minTermDf, 24_109);
   assert.equal(p.orSelective, false);
   assert.equal(p.orFrags, null, 'no OR tsquery means the SQL falls through to its no-match sentinel');
   assert.deepEqual(p.anchorTerms, []);
@@ -107,6 +93,7 @@ test('a surface word that parses into several lexemes becomes a conjunction frag
   // Postgres's english parser splits "kbz-4417" into 'kbz' and '-4417', so the
   // correct query fragment for that one word is a conjunction, not a lexeme.
   const p = paramsFor('the reference code kbz-4417');
+  assert.equal(p.minTermDf, 1);
   assert.match(p.orFrags, /\('kbz' & '-4417'\)/);
   assert.ok(p.baseLexemes.includes('kbz') && p.baseLexemes.includes('-4417'),
     'both lexemes must reach the fragment bar');
@@ -126,14 +113,15 @@ test('out-of-vocabulary terms are only sent for correction once the query looks 
   assert.ok(proper.oovRatio < config.weighting.oovRatioFloor);
 });
 
-test('at most spellMaxTerms corrections are attempted per query', () => {
+test('unknown terms respect the spell limit and cannot trigger the rare-term gate', () => {
   const p = paramsFor('zzaa zzbb zzcc zzdd zzee');
   assert.equal(p.oovTerms.length, scaleCfg.spellMaxTerms);
+  assert.equal(paramsFor('zzzq wwwx').minTermDf, null);
 });
 
 test('an empty vocabulary degrades to a vector-only query rather than throwing', () => {
   const empty = { totalDocs: 1, df: new Map(), terms: new Map() };
-  const p = scaleQueryParams(parseQueryFeatures('the ochre lantern', empty, config), empty, config);
+  const p = paramsFor('the ochre lantern', empty);
   assert.equal(p.andFrags, null);
   assert.equal(p.orFrags, null);
   assert.deepEqual(p.baseLexemes, []);
@@ -141,7 +129,8 @@ test('an empty vocabulary degrades to a vector-only query rather than throwing',
 
 // --- the emitted SQL ------------------------------------------------------
 
-const scaleSql = buildRetrievalSql(scaleTier, config.profiles.tunedScale, config).text;
+const scale = buildRetrievalSql(scaleTier, config.profiles.tunedScale, config);
+const scaleSql = scale.text;
 
 test('both lexical lanes cap their candidate set before anything is ranked', () => {
   assert.match(scaleSql, new RegExp(`and_cand as materialized \\([\\s\\S]*?limit ${scaleCfg.andCandidateCap}\\n\\)`));
@@ -170,16 +159,6 @@ test('the lexical lanes read the stored tsvector rather than recomputing it', ()
   assert.doesNotMatch(scaleSql, /to_tsvector\('english', m\.body\)/);
 });
 
-test('the rarest term document frequency is reported off the exact term stats', () => {
-  // The vector-lane gate reads this, and it must be the exact df out of
-  // term_stats rather than the approximate stemmer's idf.
-  assert.equal(paramsFor('the reference code kbz-4417').minTermDf, 1);
-  assert.equal(paramsFor('the gravel staircase').minTermDf, 24_109);
-  // Nothing in vocabulary at all: the gate must not fire on a query the
-  // engine knows nothing about.
-  assert.equal(paramsFor('zzzq wwwx').minTermDf, null);
-});
-
 test('the vector lane is gated on the AND lane only for the rare-term shape', () => {
   const gated = buildRetrievalSql(scaleTier, { ...config.profiles.tunedScale, vectorGate: true }, config);
   assert.match(
@@ -188,7 +167,7 @@ test('the vector lane is gated on the AND lane only for the rare-term shape', ()
     'the gate belongs inside the one statement, decided against the real AND row count',
   );
   // A different statement text must not reuse the ungated statement's name.
-  assert.notEqual(gated.name, buildRetrievalSql(scaleTier, config.profiles.tunedScale, config).name);
+  assert.notEqual(gated.name, scale.name);
   // ...and the ungated statement keeps an unconditional vector lane.
   assert.doesNotMatch(scaleSql, new RegExp(`< ${scaleCfg.vectorSkipAndFloor}\\n  order by m\\.embedding`));
 });
@@ -229,8 +208,7 @@ test('the lexical rerank feature rides out of the lanes rather than being recomp
 });
 
 test('the scale statement still travels as one prepared statement over three lanes', () => {
-  const built = buildRetrievalSql(scaleTier, config.profiles.tunedScale, config);
-  assert.match(built.name, /^retrieve_bench_r1m_/);
+  assert.match(scale.name, /^retrieve_bench_r1m_/);
   assert.equal((scaleSql.match(/\$\d+::float \/ \(\d+ \+ rnk\)/g) ?? []).length, 3);
   assert.equal(scaleSql.split(';').length, 1, 'one statement, not a script');
 });
