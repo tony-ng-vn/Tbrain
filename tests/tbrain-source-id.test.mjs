@@ -47,11 +47,13 @@ test("capture recognizes the same source UUID in either letter case", async t =>
       assert.equal((await db.client.query("select count(*)::int as n from brain_dev.archive_records where source_key=$1", [source_key])).rows[0].n, 1);
     } finally { await Promise.all(clients.map(client => client.end())); }
   });
-  await t.test("MCP preparation and capture honor configured identity rather than casing", async () => {
-    const seen = [];
+  await t.test("MCP preparation and capture honor configured identity rather than casing", async t => {
+    const original = process.env.BRAIN_SCHEMA;
+    process.env.BRAIN_SCHEMA = "brain_dev";
+    t.after(() => { if (original === undefined) delete process.env.BRAIN_SCHEMA; else process.env.BRAIN_SCHEMA = original; });
+    let borrows = 0;
     const services = productionTbrainServices({ allowCapture: true, allowedSourceIds: [SOURCE] }, {
-      pool: { withClient: fn => fn(db.client), close: async () => {} },
-      run: async (_script, _args, input) => { seen.push(input); return { state: "committed" }; },
+      pool: { withClient: fn => { borrows++; return fn(db.client); }, close: async () => {} },
     });
     const server = createTbrainServer(services, { allowCapture: true, allowedSourceIds: [SOURCE] });
     const client = new Client({ name: "source-id-test", version: "1" });
@@ -62,12 +64,13 @@ test("capture recognizes the same source UUID in either letter case", async t =>
         source_id: packet.source_id, source_key: "case-test", revision: "1", platform: "test", messages: [{ role: "user", text: "Supplied words." }],
       } });
       assert.notEqual(prepared.isError, true);
-      const saved = await client.callTool({ name: "archive_day", arguments: { transfer: packet } });
+      const saved = await client.callTool({ name: "archive_day", arguments: { transfer: { ...packet, source_key: randomUUID() } } });
       assert.notEqual(saved.isError, true);
-      assert.deepEqual(seen, [packet]);
+      assert.equal(saved.structuredContent.source_id, packet.source_id);
+      assert.equal(saved.structuredContent.replayed, false);
       const denied = await client.callTool({ name: "archive_day", arguments: { transfer: { ...packet, source_id: randomUUID() } } });
       assert.equal(denied.isError, true);
-      assert.equal(seen.length, 1);
+      assert.equal(borrows, 1);
     } finally { await client.close(); await services.close(); }
   });
 });

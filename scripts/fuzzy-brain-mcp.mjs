@@ -67,7 +67,7 @@ export function residentPool({ open = () => makePool(POOL_OPTIONS), logError = (
   };
 
   return {
-    async withClient(fn) {
+    async withClient(fn, { write = false, timeout = 180_000 } = {}) {
       if (!pool) {
         pool = open();
         // An idle client whose link dies emits here. Unhandled, that event
@@ -76,11 +76,26 @@ export function residentPool({ open = () => makePool(POOL_OPTIONS), logError = (
       }
       lastUse = Date.now();
       startHeartbeat();
+      const deadline = Date.now() + timeout;
       const client = await pool.connect();
+      // pg removes its idle error listener during checkout.
+      client.on("error", logError);
+      let timer, discard = write;
       try {
-        return await fn(client);
+        if (!write) return await fn(client);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error("write timed out");
+        const guard = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("write timed out")), remaining);
+        });
+        const value = await Promise.race([fn(client), guard]);
+        discard = false;
+        return value;
       } finally {
-        client.release();
+        clearTimeout(timer);
+        client.off("error", logError);
+        // A failed write may include a lost rollback. Never lend that transaction again.
+        client.release(discard);
       }
     },
     async close() {

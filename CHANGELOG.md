@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.3
+
+2026-12-16
+
+**Tools**
+
+- Archive capture reuses the MCP database pool and the same import transaction as the CLI, with one MCP trace per request.
+
 ## v0.50.2
 
 2026-12-16

@@ -142,25 +142,24 @@ test("Tbrain stdio refuses unapproved source before touching a database", async 
 });
 
 
-test("Tbrain production capture uses the authorized CLI and preserves safe error classes", async () => {
-  const calls = [];
-  let response = { receipt_id: RECEIPT_ID };
-  const run = async (...args) => { calls.push(args); return response; };
-  const services = productionTbrainServices({ allowCapture: true, allowedSourceIds: [SOURCE_ID] }, { run });
-  assert.deepEqual(await services.archiveDay(transfer()), { receipt_id: RECEIPT_ID });
-  assert.match(calls[0][0], /scripts\/brain\.mjs$/);
-  assert.deepEqual(calls[0].slice(1), [["import-transfer", "--authorize", "--json-errors"], transfer()]);
-  response = { state: "failed", error: { code: "excluded", message: "private reason" } };
+test("authorized capture borrows a connection and keeps private storage errors local", async () => {
+  let calls = 0;
+  const pool = { async withClient(fn) {
+    calls++;
+    return fn({ async query() { throw Object.assign(new Error("private reason"), { code: "excluded" }); } });
+  } };
+  const config = { allowCapture: true, allowedSourceIds: [SOURCE_ID] };
+  const services = productionTbrainServices(config, { pool });
   await assert.rejects(services.archiveDay(transfer()), error => {
     assert.equal(error.code, "excluded");
     assert.doesNotMatch(error.message, /private/);
     return true;
   });
-  const disabled = productionTbrainServices({ allowCapture: false, allowedSourceIds: [SOURCE_ID] }, { run });
+  await assert.rejects(services.archiveDay({ ...transfer(), source_id: RECEIPT_ID }), { code: "unauthorized" });
+  const disabled = productionTbrainServices({ ...config, allowCapture: false }, { pool });
   await assert.rejects(disabled.archiveDay(transfer()), { code: "unauthorized" });
-  assert.equal(calls.length, 2);
+  assert.equal(calls, 1);
 });
-
 
 test("Tbrain opens approved nodes and safely reports missing records", async t => {
   const node = { id: RECEIPT_ID, raw: "  exact original words  ", body: "Readable words.", status: "active", due_at: null };

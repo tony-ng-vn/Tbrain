@@ -6,6 +6,7 @@
 // these cover the two ways that goes wrong: a leaked or poisoned connection,
 // and a model torn down between questions.
 import test from "node:test";
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -125,7 +126,7 @@ test("a repeated question in one process skips the model entirely", async () => 
 function fakePool() {
   const handlers = new Map();
   const state = { opens: 0, connects: 0, releases: 0, ends: 0 };
-  const client = { query: async () => ({ rows: [], rowCount: 0 }), release: () => state.releases++ };
+  const client = Object.assign(new EventEmitter(), { query: async () => ({ rows: [], rowCount: 0 }), release: () => state.releases++ });
   const pool = {
     state,
     client,
@@ -226,7 +227,7 @@ test("the pool stays warm after a call and goes cold once nobody asks", async (t
   const fakePool = {
     on() {},
     async connect() {
-      return { release() {} };
+      return Object.assign(new EventEmitter(), { release() {} });
     },
     async query(sql) {
       pings.push(sql);
@@ -269,4 +270,18 @@ test("node previews preserve source text and point to their full record", async 
     assert.equal(hit.body, body.length > 700 ? body.slice(0, 699) : body);
     assert.deepEqual(hit.read, { tool: "get_node", arguments: { id: NODE_ID } });
   }
+});
+
+test("a failed or stalled write discards its connection exactly once", async () => {
+  const pool = fakePool(), discarded = [];
+  const reads = residentPool({ open: () => pool });
+  pool.client.release = destroy => discarded.push(destroy);
+  await assert.rejects(reads.withClient(async client => {
+    client.emit("error", new Error("lost socket"));
+    throw new Error("lost rollback");
+  }, { write: true }), /lost rollback/);
+  await assert.rejects(reads.withClient(() => new Promise(() => {}), { write: true, timeout: 10 }), /timed out/);
+  assert.deepEqual(discarded, [true, true]);
+  assert.equal(pool.client.listenerCount("error"), 0);
+  await reads.close();
 });
