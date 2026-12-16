@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { colorFor } from "@/lib/node-colors";
 import type { BrainEdge, BrainNode } from "@/components/types";
 
@@ -17,8 +17,6 @@ export default function NodeDetailPanel({
   nodes: BrainNode[];
 }) {
   const [showRaw, setShowRaw] = useState(false);
-
-  const connections = useMemo(() => indexConnections(nodes, edges).get(node.id) ?? [], [nodes, edges, node.id]);
 
   return (
     <aside style={styles.panel}>
@@ -49,22 +47,58 @@ export default function NodeDetailPanel({
       {showRaw && (
         <p style={styles.rawBlock}>{node.raw}</p>
       )}
-      {connections.length > 0 && (
-        <>
-          <h3 style={styles.subhead}>Connections</h3>
-          {connections.map(({ edge, other }) => (
-            <div key={edge.id} style={styles.connection}>
-              <p style={{ fontSize: 13, margin: 0, color: other ? colorFor(other.type) : undefined }}>
-                {other?.title ?? "(unknown node)"}
-              </p>
-              <p style={{ fontSize: 12, opacity: 0.55, margin: "4px 0 0", lineHeight: 1.5 }}>
-                {edge.why}
-              </p>
-            </div>
-          ))}
-        </>
-      )}
+      <Connections key={node.id} id={node.id} index={indexConnections(nodes, edges)} />
     </aside>
+  );
+}
+
+function Connections({ id, index }: { id: string; index: ReturnType<typeof indexConnections> }) {
+  const [page, setPage] = useState(0);
+  const [only, setOnly] = useState(false);
+  const { items, total, conflicts, number, start, count, partial } = index.page(id, page, only);
+  if (!total) return null;
+  const end = start + items.length;
+  const label = only ? "contradiction" : "connection";
+  return (
+    <section aria-label="Connections">
+      <h3 style={styles.subhead}>Connections ({total})</h3>
+      {(conflicts > 0 || only) && (
+        <button style={{ ...styles.rawToggle, color: "#ffb4a8" }}
+          onClick={() => { setOnly(!only); setPage(0); }}>
+          {only ? "Show all connections" : "Show contradictions"} ({only ? total : conflicts})
+        </button>
+      )}
+      <p role="status" style={{ fontSize: 12 }}>
+        {partial && `${start + 1}-${end} of `}{count} {label}{count !== 1 && "s"}{partial && " (partial)"}
+      </p>
+      {(start > 0 || end < count) && (
+        <nav aria-label="Connection pages" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <button style={styles.rawToggle} disabled={!start} onClick={() => setPage(number - 1)}>Previous</button>
+          <button style={styles.rawToggle} disabled={end === count} onClick={() => setPage(number + 1)}>Next</button>
+        </nav>
+      )}
+      {items.map(({ edge, other, direction, conflict }) => (
+        <div key={edge.id} style={styles.connection}>
+          <p style={{ fontSize: 13, margin: 0, color: other ? colorFor(other.type) : undefined }}>
+            {direction} {other?.title ?? "(unknown node)"}
+          </p>
+          <Reason text={edge.why} conflict={conflict} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Reason({ text, conflict }: { text: string; conflict: boolean }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 240;
+  return (
+    <p style={{ fontSize: 12, color: conflict ? "#ffb4a8" : "#a4b3c9", margin: "4px 0 0", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+      {long && !open ? text.slice(0, 240).replace(/[\uD800-\uDBFF]$/, "") + "... " : text}
+      {long && <button style={styles.rawToggle} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Show less" : "Full reason"}
+      </button>}
+    </p>
   );
 }
 
@@ -97,6 +131,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 24,
   },
   connection: {
+    overflowWrap: "anywhere",
     padding: "10px 12px",
     marginBottom: 8,
     background: "rgba(120,150,220,0.06)",
