@@ -8,6 +8,9 @@ import { indexStatus } from "../scripts/lib/index-status.mjs";
 import * as sweep from "../scripts/embed-sweep.mjs";
 
 test("global index repair shares its row budget between nodes and archived passages", async t => {
+  const database = await createTbrainTestDatabase();
+  t.after(() => database.close());
+  const { client } = database;
   for (const scenario of [
     { evidence: 6, nodes: 6, limit: 4, expected: { evidence: 2, nodes: 2 } },
     { evidence: 6, nodes: 1, limit: 4, expected: { evidence: 3, nodes: 1 } },
@@ -16,18 +19,15 @@ test("global index repair shares its row budget between nodes and archived passa
     { evidence: 2, nodes: 2, limit: null, expected: { evidence: 2, nodes: 2 } },
   ]) {
     await t.test(JSON.stringify(scenario), async t => {
-      const database = await createTbrainTestDatabase();
-      t.after(() => database.close());
-      const client = database.client;
+      await client.query("begin");
+      t.after(() => client.query("rollback"));
       const source = randomUUID(), episode = randomUUID();
       await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Budget test')", [source]);
       await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic passage')", [episode, source]);
-      for (let i = 0; i < scenario.evidence; i++) {
-        await client.query("insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset) values($1,'Synthetic passage',$2,$3)", [episode, i * 20, i * 20 + 17]);
-      }
-      for (let i = 0; i < scenario.nodes; i++) {
-        await client.query("insert into brain_dev.nodes(type,title,raw,body) values('note','Saved node','Original words','Original words')");
-      }
+      await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset)
+        select $1, 'Synthetic passage', i * 20, i * 20 + 17 from generate_series(0, $2::int - 1) i`, [episode, scenario.evidence]);
+      await client.query(`insert into brain_dev.nodes(type,title,raw,body)
+        select 'note', 'Saved node', 'Original words', 'Original words' from generate_series(1, $1::int)`, [scenario.nodes]);
       let embedded = 0;
       const embed = async texts => { embedded += texts.length; return texts.map(() => [1, ...Array(767).fill(0)]); };
       const result = await sweep.runEmbeddingSweep(client, { schema: "brain_dev", limit: scenario.limit, embed });
@@ -42,7 +42,6 @@ test("global index repair shares its row budget between nodes and archived passa
 });
 
 test("a bounded index repair touches only missing vectors in the requested archive", async t => {
-  assert.equal(typeof sweep.runEmbeddingSweep, "function");
   const database = await createTbrainTestDatabase();
   t.after(() => database.close());
   const client = database.client;
@@ -69,7 +68,6 @@ test("a bounded index repair touches only missing vectors in the requested archi
 });
 
 test("index repair validates scope and row bounds before database work", async () => {
-  assert.equal(typeof sweep.parseSweepArgs, "function");
   assert.deepEqual(sweep.parseSweepArgs(["--receipt-id", "11111111-1111-4111-8111-111111111111", "--limit", "4"]), {
     scope: { receipt_id: "11111111-1111-4111-8111-111111111111" }, limit: 4,
   });
