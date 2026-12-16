@@ -1,19 +1,18 @@
-// End-to-end integration test for the agent-session ingester, against the
-// brain_dev sandbox (rule 9: destructive experiments live only there --
-// this test cleans up its own rows by test-scoped source label).
+// Session ingestion tests use synthetic files and a disposable brain_dev database.
 // Exercises the whole Phase 2 pipeline: archive fixture -> parser ->
 // allowlist -> DB exclusions -> CLI verbs -> episodes + evidence.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 import {
-  acquireIngestLock,
+  acquireIngestLock, admits, loadConfig,
+  processClaudeSessions, processCodexSessions,
   sessionFileIsUnchanged,
 } from "../scripts/ingest-sessions.mjs";
 
@@ -37,17 +36,11 @@ test("session ingestion refuses a concurrent process and recovers a stale lock",
   }
 });
 
-// Unit tests for the allowlist gate: the wildcard is the ONE way to open it
-// wide, and every fail-closed refusal stays a refusal. Import happens with
-// the config env pointed at a scratch dir so no real config is ever read.
 test("loadConfig and admits: wildcard opens, everything else stays fail-closed", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "fuzzy-ingest-config-"));
   const configPath = join(home, "ingest.json");
   const savedEnv = process.env.FUZZY_BRAIN_INGEST_CONFIG;
   process.env.FUZZY_BRAIN_INGEST_CONFIG = configPath;
-  const { loadConfig, admits } = await import(
-    pathToFileURL(join(root, "scripts", "ingest-sessions.mjs"))
-  );
 
   try {
     await t.test("the explicit wildcard admits any project slug or cwd", () => {
@@ -159,6 +152,46 @@ function makeSession(sessionId, cwd, userTexts) {
   }
   return lines.join("\n");
 }
+
+function captureFixture(t, ids, name = "claude") {
+  const home = mkdtempSync(join(tmpdir(), "capture-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dir = join(home, "claude-code", "allowed");
+  mkdirSync(dir, { recursive: true });
+  for (const id of ids) {
+    const text = name === "claude" ? makeSession(id, "/synthetic/allowed", [id]) : codexSession(id, "/synthetic/allowed", id);
+    writeFileSync(join(dir, `${id}.jsonl`), text);
+  }
+  const capture = name === "claude" ? processClaudeSessions : processCodexSessions;
+  return {
+    dir,
+    run: (deps, overrides) => capture({
+      allowlist: "*", archiveRoot: home, liveProjectsDir: join(home, "none"), codexSessionsDir: dir,
+      captureProgressDir: join(home, "progress"), ...overrides,
+    }, Infinity, {
+      ensureSource: () => ({ id: "synthetic", exclusions: [] }), listExisting: () => [],
+      submitChunk() { assert.fail("unexpected batch"); }, ...deps,
+    }),
+  };
+}
+
+test("both sources check existing files without rescanning unrelated checkpoints", t => {
+  for (const name of ["claude", "codex"]) {
+    const { dir, run } = captureFixture(t, ["a", "b", "c"], name);
+    const { mtimeMs, size } = statSync(join(dir, "a.jsonl"));
+    let reads = 0;
+    const counts = run({
+      listExisting: () => [
+        { get session_key() { reads++; return "other"; } },
+        { session_key: "a", parser_version: 2, file_mtime_ms: mtimeMs, file_size: size },
+      ],
+      submitChunk: chunk => chunk.map(() => ({ evidence_count: 1 })),
+    });
+    assert.equal(counts.alreadyIngested, 1);
+    assert.equal(counts.ingested, 2);
+    assert.ok(reads <= 1, `${name} inspected an unrelated checkpoint ${reads} times`);
+  }
+});
 
 test("only a current parser checkpoint can skip an unchanged file", () => {
   const checkpoint = { session_key: SESSION_A, parser_version: 2, file_mtime_ms: 1234, file_size: 500 };
@@ -388,91 +421,32 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
   }
 });
 
-test("sessions are submitted in one chunked call; one bad slot fails only itself", async () => {
-  const mod = await import(pathToFileURL(join(root, "scripts", "ingest-sessions.mjs")).href);
-  assert.equal(
-    typeof mod.processClaudeSessions,
-    "function",
-    "processClaudeSessions must be exported for the failure-path test",
-  );
-
-  const home = mkdtempSync(join(tmpdir(), "fuzzy-ingest-fail-"));
-  const archive = join(home, "session-archive", "claude-code");
-  const slug = "-Users-tony-Desktop-fuzzy-brain";
-  mkdirSync(join(archive, slug), { recursive: true });
-  writeFileSync(
-    join(archive, slug, "sess-fail-1.jsonl"),
-    makeSession("sess-fail-1", "/Users/tony/Desktop/fuzzy-brain", ["first thought"]),
-  );
-  writeFileSync(
-    join(archive, slug, "sess-fail-2.jsonl"),
-    makeSession("sess-fail-2", "/Users/tony/Desktop/fuzzy-brain", ["second thought"]),
-  );
-
-  try {
-    const chunksSeen = [];
-    // Injected seams: no database, no subprocesses -- this tests ONLY the
-    // chunk boundary (a real backfill died whole on 2026-07-16 when one pg
-    // connection blipped mid-batch; the fix batches many episodes per
-    // brain.mjs call, so submitChunk must see the WHOLE chunk at once, and
-    // a bad slot inside it must fail only that slot). `ingest` is a
-    // safety-net fake for the legacy per-session seam: it must never fire
-    // once chunking is wired, and never touches a real connection if it did.
-    const counts = mod.processClaudeSessions(
-      {
-        allowlist: "*",
-        sourceKind: "claude_code_session",
-        sourceLabel: "fail-test",
-        archiveRoot: join(home, "session-archive"),
-        liveProjectsDir: join(home, "no-live"),
-        codexSessionsDir: join(home, "no-codex"),
-      },
-      Date.now() + 24 * 3600 * 1000,
-      {
-        ensureSource: () => ({ id: "src-fail-test", exclusions: [] }),
-        listExisting: () => [],
-        ingest: () => {
-          throw new Error("legacy per-session ingest seam must not run once chunking lands");
-        },
-        submitChunk: (chunk) => {
-          chunksSeen.push(chunk);
-          return chunk.map((payload, i) =>
-            i === 0
-              ? { error: "read ETIMEDOUT", source_locator: payload.source_locator }
-              : { id: `ep-${i}`, source_locator: payload.source_locator, evidence_count: 1 },
-          );
-        },
-      },
-    );
-    assert.equal(chunksSeen.length, 1, "both sessions must land in a single chunk (chunk size 8 > 2 sessions)");
-    assert.equal(chunksSeen[0].length, 2, "submitChunk must see both episodes at once, not one session at a time");
-    assert.equal(counts.failed, 1, "the one erroring slot counts as failed exactly once");
-    assert.equal(counts.ingested, 1, "its neighbor in the same chunk still counts as ingested");
-    assert.equal(counts.scanned, 2);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+test("sessions are submitted in one chunked call; one bad slot fails only itself", t => {
+  const { run } = captureFixture(t, ["first", "second"]);
+  t.mock.method(console, "error", () => {});
+  const chunks = [];
+  const counts = run({
+    submitChunk(chunk) {
+      chunks.push(chunk.length);
+      return [{ error: "read ETIMEDOUT" }, { evidence_count: 1 }];
+    },
+  });
+  assert.deepEqual(chunks, [2]);
+  assert.equal(counts.failed, 1);
+  assert.equal(counts.ingested, 1);
+  assert.equal(counts.scanned, 2);
 });
 
-test("preparation failures consume the capture allowance while intentional exclusions do not", async t => {
-  const { processClaudeSessions } = await import("../scripts/ingest-sessions.mjs");
-  const home = mkdtempSync(join(tmpdir(), "capture-budget-failure-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+test("preparation failures consume the capture allowance while intentional exclusions do not", t => {
+  const { run } = captureFixture(t, ["a-excluded", "b-failed", "c-later"]);
   t.mock.method(console, "error", () => {});
-  const project = join(home, "claude-code", "allowed");
-  mkdirSync(project, { recursive: true });
-  for (const id of ["a-excluded", "b-failed", "c-later"]) {
-    writeFileSync(join(project, `${id}.jsonl`), makeSession(id, "/synthetic/allowed", [id]));
-  }
-  const counts = processClaudeSessions({ allowlist: "*", archiveRoot: home, liveProjectsDir: join(home, "none"), sessionLimit: 1 }, Date.now() + 1000, {
-    ensureSource: () => ({ id: "synthetic", exclusions: [] }), listExisting: () => [],
+  const counts = run({
     prepare(source, exclusions, id, parsed, context, counts) {
       if (id === "a-excluded") { counts.excluded++; return null; }
       if (id === "b-failed") throw new Error("synthetic preparation error");
       assert.fail("the next session must wait after the failed attempt");
     },
-    submitChunk() { assert.fail("no payload was ready to save"); },
-  });
+  }, { sessionLimit: 1 });
   assert.equal(counts.excluded, 1);
   assert.equal(counts.failed, 1);
   assert.equal(counts.attempted, 1);
@@ -480,21 +454,12 @@ test("preparation failures consume the capture allowance while intentional exclu
 });
 
 test("bounded capture gives later sessions a turn and then retries earlier failures", async t => {
-  const { processClaudeSessions, processCodexSessions } = await import("../scripts/ingest-sessions.mjs");
-  const home = mkdtempSync(join(tmpdir(), "capture-fairness-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
   t.mock.method(console, "error", () => {});
-  for (const [name, capture] of [["claude", processClaudeSessions], ["codex", processCodexSessions]]) {
-    await t.test(name, () => {
-      const dir = join(home, name, "claude-code", "allowed");
-      mkdirSync(dir, { recursive: true });
-      for (const id of ["a-failed", "b-later", "c-later"]) {
-        const text = name === "claude" ? makeSession(id, "/synthetic/allowed", [id]) : codexSession(id, "/synthetic/allowed", id);
-        writeFileSync(join(dir, `${id}.jsonl`), text);
-      }
+  for (const name of ["claude", "codex"]) {
+    await t.test(name, t => {
+      const { run, dir } = captureFixture(t, ["a-failed", "b-later", "c-later"], name);
       const visited = [];
-      const deps = {
-        ensureSource: () => ({ id: "synthetic", exclusions: [] }), listExisting: () => [],
+      const capture = () => run({
         prepare(source, exclusions, id) {
           visited.push(id);
           if (id === "a-failed" && name === "claude") throw new Error("synthetic preparation error");
@@ -502,77 +467,35 @@ test("bounded capture gives later sessions a turn and then retries earlier failu
         },
         submitChunk: chunk => chunk.map(item => item.raw === "a-failed"
           ? { error: "conflict" } : { state: "committed", evidence_count: 1 }),
-      };
-      const cfg = { allowlist: "*", archiveRoot: join(home, name), liveProjectsDir: join(home, "none"), codexSessionsDir: dir,
-        sessionLimit: 1, captureProgressDir: join(home, name, "progress") };
-      for (let run = 0; run < 4; run++) {
-        const counts = capture(cfg, Date.now() + 1000, deps);
+      }, { sessionLimit: 1 });
+      for (let i = 0; i < 4; i++) {
+        const counts = capture();
         assert.equal(counts.attempted, 1);
         assert.equal(counts.deferred, 2);
-        assert.equal(counts.failed, run % 3 === 0 ? 1 : 0);
+        assert.equal(counts.failed, i % 3 === 0 ? 1 : 0);
       }
       assert.deepEqual(visited, ["a-failed", "b-later", "c-later", "a-failed"]);
       rmSync(join(dir, "a-failed.jsonl"));
-      capture(cfg, Date.now() + 1000, deps);
+      capture();
       assert.equal(visited.at(-1), "b-later");
     });
   }
 });
 
-test("a chunk flushes early once its pending raw bytes cross the size cap, even under the count cap", async () => {
-  const mod = await import(pathToFileURL(join(root, "scripts", "ingest-sessions.mjs")).href);
-
-  const home = mkdtempSync(join(tmpdir(), "fuzzy-ingest-bigchunk-"));
-  const archive = join(home, "session-archive", "claude-code");
-  const slug = "-Users-tony-Desktop-fuzzy-brain";
-  mkdirSync(join(archive, slug), { recursive: true });
-  // Real, tiny, valid sessions -- gathering and parsing still run for real;
-  // only `prepare` is faked, to stand in for a giant rendered episode
-  // without needing a multi-megabyte fixture file on disk.
-  for (const n of [1, 2, 3]) {
-    writeFileSync(
-      join(archive, slug, `sess-big-${n}.jsonl`),
-      makeSession(`sess-big-${n}`, "/Users/tony/Desktop/fuzzy-brain", [`thought ${n}`]),
-    );
-  }
-
-  try {
-    const chunksSeen = [];
-    // 2.5MB per episode: two of them cross the ~4MB cap, so the pending
-    // chunk must flush after the 2nd (not wait for the count cap of 8) --
-    // giant codex episodes blowing execFileSync's maxBuffer inside one
-    // call (EPIPE, 2026-07-16) is exactly what this cap exists to prevent.
-    const bigRaw = "x".repeat(2.5 * 1024 * 1024);
-    const counts = mod.processClaudeSessions(
-      {
-        allowlist: "*",
-        sourceKind: "claude_code_session",
-        sourceLabel: "big-chunk-test",
-        archiveRoot: join(home, "session-archive"),
-        liveProjectsDir: join(home, "no-live"),
-        codexSessionsDir: join(home, "no-codex"),
-      },
-      Date.now() + 24 * 3600 * 1000,
-      {
-        ensureSource: () => ({ id: "src-big-test", exclusions: [] }),
-        listExisting: () => [],
-        prepare: (source, exclusions, locator) => ({
-          source_id: source.id,
-          source_locator: locator,
-          raw: bigRaw,
-          evidence: [],
-        }),
-        submitChunk: (chunk) => {
-          chunksSeen.push(chunk.length);
-          return chunk.map((payload) => ({ id: `ep-${payload.source_locator}`, source_locator: payload.source_locator, evidence_count: 0 }));
-        },
-      },
-    );
-    assert.deepEqual(chunksSeen, [2, 1], "the size cap must split 3 giant episodes into a 2-item chunk then a trailing 1-item chunk");
-    assert.equal(counts.ingested, 3);
-    assert.equal(counts.failed, 0);
-    assert.equal(counts.scanned, 3);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+test("a chunk flushes early once its pending raw bytes cross the size cap, even under the count cap", t => {
+  const { run } = captureFixture(t, ["first", "second", "third"]);
+  // Two 2.5 MB episodes cross the byte cap well before the eight-session limit.
+  const raw = "x".repeat(2.5 * 1024 * 1024);
+  const chunks = [];
+  const counts = run({
+    prepare: () => ({ raw }),
+    submitChunk(chunk) {
+      chunks.push(chunk.length);
+      return chunk.map(() => ({ evidence_count: 0 }));
+    },
+  });
+  assert.deepEqual(chunks, [2, 1]);
+  assert.equal(counts.ingested, 3);
+  assert.equal(counts.failed, 0);
+  assert.equal(counts.scanned, 3);
 });

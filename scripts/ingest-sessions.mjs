@@ -255,16 +255,28 @@ function flushChunk(buffer, submitChunk, counts) {
 }
 
 export function processClaudeSessions(cfg, settledBefore, deps = {}) {
+  return processSessions("claude", cfg, settledBefore, deps);
+}
+
+export function processCodexSessions(cfg, settledBefore, deps = {}) {
+  return processSessions("codex", cfg, settledBefore, deps);
+}
+
+function processSessions(provider, cfg, settledBefore, deps) {
   const limit = validSessionLimit(cfg.sessionLimit ?? null);
-  const source = (deps.ensureSource ?? ensureSource)(cfg.sourceKind, cfg.sourceLabel);
+  const codex = provider === "codex";
+  const parse = codex ? parseCodexSessionTurns : parseClaudeSessionTurns;
+  const register = deps.ensureSource ?? ensureSource;
+  const source = codex ? register("codex_session", cfg.codexSourceLabel) : register(cfg.sourceKind, cfg.sourceLabel);
   const exclusions = source.exclusions ?? [];
-  const existing = (deps.listExisting ?? listCheckpoints)(source.id);
+  const checkpoints = (deps.listExisting ?? listCheckpoints)(source.id);
+  const existing = Map.groupBy(checkpoints, row => row.session_key);
   const prepare = deps.prepare ?? prepareEpisode;
   const submitChunk = deps.submitChunk ?? ((chunk) => cli("sync-session", [], chunk));
   const counts = newCounts();
   const buffer = [];
 
-  const candidates = gatherCandidates(cfg);
+  const candidates = codex ? gatherCodexCandidates(cfg) : gatherCandidates(cfg);
   const cursor = deps.cursor ?? progressCursor(cfg, source.id, limit);
   let lastScanned = null;
   for (const [sessionId, cand] of candidateQueue(candidates, cursor)) {
@@ -278,21 +290,18 @@ export function processClaudeSessions(cfg, settledBefore, deps = {}) {
       counts.notSettled++;
       continue;
     }
-    // Allowlist gates on the project slug BEFORE the file is ever read:
-    // the slug encodes the session's working directory, and reading plus
-    // parsing hundreds of megabytes of non-allowlisted transcripts every
-    // run is pure waste (found the hard way: the first live run timed out).
-    if (!admits(cfg.allowlist, cand.slug)) {
+    // Claude exposes a project slug before we read the file. Codex needs the parsed cwd.
+    if (!codex && !admits(cfg.allowlist, cand.slug)) {
       counts.allowlistSkipped++;
       continue;
     }
-    if (sessionFileIsUnchanged(existing, sessionId, cand.mtimeMs, cand.size)) {
+    if (sessionFileIsUnchanged(existing.get(sessionId) ?? [], sessionId, cand.mtimeMs, cand.size)) {
       counts.alreadyIngested++;
       continue;
     }
     let parsed;
     try {
-      parsed = parseClaudeSessionTurns(readFileSync(cand.file, "utf8"));
+      parsed = parse(readFileSync(cand.file, "utf8"));
     } catch {
       counts.unparseable++;
       continue;
@@ -301,11 +310,16 @@ export function processClaudeSessions(cfg, settledBefore, deps = {}) {
       counts.noTonyTurns++;
       continue;
     }
+    if (codex && !admits(cfg.allowlist, parsed.cwd ?? "")) {
+      counts.allowlistSkipped++;
+      continue;
+    }
     // A session's own preparation failing (e.g. a parser edge case) costs
     // only that session, same as a submission failure below.
     let payload;
     try {
-      payload = prepare(source, exclusions, sessionId, parsed, `${cand.slug} ${parsed.cwd ?? ""}`, counts);
+      const context = codex ? parsed.cwd ?? "codex" : `${cand.slug} ${parsed.cwd ?? ""}`;
+      payload = prepare(source, exclusions, sessionId, parsed, context, counts);
     } catch (err) {
       counts.attempted++;
       counts.failed++;
@@ -321,72 +335,6 @@ export function processClaudeSessions(cfg, settledBefore, deps = {}) {
     }
   }
   flushChunk(buffer, submitChunk, counts); // the trailing partial chunk
-  if (lastScanned !== null) cursor?.write(lastScanned);
-  return counts;
-}
-
-export function processCodexSessions(cfg, settledBefore, deps = {}) {
-  const limit = validSessionLimit(cfg.sessionLimit ?? null);
-  const source = (deps.ensureSource ?? ensureSource)("codex_session", cfg.codexSourceLabel);
-  const exclusions = source.exclusions ?? [];
-  const existing = (deps.listExisting ?? listCheckpoints)(source.id);
-  const prepare = deps.prepare ?? prepareEpisode;
-  const submitChunk = deps.submitChunk ?? ((chunk) => cli("sync-session", [], chunk));
-  const counts = newCounts();
-  const buffer = [];
-
-  const candidates = gatherCodexCandidates(cfg);
-  const cursor = deps.cursor ?? progressCursor(cfg, source.id, limit);
-  let lastScanned = null;
-  for (const [sessionId, cand] of candidateQueue(candidates, cursor)) {
-    if (limit !== null && counts.attempted >= limit) {
-      counts.deferred = candidates.size - counts.scanned;
-      break;
-    }
-    counts.scanned++;
-    lastScanned = sessionId;
-    if (cand.mtimeMs > settledBefore) {
-      counts.notSettled++;
-      continue;
-    }
-    if (sessionFileIsUnchanged(existing, sessionId, cand.mtimeMs, cand.size)) {
-      counts.alreadyIngested++;
-      continue;
-    }
-    let parsed;
-    try {
-      parsed = parseCodexSessionTurns(readFileSync(cand.file, "utf8"));
-    } catch {
-      counts.unparseable++;
-      continue;
-    }
-    if (!parsed) {
-      counts.noTonyTurns++;
-      continue;
-    }
-    // No project slug in codex paths: the allowlist gate is the parsed cwd.
-    if (!admits(cfg.allowlist, parsed.cwd ?? "")) {
-      counts.allowlistSkipped++;
-      continue;
-    }
-    let payload;
-    try {
-      payload = prepare(source, exclusions, sessionId, parsed, parsed.cwd ?? "codex", counts);
-    } catch (err) {
-      counts.attempted++;
-      counts.failed++;
-      logCaptureFailure("prepare", err);
-      continue;
-    }
-    if (payload) {
-      counts.attempted++;
-      buffer.push({ ...payload, file_mtime_ms: cand.mtimeMs, file_size: cand.size });
-      if (buffer.length >= EPISODE_CHUNK_SIZE || chunkRawBytes(buffer) >= CHUNK_MAX_RAW_BYTES) {
-        flushChunk(buffer, submitChunk, counts);
-      }
-    }
-  }
-  flushChunk(buffer, submitChunk, counts);
   if (lastScanned !== null) cursor?.write(lastScanned);
   return counts;
 }
