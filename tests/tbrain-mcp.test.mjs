@@ -1,177 +1,96 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { fileURLToPath } from "node:url";
 import { createTbrainServer, productionTbrainServices, tbrainRuntimeConfig } from "../scripts/tbrain-mcp.mjs";
+import { fixture } from "./helpers/tbrain-fixture.mjs";
+import { connect, sandbox } from "./helpers/transport.mjs";
 
-const SOURCE_ID = "11111111-1111-4111-8111-111111111111";
-const RECEIPT_ID = "22222222-2222-4222-8222-222222222222";
-const READ_TOOLS = ["get_node", "index_status", "prepare_capture", "read_archive", "read_evidence", "read_receipt", "read_source", "recall", "search_archive", "status", "transfer_format", "validate_transfer"];
+const transfer = fixture();
+const source = transfer.source_id;
+const id = "22222222-2222-4222-8222-222222222222";
+const config = { allowCapture: true, allowedSourceIds: [source] };
+const reads = ["get_node", "index_status", "prepare_capture", "read_archive", "read_evidence", "read_receipt",
+  "read_source", "recall", "search_archive", "status", "transfer_format", "validate_transfer"];
+const echo = input => input;
 
-function transfer() {
-  return {
-    format: "tbrain.transfer.v1", source_id: SOURCE_ID, source_key: "conversation-1", revision: "1",
-    source: { platform: "test", conversation_id: null, title: null, project: null },
-    coverage: { kind: "model_assembled", completeness: "partial", from: null, until: null,
-      limitations: ["Only the supplied passage is available."], omissions: [] },
-    messages: [{ id: null, role: "user", speaker: null, text: "A possibility, not a commitment.", at: null, fidelity: "verbatim" }],
-    reflection: null, relation: null,
-  };
-}
-
-async function connected(t, overrides = {}, config = {}) {
-  const services = {
-    recall: async (question) => ({ question, hits: [] }),
-    readReceipt: async (id) => ({ id }),
-    readArchive: async (input) => input,
-    readSource: async (input) => input,
-    searchArchive: async (input) => input,
-    archiveStatus: async () => ({ archives: 0 }),
-    archiveDay: async () => ({ receipt_id: RECEIPT_ID }),
-    ...overrides,
-  };
-  const server = createTbrainServer(services, config);
-  const client = new Client({ name: "tbrain-test", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  t.after(() => client.close());
-  return client;
-}
-
-const parsed = result => JSON.parse(result.content[0].text);
-
-test("Tbrain defaults to read-only tools with evidence instructions", async (t) => {
-  const client = await connected(t);
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), READ_TOOLS);
-  assert.match(client.getInstructions(), /unratified|provisional/);
-  assert.match(client.getInstructions(), /date range/i);
-  assert.match(client.getInstructions(), /reminder automations/i);
-  const denied = await client.callTool({ name: "archive_day", arguments: { transfer: transfer() } });
-  assert.equal(denied.isError, true);
-  const format=parsed(await client.callTool({name:"transfer_format",arguments:{}}));
-  assert.equal(format.format,"tbrain.transfer.v1");
-  assert.equal(format.saved,false);
+test("read-only discovery, evidence instructions, source reads and bounded search", async t => {
+  const { call, list, instructions } = await connect(t, createTbrainServer({
+    readSource: echo, readArchive: echo, searchArchive: echo, recall: () => ({ state: "missing", hits: [] }),
+  }));
+  const tools = await list();
+  assert.deepEqual(tools.map(tool => tool.name).sort(), reads);
+  assert.equal(tools.find(tool => tool.name === "get_node").annotations.readOnlyHint, true);
+  for (const phrase of [/unratified|provisional/, /date range/i, /reminder automations/i, /get_node/]) assert.match(instructions, phrase);
+  await call("archive_day", { transfer }, true);
+  const format = await call("transfer_format");
+  assert.equal(format.format, "tbrain.transfer.v1");
+  assert.equal(format.saved, false);
   assert.ok(format.schema.properties.messages);
-  const source=parsed(await client.callTool({name:"read_source",arguments:{id:RECEIPT_ID,offset:12,limit:50}}));
-  assert.deepEqual(source,{id:RECEIPT_ID,offset:12,limit:50});
+  await call("recall", { question: "a clue" });
+  const sourcePage = { id, offset: 12, limit: 50 }, page = { id, offset: 10, limit: 5 };
+  assert.deepEqual(await call("read_source", sourcePage), sourcePage);
+  assert.deepEqual(await call("read_archive", page), { ...page, text_offset: 0, text_limit: 4000 });
+  const { from, until, limit, offset } = await call("search_archive", { query: "possibility" });
+  assert.deepEqual({ from, until, limit, offset }, { from: null, until: null, limit: 10, offset: 0 });
+  for (const invalid of [{ limit: 21 }, { offset: -1 }, { from: "last week" }]) {
+    await call("search_archive", { query: "x", ...invalid }, true);
+  }
 });
 
-test("Tbrain archive authorization comes from runtime source consent", async (t) => {
+test("only runtime consent authorizes writes, and rejected packets never reach storage", async t => {
   const seen = [];
-  const client = await connected(t, { archiveDay: async input => { seen.push(input); return { receipt_id: RECEIPT_ID }; } },
-    { allowCapture: true, allowedSourceIds: [SOURCE_ID] });
-  const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map(t => t.name).sort(), ["archive_day", ...READ_TOOLS]);
-  assert.match(client.getInstructions(), /call transfer_format before archive_day/i);
+  const archiveDay = packet => { seen.push(packet); return { receipt_id: id }; };
+  const { call, list, instructions } = await connect(t, createTbrainServer({ archiveDay }, config));
+  const tools = await list();
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ["archive_day", ...reads]);
+  assert.match(instructions, /call transfer_format before archive_day/i);
   assert.match(tools.find(tool => tool.name === "archive_day").description, /authorized_source_ids/i);
-  const result = await client.callTool({ name: "archive_day", arguments: { transfer: transfer() } });
-  assert.equal(result.isError, undefined);
-  assert.equal(parsed(result).receipt_id, RECEIPT_ID);
-  assert.deepEqual(seen, [transfer()]);
-  const other = { ...transfer(), source_id: RECEIPT_ID };
-  const denied = await client.callTool({ name: "archive_day", arguments: { transfer: other } });
-  assert.equal(parsed(denied).error.code, "unauthorized");
-  assert.equal(seen.length, 1);
-});
-
-test("Tbrain rejects payload consent and invented complete model coverage", async (t) => {
-  const client = await connected(t, { archiveDay: async () => assert.fail("invalid transfer reached service") },
-    { allowCapture: true, allowedSourceIds: [SOURCE_ID] });
-  for (const payload of [{ ...transfer(), authorized: true }, { ...transfer(), coverage: { ...transfer().coverage, completeness: "complete" } }]) {
-    const result = await client.callTool({ name: "archive_day", arguments: { transfer: payload } });
-    assert.equal(result.isError, true);
+  assert.equal((await call("archive_day", { transfer })).receipt_id, id);
+  await call("archive_day", { transfer: { ...transfer, source_id: id } }, "unauthorized");
+  for (const invalid of [{ authorized: true }, { coverage: { ...transfer.coverage, completeness: "complete" } }]) {
+    await call("archive_day", { transfer: { ...transfer, ...invalid } }, true);
   }
+  assert.deepEqual(seen, [transfer]);
 });
 
-test("Tbrain archive search preserves undated scope and bounds page sizes", async (t) => {
-  const client = await connected(t);
-  const search = parsed(await client.callTool({ name: "search_archive", arguments: { query: "possibility" } }));
-  assert.equal(search.from, null);
-  assert.equal(search.until, null);
-  assert.equal(search.limit, 10);
-  assert.equal(search.offset, 0);
-  const page = parsed(await client.callTool({ name: "read_archive", arguments: { id: RECEIPT_ID, offset: 10, limit: 5 } }));
-  assert.deepEqual(page, { id: RECEIPT_ID, offset: 10, limit: 5, text_offset:0, text_limit:4000 });
-  for (const args of [{ query: "x", limit: 21 }, { query: "x", offset: -1 }, { query: "x", from: "last week" }]) {
-    assert.equal((await client.callTool({ name: "search_archive", arguments: args })).isError, true);
-  }
-});
-
-test("Tbrain exposes safe failure classes without private messages or causes", async (t) => {
+test("safe errors preserve failure classes while hiding private details", async t => {
+  const node = { id, raw: "  exact original words  ", body: "Readable words.", status: "active", due_at: null };
   const error = new Error("private postgresql://password@host /Users/private");
-  const client = await connected(t, { readReceipt: async () => { throw error; } });
+  const fail = () => { throw error; };
+  const { call } = await connect(t, createTbrainServer({ getNode: key => key === id ? node : fail(), readReceipt: fail }));
+  assert.deepEqual(await call("get_node", { id }), node);
+  await call("get_node", { id: "bad-id" }, true);
   for (const code of ["conflict", "excluded", "not_found", "unauthorized", "invalid", "unavailable", "23505"]) {
     error.code = code;
-    const result = await client.callTool({ name: "read_receipt", arguments: { id: RECEIPT_ID } });
-    assert.equal(result.isError, true);
-    assert.equal(parsed(result).error.code, code === "23505" ? "unavailable" : code);
-    assert.doesNotMatch(JSON.stringify(result), /private|postgresql|password|Users/);
+    const failure = await call("read_receipt", { id }, code === "23505" ? "unavailable" : code);
+    assert.doesNotMatch(JSON.stringify(failure), /private|postgresql|password|Users/);
   }
+  error.code = "not_found";
+  assert.doesNotMatch(JSON.stringify(await call("get_node", { id: source }, "not_found")), /private/);
 });
 
-test("Tbrain runtime capture requires exact opt-in and valid source ids", () => {
+test("runtime capture requires opt-in and valid source IDs before database access", async t => {
   assert.deepEqual(tbrainRuntimeConfig({}), { allowCapture: false, allowedSourceIds: [] });
   assert.equal(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "true" }).allowCapture, false);
-  assert.deepEqual(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: ` ${SOURCE_ID},${SOURCE_ID} ` }),
-    { allowCapture: true, allowedSourceIds: [SOURCE_ID] });
-  assert.throws(() => tbrainRuntimeConfig({ TBRAIN_ALLOWED_SOURCE_IDS: "private invalid source" }), /source configuration is invalid/i);
+  assert.deepEqual(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: ` ${source},${source} ` }), config);
+  assert.throws(() => tbrainRuntimeConfig({ TBRAIN_ALLOWED_SOURCE_IDS: "invalid" }), /source configuration is invalid/i);
+  const { start } = await sandbox(t, { storage: false });
+  const server = await start("tbrain-mcp", { TBRAIN_ALLOW_CAPTURE: "1" });
+  assert.deepEqual((await server.list()).map(tool => tool.name).sort(),
+    ["archive_day", ...reads, "list_traces", "read_trace", "report_outcome", "trace_status", "trace_summary"].sort());
+  await server.call("archive_day", { transfer }, "unauthorized");
+  assert.equal(server.stderr(), "");
 });
 
-test("Tbrain stdio refuses unapproved source before touching a database", async (t) => {
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [fileURLToPath(new URL("../scripts/tbrain-mcp.mjs", import.meta.url))],
-    env: { PATH: process.env.PATH, TBRAIN_TRACE: "0", TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: "", DATABASE_URL: "postgresql://invalid:invalid@127.0.0.1:1/invalid" },
-    stderr: "pipe",
-  });
-  let stderr = "";
-  transport.stderr?.on("data", data => { stderr += data; });
-  const client = new Client({ name: "tbrain-stdio-test", version: "1.0.0" });
-  t.after(() => client.close());
-  await client.connect(transport);
-  const listed = await client.listTools();
-  assert.deepEqual(listed.tools.map(t => t.name).sort(), ["archive_day", ...READ_TOOLS, "list_traces", "read_trace", "report_outcome", "trace_status", "trace_summary"].sort());
-  const result = await client.callTool({ name: "archive_day", arguments: { transfer: transfer() } });
-  assert.equal(result.isError, true);
-  assert.equal(parsed(result).error.code, "unauthorized");
-  assert.equal(stderr, "");
-});
-
-
-test("authorized capture borrows a connection and keeps private storage errors local", async () => {
-  let calls = 0;
-  const pool = { async withClient(fn) {
-    calls++;
-    return fn({ async query() { throw Object.assign(new Error("private reason"), { code: "excluded" }); } });
-  } };
-  const config = { allowCapture: true, allowedSourceIds: [SOURCE_ID] };
+test("only authorized capture borrows a connection and storage messages stay private", async t => {
+  const query = () => { throw Object.assign(new Error("private reason"), { code: "excluded" }); };
+  const pool = { withClient: t.mock.fn(fn => fn({ query })) };
   const services = productionTbrainServices(config, { pool });
-  await assert.rejects(services.archiveDay(transfer()), error => {
-    assert.equal(error.code, "excluded");
+  await assert.rejects(services.archiveDay(transfer), error => {
     assert.doesNotMatch(error.message, /private/);
-    return true;
+    return error.code === "excluded";
   });
-  await assert.rejects(services.archiveDay({ ...transfer(), source_id: RECEIPT_ID }), { code: "unauthorized" });
+  await assert.rejects(services.archiveDay({ ...transfer, source_id: id }), { code: "unauthorized" });
   const disabled = productionTbrainServices({ ...config, allowCapture: false }, { pool });
-  await assert.rejects(disabled.archiveDay(transfer()), { code: "unauthorized" });
-  assert.equal(calls, 1);
-});
-
-test("Tbrain opens approved nodes and safely reports missing records", async t => {
-  const node = { id: RECEIPT_ID, raw: "  exact original words  ", body: "Readable words.", status: "active", due_at: null };
-  const client = await connected(t, { getNode: async id => {
-    if (id === RECEIPT_ID) return node;
-    throw Object.assign(new Error("private node details"), { code: "not_found" });
-  } });
-  const tool = (await client.listTools()).tools.find(tool => tool.name === "get_node");
-  assert.equal(tool?.annotations.readOnlyHint, true);
-  assert.deepEqual(parsed(await client.callTool({ name: "get_node", arguments: { id: RECEIPT_ID } })), node);
-  const missing = await client.callTool({ name: "get_node", arguments: { id: SOURCE_ID } });
-  assert.equal(missing.isError, true);
-  assert.equal(parsed(missing).error.code, "not_found");
-  assert.doesNotMatch(JSON.stringify(missing), /private/);
-  assert.equal((await client.callTool({ name: "get_node", arguments: { id: "bad-id" } })).isError, true);
-  assert.match(client.getInstructions(), /get_node/);
+  await assert.rejects(disabled.archiveDay(transfer), { code: "unauthorized" });
+  assert.equal(pool.withClient.mock.callCount(), 1);
 });
