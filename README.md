@@ -29,6 +29,8 @@ Open [http://localhost:3010](http://localhost:3010).
 
 ## Brain tools
 
+See [local snapshot search](docs/snapshot.md) for optional offline Rust search, draft previews and paths through approved connections.
+
 ```bash
 node scripts/brain.mjs index
 node scripts/brain.mjs show <node-id>
