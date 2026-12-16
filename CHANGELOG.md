@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.3
+
+2026-12-16
+
+**API**
+
+- Read nodes and edges in one database snapshot with deterministic tie ordering and UTC timestamps.
+
 ## v0.52.2
 
 2026-12-16
