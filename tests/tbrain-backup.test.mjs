@@ -1,4 +1,10 @@
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { addMemoryNode, completeMemoryNodes, readWriteReceipt } from "../scripts/lib/memory-writes.mjs";
+import { importTransfer, readSource } from "../scripts/lib/tbrain-store.mjs";
+import { fixture } from "./helpers/tbrain-fixture.mjs";
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -67,9 +73,9 @@ test("failed backup removes partial output and hides tool diagnostics", async ()
   await assert.rejects(readFile(output), /ENOENT/);
 });
 
-test("private custom backup restores exact text and extension types into an empty local database", {
+test("restore preserves graph history, reminders, receipts, archive permissions and extension types", {
   skip: !process.env.TBRAIN_BACKUP_TEST_SOURCE_URL || !process.env.TBRAIN_BACKUP_TEST_TARGET_URL,
-}, async () => {
+}, async t => {
   const sourceUrl = process.env.TBRAIN_BACKUP_TEST_SOURCE_URL;
   const targetUrl = process.env.TBRAIN_BACKUP_TEST_TARGET_URL;
   validateRestoreTarget(sourceUrl);
@@ -79,18 +85,78 @@ test("private custom backup restores exact text and extension types into an empt
   const { restoreDatabase } = await import("../scripts/tbrain-backup.mjs");
   const source = new pg.Client({ connectionString: sourceUrl });
   const target = new pg.Client({ connectionString: targetUrl });
-  const raw = "  exact first line\nsecond line with 'quotes'\n";
-  const dir = await mkdtemp(join(tmpdir(), "tbrain-backup-roundtrip-"));
+  const raw = "  exact first line\nsecond line with 'quotes' and cafe\u0301\n";
+  const dir = tempDirectory(t);
   await source.connect();
   await target.connect();
   try {
-    await source.query("create extension vector; create extension pg_trgm; create table public.backup_future_table (raw text, embedding vector(3))");
-    await source.query("insert into public.backup_future_table values ($1, '[1,2,3]')", [raw]);
+    const schema = "brain_dev";
+    await source.query("create schema brain_dev; set search_path=brain_dev,public");
+    for (const file of ["schema.sql", "memory-schema.sql", "tbrain-schema.sql", "session-schema.sql", "recall-schema.sql"]) {
+      await source.query(await readFile(new URL("../scripts/" + file, import.meta.url), "utf8"));
+    }
+    await source.query("create table backup_future_table (raw text, embedding vector(3))");
+    await source.query("insert into backup_future_table values ($1, '[1,2,3]')", [raw]);
+
+    const at = "2027-03-14T01:59:59.999-08:00", after = "2027-03-14T03:00:00.000-07:00";
+    const story = { request_id: randomUUID(), title: "Original", raw, body: "Readable", deadline_at: at };
+    const interrupted = { query: async (...args) => {
+      const result = await source.query(...args);
+      if (args[0] === "commit") throw new Error("lost response");
+      return result;
+    } };
+    await assert.rejects(addMemoryNode(interrupted, schema, story), /lost response/);
+    const receipt = await readWriteReceipt(source, schema, story.request_id);
+    const second = await addMemoryNode(source, schema, { title: "Next", raw: "Follow up", deadline_at: at });
+    await source.query("insert into edges(source,target,why) values($1,$2,$3)", [second.id, receipt.id, "  This follows the original.\n"]);
+    const cli = (url, TZ, args, input) => JSON.parse(execFileSync(process.execPath, ["scripts/brain.mjs", ...args], {
+      env: { ...process.env, DATABASE_URL: url, DATABASE_URL_DEV: url, BRAIN_SCHEMA: schema, TBRAIN_TRACE: "0", TZ },
+      input: JSON.stringify(input), encoding: "utf8",
+    }));
+    cli(sourceUrl, "UTC", ["clear-deadline", receipt.id], { raw: "Clear this date." });
+    cli(sourceUrl, "Asia/Tokyo", ["set-deadline", receipt.id], { due_at: after, raw: "Use this new date.", origin: "explicit" });
+    const done = { request_id: randomUUID(), node_ids: [receipt.id], raw: "  Finish it.\n", occurred_at: after };
+    await completeMemoryNodes(source, schema, done);
+
+    const packet = fixture({ original: { media_type: "text/plain", text: raw } });
+    packet.coverage.kind = "source_export";
+    const allowed = { authorized: true, allowedSourceIds: [packet.source_id] };
+    await source.query("insert into sources(id,kind,label,exclusions) values($1,'test','backup',$2)",
+      [packet.source_id, JSON.stringify([{ kind: "topic", value: "excluded-topic" }])]);
+    const first = await importTransfer(source, schema, packet, allowed);
+    const revision = fixture({ revision: "2", relation: { receipt_id: first.id, kind: "correction", note: "Correction." } });
+    revision.messages[0].text = "Correction: sculpture.";
+    const corrected = await importTransfer(source, schema, revision, allowed);
     const output = join(dir, "full.dump");
-    await backupDatabase({ databaseUrl: sourceUrl, output });
+    await backupDatabase({ databaseUrl: sourceUrl, output, schema });
     await restoreDatabase({ databaseUrl: targetUrl, input: output });
-    const { rows } = await target.query("select raw, embedding::text from public.backup_future_table");
+    const { rows } = await target.query("select raw, embedding::text from brain_dev.backup_future_table");
     assert.deepEqual(rows, [{ raw, embedding: "[1,2,3]" }]);
+    assert.deepEqual(await addMemoryNode(target, schema, story), { ...receipt, replayed: true });
+    await assert.rejects(addMemoryNode(target, schema, { ...story, raw: "changed" }), { code: "conflict" });
+    assert.deepEqual(await completeMemoryNodes(target, schema, done),
+      { ...await readWriteReceipt(source, schema, done.request_id), replayed: true });
+    assert.equal((await readSource(target, schema, { id: first.id })).text, raw);
+    assert.deepEqual(await importTransfer(target, schema, revision, allowed), { ...corrected, replayed: true });
+    await assert.rejects(importTransfer(target, schema, packet), { code: "unauthorized" });
+    await assert.rejects(importTransfer(target, schema, fixture({ source_key: "excluded-topic" }), allowed), { code: "excluded" });
+
+    for (const table of ["nodes", "edges", "node_temporal_events", "memory_write_receipts", "sources",
+      "episodes", "evidence", "archive_records", "archive_messages"]) {
+      const snapshot = async db => (await db.query(`select to_jsonb(r) from brain_dev.${table} r order by 1`)).rows;
+      assert.deepEqual(await snapshot(target), await snapshot(source), table);
+    }
+    const events = await target.query("select event_type from brain_dev.node_temporal_events where node_id=$1 order by created_at,id", [receipt.id]);
+    assert.deepEqual(events.rows.map(e => e.event_type), ["deadline_set", "deadline_cleared", "deadline_set", "completed"]);
+    const node = cli(targetUrl, "Pacific/Honolulu", ["get-node", receipt.id]);
+    assert.equal(node.status, "completed");
+    assert.equal(node.due_at, "2027-03-14T10:00:00.000Z");
+    for (const [instant, bucket] of [[at, "upcoming"], [after, "overdue"]]) {
+      const args = ["list-reminders", "--at=" + instant];
+      const restored = cli(targetUrl, "Asia/Tokyo", args);
+      assert.deepEqual(restored, cli(sourceUrl, "America/Los_Angeles", args));
+      assert.deepEqual(restored[bucket].map(row => row.node_id), [second.id]);
+    }
     await assert.rejects(restoreDatabase({ databaseUrl: targetUrl, input: output }), /empty database/);
   } finally {
     await source.end();
