@@ -159,3 +159,28 @@ test("question words probed once stay known for ten minutes", async (t) => {
   await recall(question, { client: third, schema: "brain_dev", embedQuery });
   assert.deepEqual(kindsOf(third), ["vocab", "fused", "hop"], "the memory expires");
 });
+
+test("a cold vocabulary probe starts while embedding is pending", async () => {
+  const client = stubClient();
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const answer = recall("marigold", { client, schema: "brain_dev", embedQuery: () => blocked });
+  await new Promise(resolve => setImmediate(resolve));
+  const started = kindsOf(client);
+  release(null);
+  await answer;
+  assert.deepEqual(started, ["vocab"]);
+});
+
+test("hop attachment preserves parallel edges and returns a self-loop once", async () => {
+  const client = stubClient();
+  const query = client.query;
+  client.query = async (sql, values) => / as kind\b/.test(sql)
+    ? { rows: [...hopRows, { ...hopRows[0], why: "another reason" },
+        { ...hopRows[0], target: NODE_A, why: "self" }] }
+    : query(sql, values);
+  const answer = await recall(QUESTION, { client, schema: "brain_dev", embedQuery });
+  const reasons = id => answer.hits.find(h => h.node_id === id).edges.map(e => e.why);
+  assert.deepEqual(reasons(NODE_A), [hopRows[0].why, "another reason", "self"]);
+  assert.deepEqual(reasons(NODE_B), [hopRows[0].why, "another reason"]);
+});

@@ -447,8 +447,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   return { sql: `with ${ctes.join(",\n")}\n${arms.join("\nunion all\n")}`, values: p.values };
 }
 
-async function findCandidates(client, tables, question, queryVec, notes, scope) {
-  const vocab = await loadQueryVocab(client, tables, question);
+async function findCandidates(client, tables, question, queryVec, notes, scope, vocab) {
   const features = parseQueryFeatures(question, vocab, cfg);
   const explicitDates = Boolean(scope.from || scope.until);
   if (explicitDates) features.dateRange = { from: scope.from, to: scope.until };
@@ -693,11 +692,6 @@ async function findCandidates(client, tables, question, queryVec, notes, scope) 
   // Fragments remain fallbacks even when matching several lanes gives them a higher score.
   candidates.sort((a, b) => compareMatchPriority(a, b) || b.rrf - a.rrf);
 
-  for (const c of candidates) {
-    if (c.layer !== "node") continue;
-    c.edges = edges.filter((e) => e.source === c.row.id || e.target === c.row.id);
-  }
-
   const shortlist = candidates.slice(0, RERANK_TOP_K);
   for (const c of shortlist) {
     c.features = {
@@ -713,7 +707,20 @@ async function findCandidates(client, tables, question, queryVec, notes, scope) 
   }
   const ranked = rerank(features, shortlist, cfg);
   ranked.sort(compareMatchPriority);
-  return { hits: ranked.slice(0, MAX_HITS), features, weights, span, explicitDates };
+  // Ranking does not read edges. Attach them only to visible nodes, in hop
+  // order, before conflict classification and serialization.
+  const hits = ranked.slice(0, MAX_HITS);
+  const visible = new Map();
+  for (const hit of hits) {
+    if (hit.layer !== "node") continue;
+    hit.edges = [];
+    visible.set(hit.row.id, hit.edges);
+  }
+  for (const edge of edges) {
+    visible.get(edge.source)?.push(edge);
+    if (edge.target !== edge.source) visible.get(edge.target)?.push(edge);
+  }
+  return { hits, features, weights, span, explicitDates };
 }
 
 // A quoted phrase in the question, found in a node's title. Evidence spans
@@ -1022,14 +1029,16 @@ async function answerQuestion(client, question, schema, embedQuery, scope) {
   // The vector lane degrades, never blocks: if the local model cannot load,
   // recall still answers from full-text and says so.
   const notes = [];
-  let queryVec = null;
-  try {
-    queryVec = await embedQuery(question);
-  } catch {
-    notes.push("vector lane unavailable; text lanes only");
-  }
-
-  const { hits, span, explicitDates } = await findCandidates(client, tables, question, queryVec, notes, scope);
+  // Start the independent database probe before local inference. Wait for
+  // both even on failure so the caller can safely dispose of the model.
+  const [probe, embedding] = await Promise.allSettled([
+    loadQueryVocab(client, tables, question),
+    Promise.resolve().then(() => embedQuery(question)),
+  ]);
+  if (probe.status === "rejected") throw probe.reason;
+  if (embedding.status === "rejected") notes.push("vector lane unavailable; text lanes only");
+  const queryVec = embedding.status === "fulfilled" ? embedding.value : null;
+  const { hits, span, explicitDates } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value);
   await attachArchiveProvenance(client, schema, hits, notes);
   const state = classifyState(hits);
   return {
