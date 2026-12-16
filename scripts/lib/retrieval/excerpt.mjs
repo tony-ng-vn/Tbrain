@@ -1,4 +1,4 @@
-import { STOPWORDS, stem, tokenize } from "./text.mjs";
+import { STOPWORDS, stem, tokenize, TOKEN_RE } from "./text.mjs";
 
 export function evidenceExcerpt(text, question, limit = 700) {
   let offset = 0;
@@ -7,7 +7,7 @@ export function evidenceExcerpt(text, question, limit = 700) {
     const window = [], counts = new Map();
     let head = 0, bestCount = 0, bestSpan = Infinity;
     // Keep only a moving window of matches; a repeated word in a long paste must not grow memory without bound.
-    if (wanted.size) for (const token of text.matchAll(/[a-z0-9]+(?:[-'][a-z0-9]+)*/gi)) {
+    if (wanted.size) for (const token of text.matchAll(TOKEN_RE)) {
       const term = stem(token[0]);
       if (!wanted.has(term) || token[0].length > limit) continue;
       const match = { term, start: token.index, end: token.index + token[0].length };

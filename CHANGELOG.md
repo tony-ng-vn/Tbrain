@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.7
+
+2026-12-16
+
+**Tools**
+
+- Recover underfilled filtered vector searches and keep Vietnamese terms and distinct revisions intact.
+
 ## v0.52.6
 
 2026-12-16

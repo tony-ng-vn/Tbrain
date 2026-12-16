@@ -38,6 +38,12 @@ Use `layer:"nodes"` for approved memories or `layer:"evidence"` for source passa
 Source and role filters select evidence automatically because approved nodes do not have those source fields.
 Combining a node-only request with a source or role filter is invalid.
 The returned `scope` shows the effective filters.
+A date, role or source filter can exclude most of the approximate vector candidates.
+When that search returns fewer than 24 rows, recall checks exact distances within the same filters.
+This can take longer on a large archive.
+Identical copies of a known message within one source conversation count once in ranked results.
+Unknown message identifiers, different wording or speakers, and correction revisions stay distinct.
+The archive keeps every revision.
 
 For example, `{"question":"pottery class", "source_id":"SOURCE_UUID", "role":"user"}` searches that source's recorded user messages with the ranked retrieval lanes.
 Copy the source UUID from a known result; do not invent it.
