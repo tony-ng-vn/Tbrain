@@ -1,8 +1,6 @@
 // Query features and query-dependent lane weights.
 //
-// Shared by scripts/recall.mjs and experiments/recall-bench/engine.mjs, which
-// re-exports both functions bound to its own config. Pure: no database, no
-// model, no clock beyond the date parser's reference point.
+// Database and model access stay outside these functions.
 
 import { STOPWORDS, tokenize, stem } from "./text.mjs";
 import { parseDateRange } from "./dates.mjs";

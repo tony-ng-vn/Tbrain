@@ -1,4 +1,23 @@
-# Recall bench
+# Archived recall benchmark
+
+The executable benchmark and corpus tests are frozen in Git history.
+CI restores the lab at the pinned commit to check the 0.95 smoke floor against the current retrieval modules.
+The optional 50k workflow runs entirely at the archived commit.
+The design, product comparison, measured results and original instructions are preserved here.
+Run `npm run test:recall` in the current checkout to check product ranking and recall with synthetic inputs.
+These tests use a stub database client and embedding function.
+They do not measure Recall@10, model quality or database throughput.
+
+To run the original lab, extract the complete repository at the published commit below into a fresh directory.
+Use that directory for the historical instructions that follow.
+
+```sh
+mkdir tbrain-recall-lab &&
+  git archive 5a41963172c504840af576287f396c4b76e950c8 | tar -x -C tbrain-recall-lab
+cd tbrain-recall-lab && npm ci && npm run test:bench
+```
+
+# Original recall bench instructions
 
 A disposable harness that measures hybrid retrieval and reports whatever it actually finds.
 The design, the claims it tests, and the reasoning behind every gate live in `DESIGN.md`.

@@ -2,8 +2,6 @@
 // No general natural-language date parsing, ever -- a question either matches
 // one of the shapes below or carries no date signal at all.
 //
-// Shared by scripts/recall.mjs and experiments/recall-bench/engine.mjs.
-//
 // cfg.dates.referenceIso pins "last <Month>" and friends to a fixed anchor
 // instead of wall-clock time; the bench sets it so a template resolves the
 // same way regardless of when the bench runs. The product leaves it null and

@@ -2,9 +2,6 @@
 //
 //   rrf(id) = sum over lanes L containing id of weight[L] / (k[L] + rank_L(id))
 //
-// The bench harness computes this same sum inside one prepared SQL statement
-// (its whole design rests on a single round trip), and
-// tests/recall-bench-rrf.test.mjs pins that SQL against an independent oracle.
 // The product fuses in JavaScript instead: its lanes ride one batched
 // statement to spare the network round trips, but which rows get admitted
 // and which nodes the one-hop edge walk starts from are decided here,

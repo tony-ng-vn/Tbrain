@@ -1,9 +1,5 @@
 // Tokenizer and approximate stemmer for retrieval query analysis.
 //
-// Shared by the product's recall verb (scripts/recall.mjs) and the bench
-// harness (experiments/recall-bench/engine.mjs), which re-exports these so the
-// two can never disagree about what a query term is.
-//
 // Neither function ever touches SQL. Postgres does its own parsing and
 // stemming inside to_tsvector/to_tsquery; everything here only feeds
 // idf/rareness scoring and the query-feature rules.
