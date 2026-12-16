@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
@@ -30,8 +30,7 @@ test("recall help and invalid filters work before connecting to storage", () => 
 });
 
 test("the recall CLI forwards explicit filters into ranked retrieval", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const source = randomUUID();
   const marker = `scopecli${randomUUID().replaceAll("-", "")}`;
   const at = "2026-09-24T01:00:00.000Z";

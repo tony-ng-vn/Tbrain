@@ -6,14 +6,13 @@ import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 const run = promisify(execFile);
 
 test("both memory connections and the portable command explain pending archive indexing", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const source = randomUUID();
   await database.client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Index test')", [source]);
   const receipt = await importTransfer(database.client, "brain_dev", fixture({ source_id: source }), { authorized: true, allowedSourceIds: [source] });

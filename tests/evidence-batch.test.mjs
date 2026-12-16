@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { syncSession } from "../scripts/lib/session-sync.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
 
@@ -15,8 +15,7 @@ function packet(sourceId, turns) {
 }
 
 async function fixture(t) {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const source = (await db.client.query("insert into brain_dev.sources(kind,label) values('claude_code_session',$1) returning id", [randomUUID()])).rows[0];
   return { ...db, sourceId: source.id };
 }

@@ -2,11 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 test("strong meaning matches survive a shortlist crowded by overlapping fragment matches", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const client = database.client;
   const source = randomUUID(), episode = randomUUID(), evidence = randomUUID(), node = randomUUID();
   const query = [1, ...Array(767).fill(0)];

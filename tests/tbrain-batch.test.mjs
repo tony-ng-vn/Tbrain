@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { importTransfer, readArchive, readReceipt } from "../scripts/lib/tbrain-store.mjs";
 
 async function setup(t, count) {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const source = (await db.client.query("insert into brain_dev.sources(kind,label) values('archive_test',$1) returning id", [randomUUID()])).rows[0];
   const packet = fixture({ source_id: source.id, source_key: randomUUID(), reflection: null,
     messages: Array.from({ length: count }, (_, i) => ({ id: `message-${i}`, role: i % 2 ? "assistant" : "user",

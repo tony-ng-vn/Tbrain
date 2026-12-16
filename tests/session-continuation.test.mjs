@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, utimes, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
 
 const wrapper = "<observed_from_primary_session><outcome>synthetic machine message</outcome></observed_from_primary_session>";
@@ -32,8 +32,7 @@ function transcript(platform, sessionId, turns) {
 
 for (const platform of ["claude", "codex"]) {
   test(`${platform} continuation recovers skipped messages from unchanged legacy sessions`, async t => {
-    const db = await createTbrainTestDatabase();
-    t.after(() => db.close());
+    const db = await isolatedDatabase(t);
     const dir = await mkdtemp(join(tmpdir(), "session-continuation-"));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const sessionId = randomUUID();

@@ -4,14 +4,13 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { productionServices } from "../scripts/fuzzy-brain-mcp.mjs";
 
 test("both memory servers advertise and enforce the same ranked recall filters", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const source = randomUUID();
   const marker = `scopetransport${randomUUID().replaceAll("-", "")}`;
   const at = "2026-09-24T02:00:00.000Z";

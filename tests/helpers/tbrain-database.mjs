@@ -51,3 +51,10 @@ export async function createTbrainTestDatabase(databaseUrl = process.env.DATABAS
     throw error;
   }
 }
+
+// Use explicit lifecycle management instead when child processes must close first.
+export async function isolatedDatabase(t) {
+  const database = await createTbrainTestDatabase();
+  t.after(() => database.close());
+  return database;
+}

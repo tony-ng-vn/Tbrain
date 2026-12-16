@@ -2,11 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 test("literal node titles survive common-word removal and keep recall restrictions", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const id = randomUUID();
   await db.client.query("insert into brain_dev.nodes(id,type,title,raw,body,created_at) values($1,'note','here but not here','Original thought','A separate description','2026-09-01T00:00:00Z')", [id]);
   await db.client.query("insert into brain_dev.nodes(type,title,raw,body) values('note','Different title','here but not here','here but not here')");
@@ -35,8 +34,7 @@ test("literal node titles survive common-word removal and keep recall restrictio
 });
 
 test("an exact node title is admitted before many incidental body matches", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const id = randomUUID();
   await db.client.query("insert into brain_dev.nodes(type,title,raw,body) select 'note','Other memory','walnut repair','walnut repair' from generate_series(1,32)");
   await db.client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note','walnut repair',$2,$2)", [id, "A long unrelated description. ".repeat(3000)]);

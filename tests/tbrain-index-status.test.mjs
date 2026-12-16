@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { importTransfer, readReceipt } from "../scripts/lib/tbrain-store.mjs";
 import { indexStatus } from "../scripts/lib/index-status.mjs";
 
 test("index status separates committed sources from pending semantic search", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const client = database.client;
   const source = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Index test')", [source]);

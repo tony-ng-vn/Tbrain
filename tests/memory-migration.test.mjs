@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const exec = promisify(execFile);
 function migrate(databaseUrl, schema, args = []) {
@@ -13,8 +13,7 @@ function migrate(databaseUrl, schema, args = []) {
 }
 
 test("receipt migration adds sandbox storage without rewriting existing memories", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await db.client.query("drop table brain_dev.memory_write_receipts");
   const original = (await db.client.query("insert into brain_dev.nodes(type,title,body,raw) values('note','Migration fixture','Original body','  original raw  ') returning *")).rows[0];
   const result = await migrate(db.url, "brain_dev");
@@ -26,8 +25,7 @@ test("receipt migration adds sandbox storage without rewriting existing memories
 });
 
 test("receipt migration refuses production without the deployment flag", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await assert.rejects(migrate(db.url, "public"), error => {
     assert.match(error.stderr, /--authorize-production/);
     return true;
@@ -36,8 +34,7 @@ test("receipt migration refuses production without the deployment flag", async t
 });
 
 test("failed sandbox rehearsal leaves production untouched and hides database details", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await db.client.query("drop table brain_dev.memory_write_receipts");
   await db.client.query("create view brain_dev.memory_write_receipts as select 'private diagnostic fixture' as secret");
   await assert.rejects(migrate(db.url, "public", ["--authorize-production"]), error => {

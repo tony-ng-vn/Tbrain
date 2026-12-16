@@ -4,11 +4,10 @@ import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 test("ranked recall applies explicit scope before candidate limits across retrieval paths", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID(), other = randomUUID();
   const marker = `scope${randomUUID().replaceAll("-", "")}`;
@@ -105,8 +104,7 @@ test("invalid scope fails before querying storage or loading the embedding model
 });
 
 test("explicit timestamp filters preserve database microseconds and timezone offsets", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const source = randomUUID();
   const marker = `precisescope${randomUUID().replaceAll("-", "")}`;
   await database.client.query("insert into brain_dev.sources(id,kind,label) values($1,'scope_precision',$2)", [source, source]);
