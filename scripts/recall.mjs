@@ -319,16 +319,23 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     scopeClause += ` and (${role})=${p.bind(ctx.scope.role)}`;
   }
 
-  return {
-    sql: `select ${payload},
+  const select = `select ${payload},
        ${laneScore} as lane_score,
        ${simExpr} as sim,
        ${rareExpr} as rare_hit, ${exactTitle} as exact_title
      ${from}
-     where ${where}${dateClause}${conversationClause}${scopeClause}
-     order by ${orderBy} limit ${LANE_LIMIT}`,
-    values: p.values,
-  };
+     where ${where}${dateClause}${conversationClause}${scopeClause}`;
+  let sql = `${select} order by ${orderBy} limit ${LANE_LIMIT}`;
+  if (mode === "vector" && (dateClause || scopeClause)) {
+    // HNSW can exhaust its candidate window on rows the explicit filter rejects.
+    // The + 0 prevents PostgreSQL from reusing HNSW for the exact fallback.
+    sql = `with nearest as materialized (${sql})
+      select * from nearest where (select count(*) from nearest) = ${LANE_LIMIT}
+      union all
+      (${select} and (select count(*) from nearest) < ${LANE_LIMIT}
+        order by (${orderBy}) + 0, ${a}.id limit ${LANE_LIMIT})`;
+  }
+  return { sql, values: p.values };
 }
 
 // The edge lane: a ratified why, searched as text. Both nodes it joins come
@@ -701,6 +708,21 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   // Fragments remain fallbacks even when matching several lanes gives them a higher score.
   candidates.sort((a, b) => compareMatchPriority(a, b) || b.rrf - a.rrf);
 
+  await attachArchiveProvenance(client, tables, candidates, ctx, notes);
+  // Only a known, identical source message can repeat across exports.
+  // Never collapse corrections, differing speakers, or unidentified passages.
+  const observed = new Map();
+  candidates = candidates.filter(({ archive, row }) => {
+    if (!archive?.message?.id || archive.relation_kind === "correction"
+      || archive.correction_ids?.length || archive.corrections_truncated) return true;
+    const key = JSON.stringify([archive.source_id, archive.source_key, archive.message]);
+    if (!observed.has(key)) observed.set(key, new Set());
+    const copies = observed.get(key);
+    if (copies.has(row.quote)) return false;
+    copies.add(row.quote);
+    return true;
+  });
+
   const shortlist = candidates.slice(0, RERANK_TOP_K);
   for (const c of shortlist) {
     c.features = {
@@ -718,7 +740,6 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   ranked.sort(compareMatchPriority);
   // Ranking does not read edges. Attach them only to visible nodes, in hop
   // order, before conflict classification and serialization.
-  await attachArchiveProvenance(client, tables, candidates, ctx, notes);
   const { hits, incomplete } = retainCounterevidence(ranked, candidates, edges);
   if (incomplete) notes.push("counterevidence check incomplete; inspect linked records before relying on these matches");
   const visible = new Map();
@@ -1087,7 +1108,8 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
         ) links
       )
       select m.evidence_id, a.id as archive_id, a.source_id, a.source_key, a.revision, m.ordinal,
-        a.bundle->'coverage' as coverage, (a.bundle->'messages'->m.ordinal) - 'text' as message,
+        a.bundle->'relation'->>'kind' as relation_kind, a.bundle->'coverage' as coverage,
+        (a.bundle->'messages'->m.ordinal) - 'text' as message,
         c.has_later_revision, c.correction_ids, c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
       from matched m join ${records} a on a.id=m.archive_id join checks c on c.id=m.archive_id`, p.values);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));

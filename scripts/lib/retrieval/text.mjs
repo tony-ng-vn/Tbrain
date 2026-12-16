@@ -27,7 +27,7 @@ export const STOPWORDS = new Set([
 
 // Words with internal hyphens/apostrophes stay one token (planted rare
 // tokens look like "kbz-4417"; splitting on "-" would hide them).
-const TOKEN_RE = /[a-z0-9]+(?:[-'][a-z0-9]+)*/g;
+export const TOKEN_RE = /[\p{L}\p{M}\p{N}]+(?:[-'][\p{L}\p{M}\p{N}]+)*/gu;
 const QUOTED_RE = /"([^"]+)"/g;
 
 export function tokenize(text) {
