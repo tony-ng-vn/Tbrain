@@ -29,13 +29,19 @@ export default function BrainView() {
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState<string | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
+  const lastRead = useRef<GraphData | undefined>(undefined);
   const graphRequest = useRef<symbol | null>(null);
 
   const fetchGraph = useCallback(async () => {
     const request = graphRequest.current = Symbol();
     try {
-      const data = await fetchGraphData();
+      const data = await fetchGraphData(fetch, lastRead.current);
       if (request !== graphRequest.current) return null;
+      graphRequest.current = null;
+      setError(null);
+      setLoaded(true);
+      if (data === lastRead.current) return data.nodes;
+      lastRead.current = data;
       setGraph(previous => reuseGraph(previous, data));
       setSelectedNode(current => current ? data.nodes.find(n => n.id === current.id) ?? null : null);
       setSelectedEdge(current => {
@@ -46,9 +52,6 @@ export default function BrainView() {
           typeof end === "string" ? data.nodes.find(n => n.id === end) ?? end : end;
         return { ...edge, source: resolve(edge.source), target: resolve(edge.target) };
       });
-      graphRequest.current = null;
-      setError(null);
-      setLoaded(true);
       return data.nodes;
     } catch (err) {
       if (request === graphRequest.current) {
@@ -87,6 +90,7 @@ export default function BrainView() {
   }, [fetchGraph]);
 
   const applySave = (saved: SavedNode) => {
+    lastRead.current = undefined;
     setGraph(previous => addSavedNode(previous, saved));
     // Supersede an older read, or retry a failed or incomplete initial load.
     if (!loaded || graphRequest.current) void fetchGraph();

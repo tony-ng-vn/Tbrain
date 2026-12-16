@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.54.1
+
+2026-12-16
+
+**API**
+
+- Skip unchanged graph response bodies when a tab regains focus. Revalidate the exact snapshot across all writers.
+
 ## v0.54.0
 
 2026-12-16

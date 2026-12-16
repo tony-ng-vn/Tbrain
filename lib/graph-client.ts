@@ -2,8 +2,14 @@ import type { BrainEdge, BrainNode } from "@/components/types";
 
 export type GraphData = { nodes: BrainNode[]; edges: BrainEdge[] };
 
-export async function fetchGraphData(fetchImpl: typeof fetch = fetch): Promise<GraphData> {
-  const res = await fetchImpl("/api/graph", { cache: "no-store" });
+const validators = new WeakMap<GraphData, string>();
+
+export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?: GraphData): Promise<GraphData> {
+  const tag = previous && validators.get(previous);
+  const res = await fetchImpl("/api/graph", {
+    cache: "no-store", ...(tag && { headers: { "If-None-Match": tag } }),
+  });
+  if (res.status === 304 && tag && previous) return previous;
   const data: unknown = await res.json();
   if (!res.ok) {
     const message = data && typeof data === "object" && "error" in data && typeof data.error === "string"
@@ -15,6 +21,8 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch): Promise<G
       || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
     throw new Error("invalid graph response");
   }
+  const next = res.headers?.get("etag");
+  if (next) validators.set(data as GraphData, next);
   return data as GraphData;
 }
 

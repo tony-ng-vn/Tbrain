@@ -135,3 +135,15 @@ test("filtered pages visit only requested links even when conflicts are sparse",
   assert.ok(visited.size <= 2);
   assert.deepEqual(index.page("missing", 1, true).items, []);
 });
+
+test("conditional refresh reuses only the supplied snapshot and full reads replace it", async () => {
+  const initial = await fetchGraphData(async () => Response.json({ nodes: [], edges: [] }, { headers: { ETag: '"one"' } }));
+  const same = await fetchGraphData(async (_, options) => {
+    assert.equal(new Headers(options.headers).get("if-none-match"), '"one"');
+    return new Response(null, { status: 304 });
+  }, initial);
+  assert.equal(same, initial);
+  const changed = await fetchGraphData(async () => Response.json({ nodes: [{ id: "b" }], edges: [] }), same);
+  assert.equal(changed.nodes[0].id, "b");
+  await assert.rejects(fetchGraphData(async () => new Response(null, { status: 304 }), changed));
+});
