@@ -201,3 +201,6 @@ impl<'a> Walker<'a> {
         Ok(None)
     }
 }
+
+mod search;
+pub use search::{Hit, Mode, Search};
