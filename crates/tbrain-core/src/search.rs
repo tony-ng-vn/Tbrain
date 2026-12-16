@@ -1,8 +1,10 @@
 use super::{Graph, Result};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
@@ -11,7 +13,14 @@ const RAW: u8 = 2;
 const BODY: u8 = 4;
 const WHY: u8 = 8;
 const DRAFT: u8 = 16;
-type Postings = BTreeMap<u32, u8>;
+type Postings = Vec<(u32, u8)>;
+
+// Borrow the original flags for an unambiguous word. Expanded terms
+// store the highest score per row, already adjusted for the draft view.
+struct Matches<'a> {
+    rows: Cow<'a, [(u32, u8)]>,
+    factor: u32, // Zero means the scores have already been computed.
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -29,100 +38,57 @@ pub struct Hit<'a> {
     pub draft: bool,
 }
 
-fn lower(text: &str) -> String {
-    if text.is_ascii() {
-        return text.trim().to_ascii_lowercase();
+fn lower(text: &str) -> Cow<'_, str> {
+    let text = text.trim();
+    if text
+        .bytes()
+        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+    {
+        return Cow::Borrowed(text);
     }
-    text.trim().nfc().flat_map(char::to_lowercase).collect()
+    Cow::Owned(if text.is_ascii() {
+        text.to_ascii_lowercase()
+    } else {
+        text.nfc().flat_map(char::to_lowercase).collect()
+    })
 }
 
-fn terms(text: &str) -> BTreeSet<String> {
+fn fold(text: &str) -> String {
     if text.is_ascii() {
-        return text
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|s| !s.is_empty())
-            .map(str::to_ascii_lowercase)
-            .collect();
+        return text.to_ascii_lowercase();
     }
     text.nfd()
         .filter(|&c| !is_combining_mark(c))
         .flat_map(char::to_lowercase)
         .map(|c| if c == '\u{111}' { 'd' } else { c })
-        .collect::<String>()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
         .collect()
 }
 
-// One deletion from each word generates candidates for insertion, deletion,
-// substitution and transposition. Restrict expansion to ordinary sized words.
-fn signatures(word: &str) -> impl Iterator<Item = String> + '_ {
-    std::iter::once(word.to_owned()).chain(word.char_indices().map(|(i, c)| {
-        let mut key = word.to_owned();
-        key.drain(i..i + c.len_utf8());
-        key
-    }))
+fn terms(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
 }
 
-// These fingerprints only select candidates. Every match still has to pass
-// the edit check on the original token, including on a hash collision.
-fn fingerprint(word: &str) -> u64 {
-    let mut hash = DefaultHasher::new();
-    word.hash(&mut hash);
-    hash.finish()
-}
-
-#[derive(Default)]
-struct TypoIndex {
-    words: Vec<Arc<str>>,
-    keys: Vec<(u64, usize)>,
-    overlay: HashMap<String, BTreeSet<Arc<str>>>,
-}
-
-impl TypoIndex {
-    fn finish(&mut self) {
-        self.keys.sort_unstable();
-        self.keys.dedup();
-        self.keys.shrink_to_fit();
+// A deletion on either side covers all four edits. Skip repeated
+// deletions and check every candidate against its original spelling.
+fn signatures(word: &str) -> Vec<u64> {
+    if !(3..=25).contains(&word.chars().count()) {
+        return Vec::new();
     }
-
-    fn add(&mut self, key: &Arc<str>, draft: bool) {
-        if !(3..=25).contains(&key.chars().count()) {
-            return;
-        }
-        if draft {
-            for sig in signatures(key) {
-                self.overlay.entry(sig).or_default().insert(key.clone());
-            }
-        } else {
-            let i = self.words.len();
-            self.words.push(key.clone());
-            self.keys
-                .extend(signatures(key).map(|sig| (fingerprint(&sig), i)));
+    let hasher = BuildHasherDefault::<DefaultHasher>::default();
+    let mut keys = Vec::with_capacity(word.len() + 1);
+    keys.push(hasher.hash_one(word));
+    let mut previous = None;
+    let mut key = String::with_capacity(word.len());
+    for (i, c) in word.char_indices() {
+        if previous.replace(c) != Some(c) {
+            key.clear();
+            key.push_str(&word[..i]);
+            key.push_str(&word[i + c.len_utf8()..]);
+            keys.push(hasher.hash_one(&key));
         }
     }
-
-    fn matches(&self, word: &str) -> Vec<&Arc<str>> {
-        let mut candidates = Vec::new();
-        for sig in signatures(word) {
-            let hash = fingerprint(&sig);
-            let start = self.keys.partition_point(|&(h, _)| h < hash);
-            for &(h, i) in &self.keys[start..] {
-                if h != hash {
-                    break;
-                }
-                candidates.push(&self.words[i]);
-            }
-            if let Some(more) = self.overlay.get(&sig) {
-                candidates.extend(more);
-            }
-        }
-        candidates.sort_unstable();
-        candidates.dedup();
-        candidates.retain(|key| key.as_ref() != word && within_one_edit(word, key));
-        candidates
-    }
+    keys
 }
 
 fn within_one_edit(a: &str, b: &str) -> bool {
@@ -149,8 +115,11 @@ fn compare_edit<T: Eq>(a: &[T], b: &[T]) -> bool {
 pub struct Search<'a> {
     graph: &'a Graph,
     titles: Vec<String>,
-    index: BTreeMap<Arc<str>, Postings>,
-    typos: TypoIndex,
+    index: HashMap<Arc<str>, usize>,
+    prefixes: BTreeMap<Arc<str>, usize>,
+    words: Vec<(Arc<str>, Postings)>,
+    free: Vec<usize>,
+    typos: Vec<Vec<(u64, usize)>>,
     drafts: HashMap<u32, BTreeSet<String>>,
     frequent: HashMap<Arc<str>, Vec<Hit<'a>>>,
 }
@@ -160,33 +129,47 @@ impl<'a> Search<'a> {
         let mut s = Self {
             graph,
             titles: Vec::with_capacity(graph.nodes.len()),
-            index: BTreeMap::new(),
-            typos: TypoIndex::default(),
+            index: HashMap::new(),
+            prefixes: BTreeMap::new(),
+            words: Vec::new(),
+            free: Vec::new(),
+            typos: Vec::new(),
             drafts: HashMap::new(),
             frequent: HashMap::new(),
         };
+        // Visit each node once, including both directions of its edges. Each
+        // term can append or merge the last row without searching the list.
         for (i, node) in graph.nodes.iter().enumerate() {
-            s.titles.push(lower(&node.title));
-            for (text, field) in [(&node.title, TITLE), (&node.raw, RAW), (&node.body, BODY)] {
-                for term in terms(text) {
-                    s.add(&term, i as u32, field);
+            s.titles.push(lower(&node.title).into_owned());
+            let mut add = |text: &str, field| {
+                for word in terms(&fold(text)) {
+                    let list = s.postings(word);
+                    match list.last_mut() {
+                        Some((id, flags)) if *id == i as u32 => *flags |= field,
+                        _ => list.push((i as u32, field)),
+                    }
+                }
+            };
+            add(&node.title, TITLE);
+            add(&node.raw, RAW);
+            add(&node.body, BODY);
+            let mut last = "";
+            for link in graph.adjacent(i as u32) {
+                let why = &graph.edges[link.edge as usize].why;
+                if why != last {
+                    add(why, WHY);
+                    last = why;
                 }
             }
         }
-        for edge in &graph.edges {
-            let (a, b) = (graph.ids[&edge.source], graph.ids[&edge.target]);
-            for term in terms(&edge.why) {
-                s.add(&term, a, WHY);
-                if a != b {
-                    s.add(&term, b, WHY);
-                }
-            }
+        // One bucket per distinct word keeps deletion lookups short.
+        s.typos = vec![Vec::new(); s.words.len().max(64).next_power_of_two()];
+        for i in 0..s.words.len() {
+            s.index_typos(i);
         }
-        s.typos.finish();
-        // Only full, normalized tokens in at least 1024 rows. The cache
-        // cannot grow with requests and never observes the preview layer.
+        s.prefixes = s.index.iter().map(|(k, &i)| (k.clone(), i)).collect();
         s.frequent = s
-            .index
+            .words
             .iter()
             .filter(|(_, list)| list.len() >= 1024)
             .map(|(key, _)| (key.clone(), s.query(key, Mode::Exact, 100, None, false)))
@@ -194,48 +177,63 @@ impl<'a> Search<'a> {
         s
     }
 
-    fn add(&mut self, word: &str, id: u32, field: u8) {
-        if let Some(list) = self.index.get_mut(word) {
-            *list.entry(id).or_default() |= field;
-            return;
+    fn index_typos(&mut self, i: usize) {
+        let mask = self.typos.len() - 1;
+        for sig in signatures(&self.words[i].0) {
+            self.typos[sig as usize & mask].push((sig, i));
         }
-        let key: Arc<str> = word.into();
-        self.typos.add(&key, field == DRAFT);
-        self.index.insert(key, BTreeMap::from([(id, field)]));
     }
 
-    // Only the draft field changes. Remove empty postings and their typo
-    // signatures so discarded words cannot accumulate across keystrokes.
+    fn postings(&mut self, word: &str) -> &mut Postings {
+        if let Some(&i) = self.index.get(word) {
+            return &mut self.words[i].1;
+        }
+        let i = self.free.pop().unwrap_or_else(|| {
+            self.words.push(Default::default());
+            self.words.len() - 1
+        });
+        let key: Arc<str> = word.into();
+        self.index.insert(key.clone(), i);
+        self.words[i].0 = key;
+        // Construction fills both secondary indexes in bulk.
+        if !self.typos.is_empty() {
+            self.prefixes.insert(self.words[i].0.clone(), i);
+            self.index_typos(i);
+        }
+        &mut self.words[i].1
+    }
+
     pub fn preview(&mut self, id: &str, body: Option<&str>) -> Result<()> {
         let id = self.graph.key(id)?;
         if body.is_some_and(|s| s.trim().is_empty()) {
             return Err("blank draft");
         }
-        let next = body.map(terms).unwrap_or_default();
+        let next: BTreeSet<_> = terms(&fold(body.unwrap_or_default()))
+            .map(str::to_owned)
+            .collect();
         let old = self.drafts.remove(&id).unwrap_or_default();
-        for word in old.difference(&next) {
-            let list = self.index.get_mut(word.as_str()).unwrap();
-            let flags = list.get_mut(&id).unwrap();
-            *flags &= !DRAFT;
-            if *flags == 0 {
-                list.remove(&id);
-            }
-            if list.is_empty() {
-                self.index.remove(word.as_str());
-                if (3..=25).contains(&word.chars().count()) {
-                    for sig in signatures(word) {
-                        if let Some(set) = self.typos.overlay.get_mut(&sig) {
-                            set.remove(word.as_str());
-                            if set.is_empty() {
-                                self.typos.overlay.remove(&sig);
-                            }
-                        }
+        for word in old.symmetric_difference(&next) {
+            // Only changed terms toggle the draft bit. Approved fields stay intact.
+            let list = self.postings(word);
+            match list.binary_search_by_key(&id, |row| row.0) {
+                Err(pos) => list.insert(pos, (id, DRAFT)),
+                Ok(pos) => {
+                    list[pos].1 ^= DRAFT;
+                    if list[pos].1 == 0 {
+                        list.remove(pos);
                     }
                 }
             }
-        }
-        for word in next.difference(&old) {
-            self.add(word, id, DRAFT);
+            if list.is_empty() {
+                let i = self.index.remove(word.as_str()).unwrap();
+                self.words[i] = Default::default();
+                self.free.push(i);
+                self.prefixes.remove(word.as_str());
+                let mask = self.typos.len() - 1;
+                for sig in signatures(word) {
+                    self.typos[sig as usize & mask].retain(|&(_, j)| j != i);
+                }
+            }
         }
         if body.is_some() {
             self.drafts.insert(id, next);
@@ -243,31 +241,59 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    fn alternatives(&self, word: &str, mode: Mode) -> Vec<(&Postings, u32)> {
-        let mut out = vec![];
-        if let Some(list) = self.index.get(word) {
-            out.push((list, 8));
+    fn matches(&self, word: &str, mode: Mode, preview: bool) -> Matches<'_> {
+        let mut out = Vec::new();
+        if let Some(&i) = self.index.get(word) {
+            out.push((&self.words[i].1, 8));
         }
         match mode {
             Mode::Prefix => {
-                for (key, list) in self
-                    .index
-                    .range::<str, _>((std::ops::Bound::Excluded(word), std::ops::Bound::Unbounded))
-                {
+                for (key, &i) in self.prefixes.range::<str, _>((Excluded(word), Unbounded)) {
                     if !key.starts_with(word) {
                         break;
                     }
-                    out.push((list, 4));
+                    out.push((&self.words[i].1, 4));
                 }
             }
             Mode::Fuzzy if (4..=24).contains(&word.chars().count()) => {
-                for key in self.typos.matches(word) {
-                    out.push((&self.index[key], 2));
+                let mut ids = Vec::new();
+                for sig in signatures(word) {
+                    let bucket = &self.typos[sig as usize & (self.typos.len() - 1)];
+                    ids.extend(bucket.iter().filter_map(|&(h, i)| (h == sig).then_some(i)));
+                }
+                ids.sort_unstable();
+                ids.dedup();
+                for i in ids {
+                    let (key, list) = &self.words[i];
+                    if key.as_ref() != word && within_one_edit(word, key) {
+                        out.push((list, 2));
+                    }
                 }
             }
             _ => {}
         }
-        out
+        if let [(rows, factor)] = out.as_slice() {
+            return Matches {
+                rows: Cow::Borrowed(rows),
+                factor: *factor,
+            };
+        }
+        let mut rows = Vec::with_capacity(out.len());
+        for (list, factor) in out {
+            for &(id, flags) in list {
+                let score = weight(flags, preview && self.drafts.contains_key(&id), factor);
+                if score > 0 {
+                    rows.push((id, score as u8));
+                }
+            }
+        }
+        // The maximum score sorts first for each row.
+        rows.sort_unstable_by_key(|&(id, score)| (id, Reverse(score)));
+        rows.dedup_by_key(|row| row.0);
+        Matches {
+            rows: Cow::Owned(rows),
+            factor: 0,
+        }
     }
 
     /// AND across distinct query terms. Intersect from the rarest list and
@@ -282,43 +308,50 @@ impl<'a> Search<'a> {
     ) -> Vec<Hit<'a>> {
         let title = lower(q);
         if !preview && kind.is_none() && matches!(mode, Mode::Exact) && limit <= 100 {
-            if let Some(hits) = self.frequent.get(title.as_str()) {
+            if let Some(hits) = self.frequent.get(title.as_ref()) {
                 return hits[..limit.min(hits.len())].to_vec();
             }
         }
-        let words = terms(q);
+        let folded = (!q.is_ascii()).then(|| fold(q));
+        let mut words: Vec<_> = terms(folded.as_deref().unwrap_or(&title)).collect();
+        words.sort_unstable();
+        words.dedup();
         if limit == 0 || words.is_empty() || words.len() > 64 {
             return vec![];
         }
         let mut groups: Vec<_> = words
-            .iter()
-            .map(|word| self.alternatives(word, mode))
+            .into_iter()
+            .map(|word| self.matches(word, mode, preview))
             .collect();
-        groups.sort_by_key(|group| group.iter().map(|(p, _)| p.len()).sum::<usize>());
-        let Some((first, rest)) = groups.split_first() else {
-            return vec![];
-        };
-        let mut top = BinaryHeap::new();
+        groups.sort_unstable_by_key(|group| group.rows.len());
+        let (first, rest) = groups.split_first().unwrap();
+        let mut top = BinaryHeap::with_capacity(limit.min(first.rows.len()));
 
-        let mut visit = |id: u32, initial: u32| {
+        'rows: for &(id, flags) in first.rows.iter() {
             let node = &self.graph.nodes[id as usize];
             if kind.is_some_and(|k| k != node.kind) {
-                return;
+                continue;
             }
             let draft = preview && self.drafts.contains_key(&id);
-            let mut score = initial;
+            let mut score = weight(flags, draft, first.factor);
+            if score == 0 {
+                continue;
+            }
             for group in rest {
-                let best = group
-                    .iter()
-                    .filter_map(|(p, w)| p.get(&id).map(|f| weight(*f, draft) * w))
-                    .max()
-                    .unwrap_or(0);
+                let i = if group.rows.len() == self.titles.len() {
+                    id as usize
+                } else if let Ok(pos) = group.rows.binary_search_by_key(&id, |row| row.0) {
+                    pos
+                } else {
+                    continue 'rows;
+                };
+                let best = weight(group.rows[i].1, draft, group.factor);
                 if best == 0 {
-                    return;
+                    continue 'rows;
                 }
                 score += best;
             }
-            if self.titles[id as usize] == title {
+            if self.titles[id as usize] == title.as_ref() {
                 score += 4096;
             }
             let item = Reverse((score, Reverse(id)));
@@ -326,28 +359,6 @@ impl<'a> Search<'a> {
                 top.push(item);
             } else if item < top.peek().copied().unwrap() {
                 *top.peek_mut().unwrap() = item;
-            }
-        };
-        if let [(list, w)] = first.as_slice() {
-            for (&id, &flags) in *list {
-                let score = weight(flags, preview && self.drafts.contains_key(&id)) * w;
-                if score != 0 {
-                    visit(id, score);
-                }
-            }
-        } else {
-            let mut best = HashMap::<u32, u32>::new();
-            for (list, w) in first {
-                for (&id, &flags) in *list {
-                    let score = weight(flags, preview && self.drafts.contains_key(&id)) * w;
-                    if score != 0 {
-                        let slot = best.entry(id).or_default();
-                        *slot = (*slot).max(score);
-                    }
-                }
-            }
-            for (id, score) in best {
-                visit(id, score);
             }
         }
         top.into_sorted_vec()
@@ -365,8 +376,11 @@ impl<'a> Search<'a> {
     }
 }
 
-fn weight(flags: u8, draft: bool) -> u32 {
-    if flags & TITLE != 0 {
+fn weight(flags: u8, draft: bool, factor: u32) -> u32 {
+    if factor == 0 {
+        return flags as u32;
+    }
+    let value = if flags & TITLE != 0 {
         4
     } else if flags & (if draft { DRAFT } else { BODY }) != 0 {
         3
@@ -376,5 +390,6 @@ fn weight(flags: u8, draft: bool) -> u32 {
         1
     } else {
         0
-    }
+    };
+    value * factor
 }
