@@ -20,7 +20,7 @@ pub enum Mode {
     Fuzzy,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Hit<'a> {
     pub id: &'a str,
     pub title: &'a str,
@@ -29,10 +29,20 @@ pub struct Hit<'a> {
 }
 
 fn lower(text: &str) -> String {
+    if text.is_ascii() {
+        return text.trim().to_ascii_lowercase();
+    }
     text.trim().nfc().flat_map(char::to_lowercase).collect()
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
+    if text.is_ascii() {
+        return text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+    }
     text.nfd()
         .filter(|&c| !is_combining_mark(c))
         .flat_map(char::to_lowercase)
@@ -73,6 +83,7 @@ pub struct Search<'a> {
     index: BTreeMap<Arc<str>, Postings>,
     deletes: HashMap<String, BTreeSet<Arc<str>>>,
     drafts: HashMap<u32, BTreeSet<String>>,
+    frequent: HashMap<Arc<str>, Vec<Hit<'a>>>,
 }
 
 impl<'a> Search<'a> {
@@ -83,6 +94,7 @@ impl<'a> Search<'a> {
             index: BTreeMap::new(),
             deletes: HashMap::new(),
             drafts: HashMap::new(),
+            frequent: HashMap::new(),
         };
         for (i, node) in graph.nodes.iter().enumerate() {
             s.titles.push(lower(&node.title));
@@ -101,6 +113,14 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        // Only full, normalized tokens in at least 1024 rows. The cache
+        // cannot grow with requests and never observes the preview layer.
+        s.frequent = s
+            .index
+            .iter()
+            .filter(|(_, list)| list.len() >= 1024)
+            .map(|(key, _)| (key.clone(), s.query(key, Mode::Exact, 100, None, false)))
+            .collect();
         s
     }
 
@@ -200,6 +220,12 @@ impl<'a> Search<'a> {
         kind: Option<&str>,
         preview: bool,
     ) -> Vec<Hit<'a>> {
+        let title = lower(q);
+        if !preview && kind.is_none() && matches!(mode, Mode::Exact) && limit <= 100 {
+            if let Some(hits) = self.frequent.get(title.as_str()) {
+                return hits[..limit.min(hits.len())].to_vec();
+            }
+        }
         let words = terms(q);
         if limit == 0 || words.is_empty() || words.len() > 64 {
             return vec![];
@@ -213,7 +239,7 @@ impl<'a> Search<'a> {
             return vec![];
         };
         let mut top = BinaryHeap::new();
-        let title = lower(q);
+
         let mut visit = |id: u32, initial: u32| {
             let node = &self.graph.nodes[id as usize];
             if kind.is_some_and(|k| k != node.kind) {

@@ -56,3 +56,37 @@ fn previews_never_replace_the_approved_snapshot() {
     assert_eq!(s.query("travels", Mode::Exact, 3, None, true)[0].id, "a");
     assert_eq!(g.node("a").unwrap().body, "festival travels");
 }
+
+#[test]
+fn frequent_results_match_full_ranking_and_bypass_for_drafts_and_filters() {
+    use tbrain_core::Node;
+    let nodes = (0..1500)
+        .map(|i| Node {
+            id: i.to_string(),
+            kind: if i == 1499 { "place" } else { "story" }.into(),
+            title: if i == 1460 { "harbor" } else { "another" }.into(),
+            raw: "raw".into(),
+            body: "harbor".into(),
+            created_at: None,
+        })
+        .collect();
+    let graph = Graph::build(nodes, vec![]).unwrap();
+    let mut s = Search::new(&graph);
+    let full = s.query("harbor", Mode::Exact, 1500, None, false);
+    assert_eq!(full[0].id, "1460");
+    for k in [1, 10, 100, 101] {
+        let top = s.query("Harbor", Mode::Exact, k, None, false);
+        assert!(top
+            .iter()
+            .map(|h| (h.id, h.score))
+            .eq(full.iter().take(k).map(|h| (h.id, h.score))));
+    }
+    s.preview("0", Some("mountain")).unwrap();
+    assert_eq!(s.query("harbor", Mode::Exact, 2, None, true)[1].id, "1");
+    assert_eq!(s.query("harbor", Mode::Exact, 2, None, false)[1].id, "0");
+    assert_eq!(
+        s.query("harbor", Mode::Exact, 1, Some("place"), false)[0].id,
+        "1499"
+    );
+    assert_eq!(s.query("harbor!", Mode::Exact, 1, None, false)[0].score, 32);
+}
