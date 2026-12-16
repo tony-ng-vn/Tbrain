@@ -1,4 +1,4 @@
-//! One local graph per process. No sockets, files, credentials or write path.
+//! Caller-supplied local graphs only. No sockets, files, credentials or write path.
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Write};
 use tbrain_core::{Edge, Graph, Hit, Mode, Node, Search, Walker};
@@ -47,12 +47,11 @@ enum Response<'a> {
 }
 
 fn answer<'a>(
-    line: &str,
+    req: Request,
     graph: &'a Graph,
     search: &mut Search<'a>,
     walk: &mut Walker<'a>,
 ) -> Result<Response<'a>, &'static str> {
-    let req = serde_json::from_str(line).map_err(|_| "invalid request")?;
     Ok(match req {
         Request::Node { id } => Response::Node {
             node: graph.node(&id)?,
@@ -101,25 +100,93 @@ fn answer<'a>(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Frame {
+    Load {
+        revision: u64,
+        nodes: Vec<Node>,
+        edges: Vec<Edge>,
+    },
+    Read {
+        revision: u64,
+        request: Request,
+    },
+}
+
+#[derive(Serialize)]
+struct Reply<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<u64>,
+    #[serde(flatten)]
+    response: Response<'a>,
+}
+
 fn main() -> io::Result<()> {
-    let mut input = io::stdin().lock();
+    let mut args = std::env::args().skip(1);
+    let tagged = match args.next().as_deref() {
+        None => false,
+        Some("--revisioned") if args.next().is_none() => true,
+        _ => return Err(io::Error::other("usage: tbrain-snapshot [--revisioned]")),
+    };
+    let mut lines = io::stdin().lock().lines();
     let mut output = io::BufWriter::new(io::stdout().lock());
-    let mut send = |response: Response<'_>| -> io::Result<()> {
-        serde_json::to_writer(&mut output, &response)?;
+    let mut send = |revision, response: Response<'_>| -> io::Result<()> {
+        serde_json::to_writer(&mut output, &Reply { revision, response })?;
         writeln!(output)?;
         output.flush()
     };
-    let mut line = String::new();
-    input.read_line(&mut line)?;
-    let graph = Graph::parse(line.as_bytes()).map_err(io::Error::other)?;
-    drop(line);
+    let mut revision = None;
+    let mut graph = if tagged {
+        Graph::build(vec![], vec![])
+    } else {
+        Graph::parse(lines.next().transpose()?.unwrap_or_default().as_bytes())
+    }
+    .map_err(io::Error::other)?;
     let mut walk = graph.walker();
     let mut search = Search::new(&graph);
-    send(Response::Ready { ready: true })?;
-    for line in input.lines() {
+    if !tagged {
+        send(None, Response::Ready { ready: true })?;
+    }
+    for line in lines {
+        let line = line?;
+        let req = if tagged {
+            // Fail closed: a missed revision or invalid reload invalidates the session.
+            let stale = || io::Error::other("fresh snapshot required");
+            match serde_json::from_str(&line).map_err(|_| stale())? {
+                Frame::Load {
+                    revision: v,
+                    nodes,
+                    edges,
+                } if v > revision.unwrap_or(0) => {
+                    drop((line, walk, search));
+                    drop(graph);
+                    graph = Graph::build(nodes, edges).map_err(|_| stale())?;
+                    walk = graph.walker();
+                    search = Search::new(&graph);
+                    revision = Some(v);
+                    send(revision, Response::Ready { ready: true })?;
+                    continue;
+                }
+                Frame::Read {
+                    revision: v,
+                    request,
+                } if Some(v) == revision => match request {
+                    Request::Node { .. }
+                    | Request::Neighbors { .. }
+                    | Request::Path { .. }
+                    | Request::Search { preview: false, .. } => Ok(request),
+                    _ => return Err(stale()),
+                },
+                _ => return Err(stale()),
+            }
+        } else {
+            serde_json::from_str(&line).map_err(|_| "invalid request")
+        };
+        let response = req.and_then(|r| answer(r, &graph, &mut search, &mut walk));
         send(
-            answer(&line?, &graph, &mut search, &mut walk)
-                .unwrap_or_else(|error| Response::Error { error }),
+            revision,
+            response.unwrap_or_else(|error| Response::Error { error }),
         )?;
     }
     Ok(())
