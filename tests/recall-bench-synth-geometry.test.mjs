@@ -24,18 +24,12 @@
 // precisely the rung the constants exist to serve.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const benchRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments', 'recall-bench');
-const synth = await import(pathToFileURL(join(benchRoot, 'lib', 'synth-vectors.mjs')));
-const { encodeField } = await import(pathToFileURL(join(benchRoot, 'load.mjs')));
-const { resolveTier } = await import(pathToFileURL(join(benchRoot, 'config.mjs')));
-
-const {
+import { encodeField } from '../experiments/recall-bench/load.mjs';
+import { resolveTier } from '../experiments/recall-bench/config.mjs';
+import {
   memoryVector, queryVector, cosineSimilarity,
   DEFAULT_MEMORY_JITTER, DEFAULT_QUERY_DRIFT,
-} = synth;
+} from '../experiments/recall-bench/lib/synth-vectors.mjs';
 
 const tier = resolveTier('rehearsal1m');
 
@@ -109,17 +103,9 @@ for (const n of [1_000_000, 10_000_000]) {
     const floor = noiseFloor(n, 30, tier.dims);
     const sibling = cosQuerySibling(DEFAULT_MEMORY_JITTER, DEFAULT_QUERY_DRIFT, tier.dims);
     assert.ok(
-      sibling > floor,
-      `sibling-to-query cosine ${sibling.toFixed(3)} must exceed the rank-30 noise floor `
-      + `${floor.toFixed(3)} at N = ${n}; below it the corpus has no cluster structure to route on`,
-    );
-    // Bare "above the floor" is satisfiable by a hair, and a hair is not a
-    // neighbourhood: individual sibling cosines scatter, so a mean sitting just
-    // over the floor still leaves most of the cluster underneath it.
-    assert.ok(
       sibling > floor * 1.4,
-      `sibling-to-query cosine ${sibling.toFixed(3)} clears the ${floor.toFixed(3)} floor at N = ${n} `
-      + 'but without margin; the cluster has to be a mode, not a coin flip against noise',
+      `sibling-to-query cosine ${sibling.toFixed(3)} must clear the ${floor.toFixed(3)} floor at N = ${n} `
+      + 'by at least 40%',
     );
   });
 }

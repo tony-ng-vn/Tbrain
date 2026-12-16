@@ -1,10 +1,5 @@
-// The shared retrieval library, and the one thing it exists to guarantee:
-// the bench harness and the product's recall verb run the same code.
-//
-// tests/recall-bench-rrf.test.mjs keeps its own independent fusion oracle and
-// checks it against the SQL engine.mjs emits. This file checks the JavaScript
-// fusion the product uses against the same fixture, so all three agree.
-// Runs with no database and no model.
+// The product fusion and benchmark rankers share hand-calculated examples.
+// SQL generation has separate checks in recall-bench-rrf.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
@@ -31,10 +26,7 @@ test("the bench re-exports the shared tokenizer and stemmer, not a copy", () => 
   assert.equal(benchRerank.rerankScore, sharedRerank.rerankScore);
 });
 
-// Same fixture and same expected numbers as tests/recall-bench-rrf.test.mjs's
-// oracle, so the product's JavaScript fusion is pinned to the formula the
-// bench SQL was measured under.
-test("fuseRrf sums weight/(k+rank) across lanes, exactly as the bench oracle does", () => {
+test("fuseRrf sums weight/(k+rank) across lanes", () => {
   const laneResults = {
     and: [{ key: 10, rank: 1 }, { key: 20, rank: 2 }, { key: 30, rank: 3 }],
     or: [{ key: 20, rank: 1 }, { key: 10, rank: 2 }, { key: 40, rank: 3 }],

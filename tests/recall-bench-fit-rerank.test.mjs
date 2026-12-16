@@ -4,12 +4,8 @@
 // and the logistic-regression fit's sign recovery. No database.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const benchRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments', 'recall-bench');
-const { recombineAndRerank, pipelineRecallAt10, trainLogistic } = await import(pathToFileURL(join(benchRoot, 'fit-rerank.mjs')));
-const { config } = await import(pathToFileURL(join(benchRoot, 'config.mjs')));
+import { recombineAndRerank, pipelineRecallAt10, trainLogistic } from '../experiments/recall-bench/fit-rerank.mjs';
+import { config } from '../experiments/recall-bench/config.mjs';
 
 const RRF_K = { and: 60, or: 60, vector: 60, trigram: 60 };
 
@@ -18,7 +14,7 @@ const RRF_K = { and: 60, or: 60, vector: 60, trigram: 60 };
 // whatever config.mjs's committed rerank weights happen to be today.
 const PURE_FUSION_CFG = {
   ...config,
-  rerank: { ...config.rerank, weights: { fused: 1, lexical: 0, cosine: 0, entity: 0, recency: 0, dateFit: 0, rareHit: 0, titleHit: 0, dupPenalty: 0 } },
+  rerank: { ...config.rerank, weights: { fused: 1 } },
 };
 
 function candidate(id, laneRanks) {
@@ -48,23 +44,16 @@ test('recombineAndRerank: RRF from raw per-lane ranks, not a cached score, decid
   assert.deepEqual(rankedA.map((c) => c.id), ['A', 'B']);
 });
 
-test('recombineAndRerank: the topK cut drops a candidate that fused below it', () => {
+test('the fused topK cut determines which candidates can count toward pipeline recall', () => {
   const wideCands = [candidate('A', { and: 1 }), candidate('B', { and: 2 }), candidate('C', { and: 3 })];
   const laneW = { and: 1, or: 0, vector: 0, trigram: 0 };
-  const ranked = recombineAndRerank({ qf, wideCands }, laneW, RRF_K, 2, PURE_FUSION_CFG);
-  assert.deepEqual(ranked.map((c) => c.id), ['A', 'B'], 'only the top 2 by RRF survive the cut');
-});
+  const record = { qf, targetId: 'C', wideCands };
+  const ranked = recombineAndRerank(record, laneW, RRF_K, 2, PURE_FUSION_CFG);
+  assert.deepEqual(ranked.map((c) => c.id), ['A', 'B']);
 
-test('pipelineRecallAt10: a lane-weight trial that demotes the target below topK scores it a miss', () => {
-  const wideCands = [candidate('A', { and: 1 }), candidate('B', { and: 2 }), candidate('C', { and: 3 })];
-  const records = [{ qf, targetId: 'C', wideCands }];
-  const laneWDials = { base: { and: 1, or: 0, vector: 0, trigram: 0 } };
-  const rerankWeights = { fused: 1, lexical: 0, cosine: 0, entity: 0, recency: 0, dateFit: 0, rareHit: 0, titleHit: 0, dupPenalty: 0 };
-  // C fuses last of the three (and-rank 3 is the weakest RRF contribution),
-  // and a topK of 2 cuts it -- this is the same mechanism the fitted lane
-  // dials rely on to demote a wrong candidate out of the returned top-10.
-  assert.equal(pipelineRecallAt10(records, laneWDials, rerankWeights, RRF_K, 2), 0);
-  assert.equal(pipelineRecallAt10(records, laneWDials, rerankWeights, RRF_K, 3), 1, 'a wider topK keeps C in the candidate set');
+  const recall = (k) => pipelineRecallAt10([record], { base: laneW }, PURE_FUSION_CFG.rerank.weights, RRF_K, k);
+  assert.equal(recall(2), 0);
+  assert.equal(recall(3), 1, 'a wider topK keeps C in the candidate set');
 });
 
 test('trainLogistic recovers the sign of a separable synthetic feature', () => {
