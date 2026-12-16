@@ -2,7 +2,7 @@
 
 import { saveNode, type SavedNode } from "@/lib/graph-client";
 
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 
 type BrainNode = { id: string; type: string; title: string };
 type ConnectionDraft = { targetId: string; why: string };
@@ -38,8 +38,8 @@ export default function AddNodePanel({
   onClose: () => void;
   onCreated: (saved: SavedNode) => void;
 }) {
-  const [title, setTitle] = useState("");
-  const [raw, setRaw] = useState("");
+  const titleInput = useRef<HTMLInputElement>(null);
+  const storyInput = useRef<HTMLTextAreaElement>(null);
   const [connections, setConnections] = useState<ConnectionDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -49,6 +49,8 @@ export default function AddNodePanel({
 
   const submit = async () => {
     setError(null);
+    const title = titleInput.current!.value;
+    const raw = storyInput.current!.value;
     if (!title.trim()) return setError("A title is required.");
     for (const c of connections) {
       if (!c.targetId) return setError("Every connection needs a target node.");
@@ -76,8 +78,7 @@ export default function AddNodePanel({
         Title
         <input
           style={styles.input}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          ref={titleInput}
           placeholder="One line that names it"
         />
       </label>
@@ -86,8 +87,7 @@ export default function AddNodePanel({
         Story
         <textarea
           style={{ ...styles.input, minHeight: 110, resize: "vertical" }}
-          value={raw}
-          onChange={(e) => setRaw(e.target.value)}
+          ref={storyInput}
           placeholder="The full story, as long as it needs to be"
         />
       </label>

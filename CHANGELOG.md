@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.5
+
+2026-12-16
+
+**UI**
+
+- Keep long story drafts in the browser input until save so typing and composition do not rerender the panel.
+
 ## v0.52.4
 
 2026-12-16
