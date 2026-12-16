@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.8
+
+2026-12-16
+
+**Tools**
+
+- Bounded snapshot paths skip the last queue expansion and store parents only for discovered nodes.
+
 ## v0.50.7
 
 2026-12-16

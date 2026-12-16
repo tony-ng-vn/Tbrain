@@ -14,7 +14,9 @@ const FIXTURE: &str = r#"{
 fn follows_only_stated_reasons_and_retains_orientation() {
     let g = Graph::parse(FIXTURE.as_bytes()).unwrap();
     let mut walk = g.walker();
-    assert_eq!(g.neighbors("b").unwrap().len(), 4);
+    let edges = g.neighbors("b").unwrap();
+    assert_eq!(edges.len(), 4);
+    assert!(edges.map(|e| e.id.as_str()).eq(["1", "2", "3", "4"]));
     assert_eq!(g.node("a").unwrap().raw, " first ");
     for _ in 0..5 {
         let path = walk.path("a", "c", 2).unwrap().unwrap();
@@ -22,6 +24,7 @@ fn follows_only_stated_reasons_and_retains_orientation() {
         assert_eq!(path[0].source, "b");
         assert_eq!(path[0].why, " reason one ");
         assert_eq!(path[1].id, "2");
+        assert!(walk.path("b", "c", 0).unwrap().is_none());
         assert!(walk.path("a", "c", 1).unwrap().is_none());
         assert!(walk.path("b", "d", 10).unwrap().is_none());
         assert!(walk.path("d", "d", 0).unwrap().unwrap().is_empty());
@@ -33,6 +36,7 @@ fn rejects_incomplete_or_ambiguous_snapshots() {
     for (before, after) in [
         ("reason two", " "),
         ("middle", " "),
+        ("middle", "\u{2003}"),
         ("\"id\":\"a\"", "\"id\":\"b\""),
         ("\"id\":\"3\"", "\"id\":\"2\""),
         ("\"target\":\"c\"", "\"target\":\"z\""),
