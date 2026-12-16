@@ -3,17 +3,20 @@
 // record shape from section 3.1/3.2. Structural checks are written directly against the
 // documented shape rather than against schemas.mjs's validators, because section 3.6 pins
 // gen-corpus.mjs's exports exactly but never names schemas.mjs's own export names.
-import test from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveTier } from "../experiments/recall-bench/config.mjs";
+import {
+  buildMemoryIndex, charTrigrams, generateMemories, generateQueries,
+  paraphraseOverlapStems, retargetQuery, wordSimilarityBounds,
+} from "../experiments/recall-bench/gen-corpus.mjs";
+import { PARAPHRASE_DOMAINS, PEOPLE } from "../experiments/recall-bench/lib/lexicon.mjs";
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const benchRoot = join(repoRoot, "experiments", "recall-bench");
-const genCorpusPath = join(benchRoot, "gen-corpus.mjs");
-const configPath = join(benchRoot, "config.mjs");
+const genCorpusUrl = new URL("../experiments/recall-bench/gen-corpus.mjs", import.meta.url).href;
+const configUrl = new URL("../experiments/recall-bench/config.mjs", import.meta.url).href;
 
 // The two quality50k tests below each build the full 50,000-memory corpus (one
 // of them twice more in child processes), minutes of single-core work per run.
@@ -24,30 +27,56 @@ const HEAVY_SKIP = "quality50k corpus generation is heavy; run `npm run test:hea
 
 const VALID_KINDS = new Set(["event", "person", "preference", "quote", "place", "project", "note"]);
 
-async function loadFixture() {
-  const { generateMemories, buildMemoryIndex, generateQueries, paraphraseOverlapStems } = await import(pathToFileURL(genCorpusPath));
-  const { resolveTier } = await import(pathToFileURL(configPath));
-  // smoke1k: the smallest tier (section 3.4), so these tests stay fast.
-  // resolveTier, not config.tiers.smoke1k: section 3.4 splits a tier's knobs
-  // across `tiers` and `corpus`, and the generator needs both halves plus the
-  // tier name it seeds its RNG from. Every entry point resolves the same way.
-  const tier = resolveTier("smoke1k");
-  return { generateMemories, buildMemoryIndex, generateQueries, paraphraseOverlapStems, tier };
-}
+const tier = resolveTier("smoke1k");
 
-test("generateMemories is deterministic for a fixed tier", async () => {
-  const { generateMemories, tier } = await loadFixture();
+// The plan is memoized per process. Run two fresh child processes alongside
+// the local repeat check, leaving the large quality50k builds sequential.
+describe("smoke1k determinism", { concurrency: 2 }, () => {
+  test("generateMemories is deterministic ACROSS processes, not just within one", async () => {
+    const script = `
+      const { generateMemories } = await import(${JSON.stringify(genCorpusUrl)});
+      const { resolveTier } = await import(${JSON.stringify(configUrl)});
+      process.stdout.write(JSON.stringify([...generateMemories(resolveTier("smoke1k"))]));
+    `;
+    const run = promisify(execFile);
+    const runOnce = async () => {
+      const { stdout: out, stderr } = await run(process.execPath, ["--input-type=module", "-e", script], {
+        encoding: "buffer", maxBuffer: 1 << 28,
+      });
+      if (stderr.length) process.stderr.write(stderr);
+      // Guard against the degenerate pass: two empty outputs also hash equal.
+      assert.ok(out.length > 100_000, `child process produced only ${out.length} bytes of corpus`);
+      return createHash("sha256").update(out).digest("hex");
+    };
+    const [first, second] = await Promise.all([runOnce(), runOnce()]);
+    assert.equal(first, second, "the same seed must produce a byte-identical corpus in a fresh process");
+  });
 
-  const runA = [...generateMemories(tier)];
-  const runB = [...generateMemories(tier)];
+  test("generateMemories is deterministic for a fixed tier", () => {
+    const runA = [...generateMemories(tier)];
+    const runB = [...generateMemories(tier)];
 
-  assert.equal(runA.length, tier.memories, "generator must emit exactly tier.memories records");
-  assert.deepEqual(runA, runB, "same tier/config must produce byte-identical output (DESIGN.md section 1)");
+    assert.equal(runA.length, tier.memories, "generator must emit exactly tier.memories records");
+    assert.deepEqual(runA, runB, "same tier/config must produce byte-identical output (DESIGN.md section 1)");
+  });
 });
 
-test("memory records match the documented shape and are dense-id (DESIGN.md section 3.1)", async () => {
-  const { generateMemories, tier } = await loadFixture();
+// Only the read-only checks share this fixture. Build it lazily so running a
+// single unrelated test does not trigger corpus generation.
+let fixture;
+function smokeFixture() {
+  if (fixture) return fixture;
   const memories = [...generateMemories(tier)];
+  const byId = new Map(memories.map(m => [m.id, m]));
+  const index = buildMemoryIndex(memories);
+  const dev = generateQueries(tier, "dev", index);
+  const all = [...dev, ...generateQueries(tier, "test", index)];
+  fixture = { memories, byId, dev, all };
+  return fixture;
+}
+
+test("memory records match the documented shape and are dense-id (DESIGN.md section 3.1)", () => {
+  const { memories } = smokeFixture();
   const seenIds = new Set();
 
   for (const m of memories) {
@@ -86,20 +115,14 @@ test("memory records match the documented shape and are dense-id (DESIGN.md sect
   );
 });
 
-test("generated queries carry a solvable certificate and only target real memory ids (DESIGN.md section 4.2)", async () => {
-  const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
-
-  const memories = [...generateMemories(tier)];
-  const index = buildMemoryIndex(memories);
-  const queries = generateQueries(tier, "dev", index);
-  const memoryIds = new Set(memories.map((m) => m.id));
-
+test("generated queries carry a solvable certificate and only target real memory ids (DESIGN.md section 4.2)", () => {
+  const { dev: queries, byId } = smokeFixture();
   assert.ok(queries.length > 0, "dev split must produce queries");
   for (const q of queries) {
     assert.equal(q.split, "dev");
     assert.ok(Array.isArray(q.targets) && q.targets.length > 0, `${q.qid} must carry at least one target`);
     for (const targetId of q.targets) {
-      assert.ok(memoryIds.has(targetId), `${q.qid} targets memory ${targetId}, which does not exist in the corpus`);
+      assert.ok(byId.has(targetId), `${q.qid} targets memory ${targetId}, which does not exist in the corpus`);
     }
     assert.equal(q.certificate.solvable, true, `${q.qid} must be certified solvable`);
   }
@@ -111,28 +134,22 @@ test("generated queries carry a solvable certificate and only target real memory
 // does not, every range-filtered lane returns NULL for that target and the
 // query is unsolvable by the one mechanism the family exists to test -- which
 // reads as "the filter did not help" rather than "the range is wrong".
-test("date_filter targets fall inside the range their own query declares", async () => {
-  const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
-  const memories = [...generateMemories(tier)];
-  const index = buildMemoryIndex(memories);
-  const byId = new Map(memories.map((m) => [m.id, m]));
-
+test("date_filter targets fall inside the range their own query declares", () => {
+  const { all, byId } = smokeFixture();
   let checked = 0;
-  for (const split of ["dev", "test"]) {
-    for (const q of generateQueries(tier, split, index)) {
-      if (q.family !== "date_filter") continue;
-      const { date_from: from, date_to: to } = q.declared_filters;
-      assert.ok(from && to, `${q.qid} must declare a closed date range, got ${from} .. ${to}`);
-      const target = byId.get(q.targets[0]);
-      const at = Date.parse(target.occurred_at);
-      // Half-open [from, to), matching engine.mjs's `m.occurred_at <@ q.span`
-      // with rangeLiteral's `[lower,upper)`.
-      assert.ok(
-        at >= Date.parse(from) && at < Date.parse(to),
-        `${q.qid} "${q.text}": target occurred_at ${target.occurred_at} is outside declared [${from}, ${to})`,
-      );
-      checked++;
-    }
+  for (const q of all) {
+    if (q.family !== "date_filter") continue;
+    const { date_from: from, date_to: to } = q.declared_filters;
+    assert.ok(from && to, `${q.qid} must declare a closed date range, got ${from} .. ${to}`);
+    const target = byId.get(q.targets[0]);
+    const at = Date.parse(target.occurred_at);
+    // Half-open [from, to), matching engine.mjs's `m.occurred_at <@ q.span`
+    // with rangeLiteral's `[lower,upper)`.
+    assert.ok(
+      at >= Date.parse(from) && at < Date.parse(to),
+      `${q.qid} "${q.text}": target occurred_at ${target.occurred_at} is outside declared [${from}, ${to})`,
+    );
+    checked++;
   }
   assert.ok(checked > 0, "the smoke tier must contain date_filter queries for this to mean anything");
 });
@@ -141,28 +158,22 @@ test("date_filter targets fall inside the range their own query declares", async
 // --self-check prints these overlaps; nothing asserted them, and an assertion
 // is what stops a future frame-table edit from quietly reintroducing a shared
 // stem and turning the family back into a lexical test.
-test("paraphrase_nolex queries share zero content stems with their target (DESIGN.md 4.2 rule 4)", async () => {
-  const { generateMemories, buildMemoryIndex, generateQueries, paraphraseOverlapStems, tier } = await loadFixture();
-  const memories = [...generateMemories(tier)];
-  const index = buildMemoryIndex(memories);
-  const byId = new Map(memories.map((m) => [m.id, m]));
-
+test("paraphrase_nolex queries share zero content stems with their target (DESIGN.md 4.2 rule 4)", () => {
+  const { all, byId } = smokeFixture();
   let checked = 0;
-  for (const split of ["dev", "test"]) {
-    for (const q of generateQueries(tier, split, index)) {
-      if (q.family !== "paraphrase_nolex") continue;
-      checked++;
-      const target = byId.get(q.targets[0]);
-      // Against title + raw + body, not body alone: the fts column is
-      // title-A + raw-B + body-C, so a stem shared with the title would
-      // revive the lexical lanes this family exists to switch off.
-      assert.deepEqual(
-        paraphraseOverlapStems(q.text, target),
-        [],
-        `${q.qid} shares stems with its target -- query "${q.text}"`,
-      );
-      assert.equal(q.certificate.lexical_overlap, 0, `${q.qid} reports a nonzero lexical_overlap`);
-    }
+  for (const q of all) {
+    if (q.family !== "paraphrase_nolex") continue;
+    checked++;
+    const target = byId.get(q.targets[0]);
+    // Against title + raw + body, not body alone: the fts column is
+    // title-A + raw-B + body-C, so a stem shared with the title would
+    // revive the lexical lanes this family exists to switch off.
+    assert.deepEqual(
+      paraphraseOverlapStems(q.text, target),
+      [],
+      `${q.qid} shares stems with its target -- query "${q.text}"`,
+    );
+    assert.equal(q.certificate.lexical_overlap, 0, `${q.qid} reports a nonzero lexical_overlap`);
   }
   assert.ok(checked > 0, "the smoke tier must contain paraphrase_nolex queries to check");
 });
@@ -171,14 +182,9 @@ test("paraphrase_nolex queries share zero content stems with their target (DESIG
 // Zero stem overlap is satisfiable by unrelated text -- that is exactly what
 // the previous ABSTRACT_* implementation did -- so this pins the other half:
 // both sides come from one frame, and the query only names slots the body kept.
-test("paraphrase_nolex queries verbalize the same frame their target was rendered from", async () => {
-  const { generateMemories, buildMemoryIndex, generateQueries, tier } = await loadFixture();
-  const { PARAPHRASE_DOMAINS } = await import(pathToFileURL(join(benchRoot, "lib", "lexicon.mjs")));
-  const memories = [...generateMemories(tier)];
-  const index = buildMemoryIndex(memories);
-  const byId = new Map(memories.map((m) => [m.id, m]));
-
-  for (const q of generateQueries(tier, "dev", index)) {
+test("paraphrase_nolex queries verbalize the same frame their target was rendered from", () => {
+  const { dev, byId } = smokeFixture();
+  for (const q of dev) {
     if (q.family !== "paraphrase_nolex") continue;
     const frame = q.diagnostics.regen?.frame;
     assert.ok(frame, `${q.qid} must carry its frame so the repair loop can re-verbalize it`);
@@ -208,34 +214,12 @@ test("paraphrase_nolex queries verbalize the same frame their target was rendere
   }
 });
 
-// generateMemories is memoized per process, so run-to-run equality inside one
-// process is satisfied by the cache rather than by the seeding. Two separate
-// node invocations agreeing is the check that actually covers the RNG call
-// sites -- and those moved when the confusion-set families switched to a
-// shared fork label.
-test("generateMemories is deterministic ACROSS processes, not just within one", async () => {
-  const script = `
-    const { generateMemories } = await import(${JSON.stringify(pathToFileURL(genCorpusPath).href)});
-    const { resolveTier } = await import(${JSON.stringify(pathToFileURL(configPath).href)});
-    process.stdout.write(JSON.stringify([...generateMemories(resolveTier("smoke1k"))]));
-  `;
-  const runOnce = () => {
-    const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { maxBuffer: 1 << 28 });
-    // Guard against the degenerate pass: two empty outputs also hash equal.
-    assert.ok(out.length > 100_000, `child process produced only ${out.length} bytes of corpus`);
-    return createHash("sha256").update(out).digest("hex");
-  };
-  assert.equal(runOnce(), runOnce(), "the same seed must produce a byte-identical corpus in a fresh process");
-});
-
 // Pins the trigram extraction against pg_trgm's real behaviour, read off the
 // running cluster with `select show_trgm('the skilet and garlic')`. Every
 // trigram-lane bound in gen-corpus.mjs is only sound if these sets match what
 // Postgres builds, and the previous implementation padded the whole string
 // once -- inventing cross-word trigrams like "e s" that pg never produces.
-test("charTrigrams matches pg_trgm's show_trgm, which every trigram bound rests on", async () => {
-  const { charTrigrams, wordSimilarityBounds } = await import(pathToFileURL(genCorpusPath));
-
+test("charTrigrams matches pg_trgm's show_trgm, which every trigram bound rests on", () => {
   // show_trgm('the skilet and garlic') on Postgres 17 with pg_trgm:
   const expected = [
     "  a", "  g", "  s", "  t", " an", " ga", " sk", " th", "and", "arl",
@@ -273,8 +257,8 @@ test("quality50k: anchor resampling converges the corpus to fully solvable, and 
     t.skip(HEAVY_SKIP);
     return;
   }
-  const { generateMemories, buildMemoryIndex, generateQueries, getRepairStats } = await import(pathToFileURL(genCorpusPath));
-  const { config, resolveTier } = await import(pathToFileURL(configPath));
+  const { generateMemories, buildMemoryIndex, generateQueries, getRepairStats } = await import(genCorpusUrl);
+  const { config, resolveTier } = await import(configUrl);
   const tier = resolveTier("quality50k");
 
   const memories = [...generateMemories(tier)];
@@ -336,8 +320,8 @@ test("quality50k: anchor resampling is split-order-independent -- '--split test'
     return;
   }
   const scriptFor = (splits) => `
-    const { generateMemories, buildMemoryIndex, generateQueries } = await import(${JSON.stringify(pathToFileURL(genCorpusPath).href)});
-    const { resolveTier } = await import(${JSON.stringify(pathToFileURL(configPath).href)});
+    const { generateMemories, buildMemoryIndex, generateQueries } = await import(${JSON.stringify(genCorpusUrl)});
+    const { resolveTier } = await import(${JSON.stringify(configUrl)});
     const tier = resolveTier("quality50k");
     const memories = [...generateMemories(tier)];
     const index = buildMemoryIndex(memories);
@@ -367,9 +351,7 @@ test("quality50k: anchor resampling is split-order-independent -- '--split test'
 // Re-targeting (DESIGN.md 4.3.1's repair loop, calibration decision 2026-08-24):
 // when re-verbalizing cannot converge a query, the repair loop points it at a
 // DIFFERENT memory instead. Pure function, no database and no embedding model.
-test("retargetQuery moves a query onto a different member of its own confusion set", async () => {
-  const { retargetQuery } = await import(pathToFileURL(genCorpusPath));
-  const { PEOPLE } = await import(pathToFileURL(join(benchRoot, "lib", "lexicon.mjs")));
+test("retargetQuery moves a query onto a different member of its own confusion set", () => {
   const tier = { name: "smoke1k" };
 
   const members = [
@@ -411,8 +393,7 @@ test("retargetQuery moves a query onto a different member of its own confusion s
     "the re-targeted range must still contain its own new target");
 });
 
-test("retargetQuery refuses the families that have no honest re-target", async () => {
-  const { retargetQuery } = await import(pathToFileURL(genCorpusPath));
+test("retargetQuery refuses the families that have no honest re-target", () => {
   const index = { byId: new Map() };
   for (const family of ["near_dup", "rare_token", "typo_noisy", "partial_ref"]) {
     const q = {
