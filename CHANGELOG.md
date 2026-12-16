@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.54.2
+
+2026-12-16
+
+**Tools**
+
+- Compare Rust ranking and provenance against the Node result on isolated replay fixtures. Live recall stays on Node.
+
 ## v0.54.1
 
 2026-12-16

@@ -463,7 +463,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   return { sql: `with ${ctes.join(",\n")}\n${arms.join("\nunion all\n")}`, values: p.values };
 }
 
-async function findCandidates(client, tables, question, queryVec, notes, scope, vocab) {
+async function findCandidates(client, tables, question, queryVec, notes, scope, vocab, trace) {
   const features = parseQueryFeatures(question, vocab, cfg);
   const explicitDates = Boolean(scope.from || scope.until);
   if (explicitDates) features.dateRange = { from: scope.from, to: scope.until };
@@ -705,10 +705,11 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   candidates.sort((a, b) => b.rrf - a.rrf);
 
   const edges = await expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode, notes);
+  await attachArchiveProvenance(client, tables, candidates, ctx, notes);
+  if (trace) Object.assign(trace, { inputs: candidates.slice(), edges, started: performance.now() });
   // Fragments remain fallbacks even when matching several lanes gives them a higher score.
   candidates.sort((a, b) => compareMatchPriority(a, b) || b.rrf - a.rrf);
 
-  await attachArchiveProvenance(client, tables, candidates, ctx, notes);
   // Only a known, identical source message can repeat across exports.
   // Never collapse corrections, differing speakers, or unidentified passages.
   const observed = new Map();
@@ -752,6 +753,7 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     visible.get(edge.source)?.push(edge);
     if (edge.target !== edge.source) visible.get(edge.target)?.push(edge);
   }
+  if (trace) trace.candidates = candidates;
   return { hits, features, weights, span, explicitDates, incomplete };
 }
 
@@ -1133,7 +1135,9 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
 export async function recall(question, options = {}) {
   const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = embedQueryCached } = options;
   const scope = parseRecallScope(options);
-  if (client) return answerQuestion(client, question, schema, embedQuery, scope);
+  // Only fixture tests with their own sandbox client may inspect the ranker.
+  const inspect = schema === "brain_dev" && process.env.NODE_TEST_CONTEXT ? options.inspectRanking : undefined;
+  if (client) return answerQuestion(client, question, schema, embedQuery, scope, inspect);
   const own = makeClient();
   await own.connect();
   try {
@@ -1143,7 +1147,7 @@ export async function recall(question, options = {}) {
   }
 }
 
-async function answerQuestion(client, question, schema, embedQuery, scope) {
+async function answerQuestion(client, question, schema, embedQuery, scope, inspect) {
   const tables = { ...schemaTables(schema), archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
 
   // The vector lane degrades, never blocks: if the local model cannot load,
@@ -1158,9 +1162,11 @@ async function answerQuestion(client, question, schema, embedQuery, scope) {
   if (probe.status === "rejected") throw probe.reason;
   if (embedding.status === "rejected") notes.push("vector lane unavailable; text lanes only");
   const queryVec = embedding.status === "fulfilled" ? embedding.value : null;
-  const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value);
+  const trace = inspect ? {} : null;
+  const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value, trace);
   const classified = classifyState(hits);
   const state = incomplete && classified === "supported" ? "partial" : classified;
+  if (trace) inspect({ ...trace, elapsed: (performance.now() - trace.started) * 1000 });
   const summary = state === classified ? STATE_NOTES[state] : "approved nodes matched but the comparison is incomplete";
   return {
     question,

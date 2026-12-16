@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { recall } from "../scripts/recall.mjs";
+import { recall } from "./helpers/rank-shadow.mjs";
 import { readEvidence, searchArchive } from "../scripts/lib/tbrain-store.mjs";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
