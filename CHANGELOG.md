@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.6
+
+2026-12-16
+
+**Map**
+
+- Reopening a story reuses the graph index and resolves connection details only for the selected node.
+
 ## v0.50.5
 
 2026-12-16
