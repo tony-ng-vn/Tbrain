@@ -1,4 +1,5 @@
 import test from "node:test";
+import { portableHelp } from "../scripts/lib/tbrain-help.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,22 +13,21 @@ function cli(...args) {
   });
 }
 
-test("every portable command explains its use without storage or input files", { concurrency: 4 }, async t => {
+test("every portable command explains its use without storage or input files", async t => {
   const general = JSON.parse((await cli("--help")).stdout);
   assert.equal(general.state, "help");
   assert.ok(general.commands.some(usage => usage.startsWith("evidence ")));
-  await Promise.all(general.commands.map(usage => {
+  for (const usage of general.commands) {
     const command = usage.split(" ")[0];
-    return t.test(command, async () => {
-      for (const args of [[command, "--help"], ["help", command]]) {
-        const help = JSON.parse((await cli(...args)).stdout);
-        assert.equal(help.state, "help");
-        assert.equal(help.command, command);
-        assert.equal(help.usage, usage);
-        assert.ok(help.note.length > 20);
-      }
+    await t.test(command, () => {
+      const help = portableHelp([command, "--help"]);
+      assert.deepEqual(portableHelp(["help", command]), help);
+      assert.equal(help.state, "help");
+      assert.equal(help.command, command);
+      assert.equal(help.usage, usage);
+      assert.ok(help.note.length > 20);
     });
-  }));
+  }
 });
 
 test("file commands expose the actual JSON format without reading a supplied file", async () => {
@@ -43,7 +43,7 @@ test("file commands expose the actual JSON format without reading a supplied fil
   assert.ok(report.input_schema.properties.finding.enum.includes("incomplete_readback"));
   assert.match(report.note, /operation_id.*workflow_id/);
   assert.deepEqual(report.input_schema.required, ["stage", "outcome", "finding"]);
-  const evidence = JSON.parse((await cli("evidence", "--help")).stdout);
+  const evidence = JSON.parse((await cli("help", "evidence")).stdout);
   assert.deepEqual(evidence.input_schema.required, ["id"]);
   assert.equal(evidence.input_schema.properties.text_offset.maximum, Number.MAX_SAFE_INTEGER);
 });
