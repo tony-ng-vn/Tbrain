@@ -25,7 +25,7 @@ function run(env, args = []) {
     { env, encoding: "utf8", timeout: 20000 }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr })));
 }
 
-test("session capture reports a partial save and links its child commands without private errors", async t => {
+async function archiveFixture(t) {
   const database = await createTbrainTestDatabase();
   t.after(() => database.close());
   const { home, env, journal } = await setup(t);
@@ -35,6 +35,14 @@ test("session capture reports a partial save and links its child commands withou
   const codex = join(home, "codex");
   await mkdir(project, { recursive: true });
   await mkdir(codex);
+  await writeFile(env.FUZZY_BRAIN_INGEST_CONFIG, JSON.stringify({ allowlist: ["allowed"], settledHours: 0,
+    sourceLabel: "synthetic-claude", codexSourceLabel: "synthetic-codex", archiveRoot: join(home, "archive"),
+    liveProjectsDir: join(home, "unused"), codexSessionsDir: codex }));
+  return { database, env, journal, project, codex };
+}
+
+test("session capture reports a partial save and links its child commands without private errors", async t => {
+  const { database, env, journal, project, codex } = await archiveFixture(t);
   for (const text of ["PRIVATE KEEP", "PRIVATE REJECT"]) {
     const id = randomUUID();
     await writeFile(join(project, `${id}.jsonl`), JSON.stringify({ type: "user", sessionId: id,
@@ -45,9 +53,6 @@ test("session capture reports a partial save and links its child commands withou
     { type: "session_meta", payload: { id, cwd: "/synthetic/allowed" } },
     { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "PRIVATE OTHER SOURCE" }] } },
   ].map(item => JSON.stringify(item)).join("\n"));
-  await writeFile(env.FUZZY_BRAIN_INGEST_CONFIG, JSON.stringify({ allowlist: ["allowed"], settledHours: 0,
-    sourceLabel: "synthetic-claude", codexSourceLabel: "synthetic-codex", archiveRoot: join(home, "archive"),
-    liveProjectsDir: join(home, "unused"), codexSessionsDir: codex }));
   await database.client.query("alter table brain_dev.episodes add constraint reject_fixture check (raw not like '%PRIVATE REJECT%')");
   const result = await run(env, ["--limit", "2"]);
   assert.equal(result.code, 1, result.stdout);
@@ -82,15 +87,7 @@ test("capture help and invalid options return before loading capture configurati
 });
 
 test("bounded capture gives each source a turn and resumes through committed checkpoints", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const { home, env, journal } = await setup(t);
-  env.DATABASE_URL = database.url;
-  env.DATABASE_URL_DEV = database.url;
-  const project = join(home, "archive", "claude-code", "allowed");
-  const codex = join(home, "codex");
-  await mkdir(project, { recursive: true });
-  await mkdir(codex);
+  const { database, env, journal, project, codex } = await archiveFixture(t);
   await writeFile(join(project, "000-empty.jsonl"), "");
   await writeFile(join(codex, "000-empty.jsonl"), "");
   for (let i = 0; i < 3; i++) {
@@ -102,9 +99,6 @@ test("bounded capture gives each source a turn and resumes through committed che
       { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `PRIVATE codex ${i}` }] } },
     ].map(item => JSON.stringify(item)).join("\n"));
   }
-  await writeFile(env.FUZZY_BRAIN_INGEST_CONFIG, JSON.stringify({ allowlist: ["allowed"], settledHours: 0,
-    sourceLabel: "synthetic-claude", codexSourceLabel: "synthetic-codex", archiveRoot: join(home, "archive"),
-    liveProjectsDir: join(home, "unused"), codexSessionsDir: codex }));
   const counts = async () => (await database.client.query("select s.kind,count(v.id)::int n from brain_dev.sources s join brain_dev.episodes e on e.source_id=s.id join brain_dev.evidence v on v.episode_id=e.id group by s.kind order by s.kind")).rows;
   const first = await run(env, ["--limit", "2"]);
   assert.equal(first.code, 0, first.stderr);
