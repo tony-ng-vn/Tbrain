@@ -1,9 +1,6 @@
 // The rerank stage: a linear scorer over features retrieval already produced.
 //
-// Shared by scripts/recall.mjs and experiments/recall-bench/rerank.mjs, which
-// re-exports these bound to the bench config. Candidates arrive in fused (RRF)
-// order, which matters because dupPenalty counts how many same-group members
-// already sit above a candidate.
+// Candidates arrive in fused order. The duplicate penalty depends on earlier members.
 
 import { retrievalDefaults } from "./config.mjs";
 

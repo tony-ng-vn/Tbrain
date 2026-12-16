@@ -1,29 +1,20 @@
-// The product fusion and benchmark rankers share hand-calculated examples.
-// SQL generation has separate checks in recall-bench-rrf.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const shared = join(root, "scripts", "lib", "retrieval");
-const benchRoot = join(root, "experiments", "recall-bench");
-
-const { fuseRrf, rrfContribution, denseRanks } = await import(pathToFileURL(join(shared, "fuse.mjs")));
-const { tokenize, stem } = await import(pathToFileURL(join(shared, "text.mjs")));
-const { parseQueryFeatures, laneWeights } = await import(pathToFileURL(join(shared, "features.mjs")));
-const { parseDateRange } = await import(pathToFileURL(join(shared, "dates.mjs")));
-const { retrievalDefaults } = await import(pathToFileURL(join(shared, "config.mjs")));
-const engine = await import(pathToFileURL(join(benchRoot, "engine.mjs")));
-const benchRerank = await import(pathToFileURL(join(benchRoot, "rerank.mjs")));
-const sharedRerank = await import(pathToFileURL(join(shared, "rerank.mjs")));
+import { fuseRrf, rrfContribution, denseRanks } from "../scripts/lib/retrieval/fuse.mjs";
+import { parseQueryFeatures, laneWeights } from "../scripts/lib/retrieval/features.mjs";
+import { parseDateRange } from "../scripts/lib/retrieval/dates.mjs";
+import { retrievalDefaults } from "../scripts/lib/retrieval/config.mjs";
+import { rerank } from "../scripts/lib/retrieval/rerank.mjs";
 
 const EPS = 1e-12;
 
-test("the bench re-exports the shared tokenizer and stemmer, not a copy", () => {
-  assert.equal(engine.tokenize, tokenize);
-  assert.equal(engine.stem, stem);
-  assert.equal(benchRerank.rerankScore, sharedRerank.rerankScore);
+test("a rare match breaks a tie but cannot displace a much stronger fused result", () => {
+  const ranked = rerank({}, [
+    { id: "both-lanes", rrf: 2 / 61 },
+    { id: "ordinary", rrf: 1 / 61 },
+    { id: "rare", rrf: 1 / 61, features: { rareHit: true } },
+  ]);
+  assert.deepEqual(ranked.map(row => row.id), ["both-lanes", "rare", "ordinary"]);
 });
 
 test("fuseRrf sums weight/(k+rank) across lanes", () => {
@@ -60,13 +51,9 @@ test("dense ranks: rows with the same lane score share a rank", () => {
   assert.deepEqual(ranks, [1, 1, 2]);
 });
 
-test("the product's date parser drops bare month names, the bench's keeps them", () => {
+test("a month needs an explicit date context", () => {
   // "we may ship it" is not a date filter. It is the verb "may".
   assert.deepEqual(parseDateRange("what did we may do about it", retrievalDefaults), { from: null, to: null });
-  const benchRange = parseDateRange("what did we may do about it", { dates: { referenceIso: "2026-01-01T00:00:00.000Z" } });
-  assert.equal(benchRange.from, "2025-05-01");
-
-  // The explicit templates still resolve under the product config.
   assert.deepEqual(parseDateRange("what did i say in july 2026", retrievalDefaults), {
     from: "2026-07-01",
     to: "2026-08-01",
@@ -96,9 +83,11 @@ test("product weighting: a typo query up-weights trigram, a paraphrase up-weight
     retrievalDefaults,
   );
   assert.ok(weights.vector > weights.and);
+  assert.equal(weights.or, 0);
+  assert.equal(weights.trigram, 0);
 });
 
-test("the rare-term floor is reachable at brain scale, unlike the bench's", () => {
+test("the rare-term floor is reachable at brain scale", () => {
   // maxIdf can never exceed ln(totalDocs), so a floor above that is dead code.
   assert.ok(retrievalDefaults.weighting.rareIdfFloor < Math.log(451));
   const vocab = { totalDocs: 451, df: new Map([["walnut", 2], ["desk", 40]]) };

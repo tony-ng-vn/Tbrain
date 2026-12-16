@@ -1,9 +1,6 @@
 // Tunables for the product's recall verb.
 //
-// The functions in this directory take a cfg argument and never reach for a
-// global, so the bench harness passes its own frozen config
-// (experiments/recall-bench/config.mjs) and the product passes this one. Only
-// the numbers differ; the code that reads them is shared.
+// Callers supply tuning explicitly to keep each run reproducible.
 //
 // Every value here starts from the bench's measured tuning. The four that
 // differ are marked, and each one differs because the brain is three orders of

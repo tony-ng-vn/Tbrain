@@ -10,7 +10,7 @@ const serial = new Set([
 ].map(name => name + ".test.mjs"));
 const files = readdirSync("tests").filter(name => name.endsWith(".test.mjs")).sort();
 if (!files.length) throw new Error("No test files found");
-const jobs = process.env.RECALL_BENCH_HEAVY === "1" ? 1 : Math.min(4, availableParallelism());
+const jobs = Math.min(4, availableParallelism());
 for (const shared of [false, true]) {
   const group = files.filter(name => serial.has(name) === shared);
   if (!group.length) continue;

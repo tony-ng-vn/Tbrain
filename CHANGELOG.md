@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.51.0
+
+2026-12-16
+
+**Tools**
+
+- Archive the offline recall lab at a pinned revision and run the product recall tests directly. Keep the model-backed smoke threshold and optional corpus run in CI.
+
 ## v0.50.8
 
 2026-12-16
