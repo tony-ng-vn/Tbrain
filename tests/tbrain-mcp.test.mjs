@@ -100,12 +100,10 @@ test("Tbrain archive search preserves undated scope and bounds page sizes", asyn
 });
 
 test("Tbrain exposes safe failure classes without private messages or causes", async (t) => {
+  const error = new Error("private postgresql://password@host /Users/private");
+  const client = await connected(t, { readReceipt: async () => { throw error; } });
   for (const code of ["conflict", "excluded", "not_found", "unauthorized", "invalid", "unavailable", "23505"]) {
-    const client = await connected(t, { readReceipt: async () => {
-      const error = new Error("private postgresql://password@host /Users/private");
-      error.code = code;
-      throw error;
-    } });
+    error.code = code;
     const result = await client.callTool({ name: "read_receipt", arguments: { id: RECEIPT_ID } });
     assert.equal(result.isError, true);
     assert.equal(parsed(result).error.code, code === "23505" ? "unavailable" : code);
