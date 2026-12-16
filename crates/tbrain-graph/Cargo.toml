@@ -1,0 +1,14 @@
+[package]
+name = "tbrain-graph"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+postgres = "0.19"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+
+[lints]
+workspace = true
