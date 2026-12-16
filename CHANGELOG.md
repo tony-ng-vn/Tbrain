@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.56.1
+
+2026-12-16
+
+**Tools**
+
+- Allow the approved edit command to use a private Rust writer. Keep rejected text out of error messages.
+
 ## v0.56.0
 
 2026-12-16
