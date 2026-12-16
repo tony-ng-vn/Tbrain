@@ -32,35 +32,6 @@ type MapLink = LinkObject<BrainNode, BrainEdge>;
 const FOCUS_DISTANCE = 90;
 const FOCUS_MS = 900;
 
-// Node-dot motion. A dot brightens and swells while it moves (during layout or a
-// drag), then relaxes as it settles; at rest the whole field breathes gently so
-// the sky never freezes. All of this is dropped under prefers-reduced-motion.
-const SWELL = 0.55; // extra size at full motion, as a fraction of base scale
-const BRIGHTEN = 0.3; // extra opacity added at full motion
-const DELTA_FULL = 2.2; // per-frame travel (graph units) that reads as full motion
-const ATTACK = 0.35; // how fast a dot flares up when it starts moving
-const RELEASE = 0.06; // how slowly it eases back down once it stops
-const BREATHE_AMP = 0.05; // idle pulse depth, as a fraction of base scale
-const BREATHE_SPEED = 0.0009; // idle pulse rate (rad/ms); ~7s period
-
-// Per-sprite animation state, stashed on sprite.userData.
-type SpriteAnim = {
-  baseScale: number;
-  baseOpacity: number;
-  phase: number; // breathing offset so dots don't pulse in lockstep
-  lastX?: number;
-  lastY?: number;
-  lastZ?: number;
-  intensity: number; // smoothed 0..1 motion level
-};
-
-// Stable per-node breathing phase derived from the id (no per-frame randomness).
-function phaseFor(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 1000;
-  return (h / 1000) * Math.PI * 2;
-}
-
 // The force-directed map view, in 3D: drag rotates the camera, scroll zooms,
 // dragging a node pulls its connections along. Selection state and the detail
 // panels live in BrainView; this component only draws and reports clicks.
@@ -86,9 +57,6 @@ export default function BrainMap({
   const reducedMotion = usePrefersReducedMotion();
   // One glow texture shared by every node sprite.
   const spriteMap = useRef<THREE.Texture | null>(null);
-  // Live node sprites keyed by node id, so the motion loop can animate them.
-  const nodeSprites = useRef<Map<string, THREE.Sprite>>(new Map());
-
   useEffect(() => {
     const measure = () => setDims({ w: window.innerWidth, h: window.innerHeight });
     measure();
@@ -109,50 +77,34 @@ export default function BrainMap({
     return () => clearInterval(id);
   }, [dims.w]);
 
-  // Drive the node-dot motion each frame: swell + brighten a dot by how far it
-  // travelled since the last frame (captures both layout settling and drags),
-  // plus a gentle idle breathe. force-graph only writes each sprite's position,
-  // so our scale/opacity writes are ours to own. Skipped under reduced motion,
-  // which leaves every dot at the base size and opacity set in nodeThreeObject.
-  useEffect(() => {
-    if (reducedMotion || dims.w === 0) return;
-    let raf = 0;
-    const tick = (t: number) => {
-      nodeSprites.current.forEach((sprite) => {
-        if (!sprite.parent) return; // replaced or disposed; skip
-        const u = sprite.userData as SpriteAnim;
-        const { x, y, z } = sprite.position;
-        if (u.lastX === undefined) {
-          u.lastX = x;
-          u.lastY = y;
-          u.lastZ = z;
-        }
-        const delta = Math.hypot(x - u.lastX, y - (u.lastY ?? y), z - (u.lastZ ?? z));
-        u.lastX = x;
-        u.lastY = y;
-        u.lastZ = z;
-        const target = Math.min(1, delta / DELTA_FULL);
-        // Flare up quickly, ease back down slowly.
-        u.intensity += (target - u.intensity) * (target > u.intensity ? ATTACK : RELEASE);
-        const breathe = 1 + BREATHE_AMP * Math.sin(t * BREATHE_SPEED + u.phase);
-        const s = u.baseScale * (1 + SWELL * u.intensity) * breathe;
-        sprite.scale.set(s, s, 1);
-        (sprite.material as THREE.SpriteMaterial).opacity = Math.min(
-          1,
-          u.baseOpacity + BRIGHTEN * u.intensity,
-        );
-      });
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [reducedMotion, dims.w]);
-
   // force-graph mutates this object (positions, resolved links), so keep it stable.
   const graphData = useMemo(
     () => ({ nodes, links: edges.map((e) => ({ ...e })) }),
     [nodes, edges],
   );
+
+  const staticLinks = reducedMotion || edges.length >= 500;
+  // Once static layouts settle, redraw only after interaction or a data change.
+  // Leave time for the simulation and any camera movement to finish.
+  useEffect(() => {
+    const graph = fgRef.current;
+    if (!graph) return;
+    graph.resumeAnimation();
+    if (!staticLinks) return;
+    let timer: number;
+    const wake = () => {
+      graph.resumeAnimation();
+      clearTimeout(timer);
+      timer = window.setTimeout(() => graph.pauseAnimation(), 4500);
+    };
+    const events = ["pointermove", "pointerdown", "pointerup", "wheel", "keydown", "focus"];
+    events.forEach(event => window.addEventListener(event, wake, { passive: true }));
+    wake();
+    return () => {
+      clearTimeout(timer);
+      events.forEach(event => window.removeEventListener(event, wake));
+    };
+  }, [graphData, staticLinks, dims, selectedNode, selectedEdge]);
 
   const typesInUse = useMemo(
     () => [...new Set(nodes.map((n) => n.type))].filter(Boolean),
@@ -209,13 +161,6 @@ export default function BrainMap({
             );
             const scale = isSelected ? 16 : 10;
             sprite.scale.set(scale, scale, 1);
-            sprite.userData = {
-              baseScale: scale,
-              baseOpacity: isSelected ? 1 : 0.9,
-              phase: phaseFor(n.id),
-              intensity: 0,
-            } satisfies SpriteAnim;
-            nodeSprites.current.set(n.id, sprite);
             return sprite;
           }}
           linkColor={() => "rgba(120,150,220,0.4)"}
@@ -225,9 +170,12 @@ export default function BrainMap({
             const e = link as BrainEdge;
             return `<div style="color:#c9d4e3;font-size:12px;max-width:280px">${esc(e.why)}</div>`;
           }}
-          linkDirectionalParticles={1}
+          linkDirectionalParticles={staticLinks ? 0 : 1}
+          linkDirectionalArrowLength={staticLinks ? 3 : 0}
+          linkDirectionalArrowRelPos={0.75}
           linkDirectionalParticleSpeed={0.0025}
           linkDirectionalParticleWidth={1.6}
+          cooldownTime={staticLinks ? 3500 : 15000}
           d3AlphaDecay={0.02}
           d3VelocityDecay={0.25}
           onNodeClick={(node) => {
