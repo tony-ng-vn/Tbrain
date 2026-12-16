@@ -18,8 +18,7 @@ export default function NodeDetailPanel({
 }) {
   const [showRaw, setShowRaw] = useState(false);
 
-  const index = useMemo(() => indexConnections(nodes, edges), [nodes, edges]);
-  const connections = index.get(node.id) ?? [];
+  const connections = useMemo(() => indexConnections(nodes, edges).get(node.id) ?? [], [nodes, edges, node.id]);
 
   return (
     <aside style={styles.panel}>

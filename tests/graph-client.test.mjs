@@ -29,9 +29,18 @@ test("graph lookup resolves object and string endpoints in input order with no r
     { source: a, target: a },
     { source: "missing", target: "a" },
   ];
-  const index = indexConnections([a, b], edges);
-  assert.deepEqual(index.get("a").map(c => c.other), [b, b, a, undefined]);
+  const nodes = [a, b];
+  const index = indexConnections(nodes, edges);
+  const hits = index.get("a");
+  assert.deepEqual(hits.map(c => c.other), [b, b, a, undefined]);
   assert.deepEqual(index.get("b").map(c => c.edge), edges.slice(0, 2));
+  assert.equal(index.get("missing")[0].other, a);
+  assert.equal(index.get("absent"), undefined);
+  assert.equal(indexConnections(nodes, edges).get("a"), hits, "reopening reuses the same graph");
+  const updated = { ...b, title: "updated" };
+  assert.equal(indexConnections([a, updated], edges).get("a")[0].other, updated);
+  assert.equal(indexConnections(nodes, edges.slice(1)).get("a").length, 3);
+  assert.equal(indexConnections(nodes, []).get("a"), undefined);
 });
 
 test("an unchanged graph keeps simulation state but never hides edited text or reasons", async () => {

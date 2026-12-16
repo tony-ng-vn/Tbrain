@@ -45,21 +45,43 @@ export function addSavedNode({ nodes, edges }: GraphData, saved: SavedNode): Gra
 
 type Connection = { edge: BrainEdge; other: BrainNode | undefined };
 
-export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const index = new Map<string, Connection[]>();
-  function append(id: string, other: string, edge: BrainEdge) {
-    const list = index.get(id);
-    const item = { edge, other: byId.get(other) };
-    if (list) list.push(item);
-    else index.set(id, [item]);
+type Lookup = { get(id: string): Connection[] | undefined };
+const indexes = new WeakMap<BrainNode[], WeakMap<BrainEdge[], Lookup>>();
+
+// The panel unmounts on close. Reuse the index only while both graph arrays survive.
+export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]): Lookup {
+  let graphs = indexes.get(nodes);
+  if (!graphs) indexes.set(nodes, graphs = new WeakMap());
+  const cached = graphs.get(edges);
+  if (cached) return cached;
+
+  // Keep one list of edge references per endpoint. Resolve neighbors only for opened nodes.
+  const byId = new Map<string, { node?: BrainNode; links: BrainEdge[] }>();
+  for (const node of nodes) byId.set(node.id, { node, links: [] });
+  function endpoint(id: string) {
+    let row = byId.get(id);
+    if (!row) byId.set(id, row = { links: [] });
+    return row;
   }
+  const idOf = (end: BrainEdge["source"]) => typeof end === "string" ? end : end.id;
   for (const edge of edges) {
-    const source = typeof edge.source === "string" ? edge.source : edge.source.id;
-    const target = typeof edge.target === "string" ? edge.target : edge.target.id;
-    append(source, target, edge);
-    if (target !== source) append(target, source, edge);
+    const a = endpoint(idOf(edge.source)), b = endpoint(idOf(edge.target));
+    a.links.push(edge);
+    if (a !== b) b.links.push(edge);
   }
+  const opened = new Map<string, Connection[]>();
+  function resolve(id: string) {
+    const links = byId.get(id)?.links;
+    if (!links?.length) return;
+    const list = links.map(edge => {
+      const source = idOf(edge.source);
+      return { edge, other: byId.get(source === id ? idOf(edge.target) : source)?.node };
+    });
+    opened.set(id, list);
+    return list;
+  }
+  const index = { get: (id: string) => opened.get(id) ?? resolve(id) };
+  graphs.set(edges, index);
   return index;
 }
 
