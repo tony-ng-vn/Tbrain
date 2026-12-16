@@ -2,11 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 test("long pasted text cannot crowd a focused passage out of lexical recall", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const client = database.client;
   const source = randomUUID(), episode = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'recall_test','Length test')", [source]);

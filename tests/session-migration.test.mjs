@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const exec = promisify(execFile);
 function migrate(url, schema, args = []) {
@@ -13,8 +13,7 @@ function migrate(url, schema, args = []) {
 }
 
 test("session migration is additive, replayable, and rehearses before production", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await db.client.query("drop table brain_dev.session_ingest_checkpoints");
   const node = (await db.client.query("insert into brain_dev.nodes(type,title,body,raw) values('note','Migration fixture','body','original raw') returning *")).rows[0];
   assert.equal(JSON.parse((await migrate(db.url, "brain_dev")).stdout).state, "migrated");

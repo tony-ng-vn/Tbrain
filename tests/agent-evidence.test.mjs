@@ -9,12 +9,11 @@ import { createFuzzyBrainServer, productionServices } from "../scripts/fuzzy-bra
 import { createTbrainServer, productionTbrainServices } from "../scripts/tbrain-mcp.mjs";
 import { recall } from "../scripts/recall.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
 test("agents can follow a recall clue to exact evidence and its neighbors on either server", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const sourceId = randomUUID();
   await db.query("insert into brain_dev.sources(id,kind,label) values($1,'agent_read_test',$2)", [sourceId, sourceId]);
@@ -78,8 +77,7 @@ test("agents can follow a recall clue to exact evidence and its neighbors on eit
 });
 
 test("legacy passage reads work without archive tables and preserve original offsets", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   await db.query("drop table brain_dev.archive_messages, brain_dev.archive_records");
   const source = randomUUID(), episode = randomUUID(), evidence = randomUUID();
@@ -98,8 +96,7 @@ test("legacy passage reads work without archive tables and preserve original off
 });
 
 test("a long recall passage points both memory servers to the matching source excerpt", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID();
   await db.query("insert into brain_dev.sources(id,kind,label) values($1,'agent_read_test','Excerpt test')", [source]);
@@ -148,8 +145,7 @@ test("a long recall passage points both memory servers to the matching source ex
 });
 
 test("evidence readback accepts a valid excerpt offset beyond five million characters", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID(), episode = randomUUID(), evidence = randomUUID();
   const offset = 5000010;

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
 
 function command(url, verb, input, args = []) {
@@ -28,8 +28,7 @@ function packet(sourceId, key, turns, fileTime = 1) {
 }
 
 test("session reconciliation commits evidence and checkpoints without duplicating occurrences", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const run = (verb, input, args) => command(db.url, verb, input, args);
   const source = await run("add-source", { kind: "claude_code_session", label: randomUUID() });
   const turns = [

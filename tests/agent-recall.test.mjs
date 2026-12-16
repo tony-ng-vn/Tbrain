@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
 import { parseClaudeSessionTurns, parseCodexSessionTurns } from "../scripts/lib/session-parser.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const wrapper = "Hello memory agent, you are continuing to observe the primary Claude session.\n\n<observed_from_primary_session>\n<what_happened>Tool</what_happened><outcome>machine text</outcome>\n</observed_from_primary_session>";
 
@@ -19,8 +19,7 @@ test("session parsers do not attribute machine observer envelopes to the human",
 });
 
 test("conversational recall excludes legacy observer noise before candidate limits", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID(), episode = randomUUID(), evidence = randomUUID();
   const marker = `observer${randomUUID().replaceAll("-", "")}`;

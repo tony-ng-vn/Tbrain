@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import * as sync from "../scripts/fusion-sync.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 const run = promisify(execFile);
 
@@ -23,8 +23,7 @@ test("background failure logs omit captured child output and private errors", ()
 });
 
 test("background sync and its independent index child retain linked traces", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const home = await mkdtemp(join(tmpdir(), "sync-trace-home-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const directory = join(home, "traces");

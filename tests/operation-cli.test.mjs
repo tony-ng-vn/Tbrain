@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
 
 async function run(script, args, env, input) {
@@ -62,8 +62,7 @@ test("command help is traced as help and never executes the requested write", as
 });
 
 test("controlled memory CLI records its input fingerprint and committed output identifiers", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const { journal, env } = await setup(t);
   const saved = await run("brain.mjs", ["add-node"], { ...env, DATABASE_URL: database.url }, {
     type: "note", raw: "PRIVATE SYNTHETIC MEMORY", title: "Synthetic", body: "PRIVATE SYNTHETIC MEMORY",
@@ -113,8 +112,7 @@ test("portable trace listing filters linked calls and reports without opening th
 });
 
 test("a partly failed session batch keeps committed identifiers and reports the rejected item", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const { journal, env } = await setup(t);
   const childEnv = { ...env, DATABASE_URL: database.url };
   const source = JSON.parse((await run("brain.mjs", ["add-source"], childEnv,

@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
 import { readEvidence, searchArchive } from "../scripts/lib/tbrain-store.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 test("retrieval identifies conversation fragments consistently without inventing source roles", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const sources = [randomUUID(), randomUUID(), randomUUID()];
   const marker = `provenance${randomUUID().replaceAll("-", "")}`;
@@ -72,8 +71,7 @@ test("retrieval identifies conversation fragments consistently without inventing
 });
 
 test("recall separates a passage timestamp from the source date used for retrieval", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID();
   const marker = `dateline${randomUUID().replaceAll("-", "")}`;

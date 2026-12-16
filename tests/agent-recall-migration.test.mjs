@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const exec = promisify(execFile);
 const migrate = (url, schema, args = []) => exec(process.execPath, ["scripts/recall-migrate.mjs", ...args], {
@@ -10,8 +10,7 @@ const migrate = (url, schema, args = []) => exec(process.execPath, ["scripts/rec
 });
 
 test("title lookup migration preserves existing nodes and indexes long titles", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await db.client.query("drop index if exists brain_dev.nodes_title_lookup_idx");
   const title = "a long title ".repeat(500);
   const original = (await db.client.query("insert into brain_dev.nodes(type,title,raw,body) values('note',$1,'  original raw  ','Original body') returning *", [title])).rows[0];
@@ -27,8 +26,7 @@ test("title lookup migration preserves existing nodes and indexes long titles", 
 
 
 test("a missing sandbox node table cannot redirect index rehearsal into production", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   await db.client.query("alter table brain_dev.nodes rename to renamed_nodes");
   await db.client.query("create table public.nodes(title text not null)");
   await assert.rejects(migrate(db.url, "public", ["--authorize-production"]), error => /Recall index migration failed/.test(error.stderr));

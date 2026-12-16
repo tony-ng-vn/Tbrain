@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { makeClient } from "../scripts/brain.mjs";
 
 function command(databaseUrl, verb, input, args = []) {
@@ -21,8 +21,7 @@ function command(databaseUrl, verb, input, args = []) {
 }
 
 test("approved memory writes have durable retry identities across processes", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const run = (verb, input, args) => command(database.url, verb, input, args);
   const requestId = randomUUID();
   const raw = "  remember this exact thought\nwith its original spacing  ";
@@ -149,8 +148,7 @@ test("approved memory writes have durable retry identities across processes", as
 });
 
 test("unkeyed concurrent completion commands append only one event", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const node = await command(database.url, "add-node", { title: "Concurrency fixture", raw: "remember this test" });
   const blocker = makeClient({ connectionString: database.url });
   await blocker.connect();

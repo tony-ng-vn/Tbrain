@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const september = "2026-09-01T00:00:00.000Z";
 const october = "2026-10-01T00:00:00.000Z";
@@ -29,8 +29,7 @@ function fallbackClient(db) {
 }
 
 test("dated recall bounds direct connection matches and their node hydration", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const marker = `edgedate${randomUUID().replaceAll("-", "")}`;
   const question = `${marker} in September 2026`;
@@ -47,8 +46,7 @@ test("dated recall bounds direct connection matches and their node hydration", a
 });
 
 test("one-hop expansion keeps date boundaries while undated recall keeps its connections", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const marker = `hopdate${randomUUID().replaceAll("-", "")}`;
   const question = `${marker} in September 2026`;
@@ -67,8 +65,7 @@ test("one-hop expansion keeps date boundaries while undated recall keeps its con
 });
 
 test("out-of-range connection matches cannot consume the dated candidate limit", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const marker = `limitdate${randomUUID().replaceAll("-", "")}`;
   const question = `${marker} in September 2026`;
@@ -84,8 +81,7 @@ test("out-of-range connection matches cannot consume the dated candidate limit",
 });
 
 test("calendar date bounds do not shift with the database connection timezone", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const marker = `zonebound${randomUUID().replaceAll("-", "")}`;
   const question = `${marker} in September 2026`;
@@ -106,8 +102,7 @@ test("calendar date bounds do not shift with the database connection timezone", 
 });
 
 test("one-sided date ranges remain open through connection retrieval", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const marker = `openbound${randomUUID().replaceAll("-", "")}`;
   const before = await node(db, "Older connected thought", "2025-12-31T23:59:59.999Z");

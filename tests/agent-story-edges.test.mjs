@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { insertConnections } from "../lib/insert-connections.ts";
 
 test("story connections use one ordered statement and reject a broken batch atomically", async t => {
-  const db = await createTbrainTestDatabase();
-  t.after(() => db.close());
+  const db = await isolatedDatabase(t);
   const client = db.client;
   await client.query("set search_path to brain_dev,public");
   const { rows: [a, b, c] } = await client.query(

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { importTransfer, searchArchive } from "../scripts/lib/tbrain-store.mjs";
 
@@ -34,8 +34,7 @@ test("portable validation explains which field failed without echoing its value"
 });
 
 test("agents can narrow search by source and speaker role, then follow a hit through the CLI", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const db = database.client;
   const source = randomUUID();
   const marker = `search${randomUUID().replaceAll("-", "")}`;
