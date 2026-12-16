@@ -220,10 +220,11 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
   writeFileSync(
     join(archive, allowedSlug, `${SESSION_A}.jsonl`),
     makeSession(SESSION_A, "/Users/tony/Desktop/fuzzy-brain", [
-      "i want to remember this thought about the trip",
+      "i want to remember this thought about the trip <system-reminder>fixture-machine-noise</system-reminder>",
       "my ssn is 123-45-6789 do not keep that",
       "and one more clean thought",
-    ]),
+    ]) + "\n" + entry("user", [{ type: "tool_result", tool_use_id: "t1", content: "fixture-tool-output" }],
+      { sessionId: SESSION_A, cwd: "/Users/tony/Desktop/fuzzy-brain" }),
   );
   writeFileSync(
     join(archive, otherSlug, `${SESSION_B}.jsonl`),
@@ -317,7 +318,7 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
       assert.equal(rows[0].n, 0);
     });
 
-    await t.test("turns became evidence spans with speakers and exact offsets", async () => {
+    await t.test("only human and assistant turns land with exact offsets and redacted identifiers", async () => {
       const { rows } = await client.query(
         `select v.quote, v.start_offset, v.end_offset, v.speaker, e.raw
          from brain_dev.evidence v
@@ -330,7 +331,11 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
       assert.equal(rows.length, 6); // 3 user + 3 assistant turns
       assert.equal(rows[0].speaker, "tony");
       assert.equal(rows[1].speaker, "assistant");
+      assert.equal(new Set(rows.map(r => r.raw)).size, 1);
+      assert.match(rows[0].raw, /\[REDACTED:ssn_pattern\]/);
+      assert.match(rows[0].quote, /thought about the trip/);
       for (const r of rows) {
+        assert.doesNotMatch(r.raw + r.quote, /123-45-6789|system-reminder|fixture-machine-noise|fixture-tool-output|tool_result/);
         assert.equal(r.raw.slice(r.start_offset, r.end_offset), r.quote, "offsets must bound the quote exactly");
       }
     });
@@ -343,35 +348,6 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
         [TEST_LABEL, SESSION_D],
       );
       assert.equal(rows[0].n, 1, "an episode raw over 1MB must not kill the pipeline");
-    });
-
-    await t.test("the SSN never reached the database, in raw or in any span", async () => {
-      const { rows } = await client.query(
-        `select e.raw, string_agg(v.quote, ' ') as quotes
-         from brain_dev.episodes e
-         join brain_dev.sources s on s.id = e.source_id
-         left join brain_dev.evidence v on v.episode_id = e.id
-         where s.label = $1 and split_part(e.source_locator, ':sync:', 1) = $2
-         group by e.raw`,
-        [TEST_LABEL, SESSION_A],
-      );
-      assert.equal(rows.length, 1);
-      for (const r of rows) {
-        assert.ok(!r.raw.includes("123-45-6789"));
-        assert.ok(!(r.quotes ?? "").includes("123-45-6789"));
-        assert.ok(r.raw.includes("[REDACTED:ssn_pattern]"), "the placeholder marks where the filter fired");
-      }
-    });
-
-    await t.test("no machine-injected text landed as evidence", async () => {
-      const { rows } = await client.query(
-        `select count(*)::int as n from brain_dev.evidence v
-         join brain_dev.episodes e on e.id = v.episode_id
-         join brain_dev.sources s on s.id = e.source_id
-         where s.label = $1 and (v.quote like '%system-reminder%' or v.quote like '%tool_result%')`,
-        [TEST_LABEL],
-      );
-      assert.equal(rows[0].n, 0);
     });
 
     await t.test("re-running the ingester is idempotent", async () => {
