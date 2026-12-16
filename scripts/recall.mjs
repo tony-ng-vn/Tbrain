@@ -718,18 +718,64 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   ranked.sort(compareMatchPriority);
   // Ranking does not read edges. Attach them only to visible nodes, in hop
   // order, before conflict classification and serialization.
-  const hits = ranked.slice(0, MAX_HITS);
+  await attachArchiveProvenance(client, tables, candidates, ctx, notes);
+  const { hits, incomplete } = retainCounterevidence(ranked, candidates, edges);
+  if (incomplete) notes.push("counterevidence check incomplete; inspect linked records before relying on these matches");
   const visible = new Map();
   for (const hit of hits) {
     if (hit.layer !== "node") continue;
     hit.edges = [];
     visible.set(hit.row.id, hit.edges);
   }
-  for (const edge of edges) {
+  for (const edge of edges ?? []) {
     visible.get(edge.source)?.push(edge);
     if (edge.target !== edge.source) visible.get(edge.target)?.push(edge);
   }
-  return { hits, features, weights, span, explicitDates };
+  return { hits, features, weights, span, explicitDates, incomplete };
+}
+
+function explicitConflict(edge) {
+  return edge.source !== edge.target && /^\s*contradicts\s*:\s*\S/i.test(edge.why);
+}
+
+// Inspect admitted candidates before either display cutoff. Ineligible endpoints
+// (such as a date-excluded story) never entered this map.
+function retainCounterevidence(ranked, candidates, edges) {
+  if (!edges?.some(explicitConflict) && !candidates.some(c => c.archive)) {
+    return { hits: ranked.slice(0, MAX_HITS), incomplete: edges === null };
+  }
+  const ordered = ranked.concat(candidates.slice(ranked.length));
+  const byKey = new Map(ordered.map(c => [c.key, c]));
+  // Keep the leading result even if many unrelated revision groups compete.
+  const keep = new Set(ranked.slice(0, 1));
+  let incomplete = edges === null;
+  function reserve(hit) {
+    if (!hit || (keep.size === MAX_HITS && !keep.has(hit))) incomplete = true;
+    else keep.add(hit);
+  }
+  for (const edge of edges ?? []) {
+    if (!explicitConflict(edge) || edge.in_scope === false) continue;
+    const a = byKey.get(candidateKey("node", edge.source));
+    const b = byKey.get(candidateKey("node", edge.target));
+    if (!a || !b) incomplete = true;
+    else if (isStrongHit(a) || isStrongHit(b)) {
+      reserve(a);
+      reserve(b);
+    }
+  }
+  for (const hit of ordered) {
+    if (!hit.archive) continue;
+    if (!hit.archive.message || hit.archive.corrections_truncated) incomplete = true;
+    for (const id of hit.archive.correction_ids ?? []) {
+      reserve(hit);
+      reserve(byKey.get(candidateKey("evidence", id)));
+    }
+  }
+  for (const hit of ranked) {
+    if (keep.size === MAX_HITS) break;
+    keep.add(hit);
+  }
+  return { hits: ordered.filter(hit => keep.has(hit)), incomplete };
 }
 
 // A quoted phrase in the question, found in a node's title. Evidence spans
@@ -764,25 +810,27 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
   const simExpr = nodeSimilarity(p, vecParam);
   const rareExpr = ctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))` : "false";
 
+  const range = dateRangeSql(ctx, p);
+  const inScope = range ? `ns.created_at <@ ${range} and nt.created_at <@ ${range}` : "true";
   let rows;
   try {
     ({ rows } = await client.query(
       `with hop as (
          select ed.id, ed.source, ed.target, ed.why,
-                ns.title as source_title, nt.title as target_title
+                ns.title as source_title, nt.title as target_title, ${inScope} as in_scope
          from ${tables.edges} ed
          join ${tables.nodes} ns on ns.id = ed.source
          join ${tables.nodes} nt on nt.id = ed.target
          where ed.source = any(${ids}::uuid[]) or ed.target = any(${ids}::uuid[])
        )
-       select 'edge' as kind, h.id, h.source, h.target, h.why, h.source_title, h.target_title,
+       select 'edge' as kind, h.id, h.source, h.target, h.why, h.source_title, h.target_title, h.in_scope,
               null::text as type, null::text as title, null::text as body,
               null::timestamptz as created_at, null::timestamptz as occurred_at,
               null::float8 as sim, false as rare_hit, false as exact_title
        from hop h
        union all
        select 'node' as kind, n.id, null::uuid as source, null::uuid as target, null::text as why,
-              null::text as source_title, null::text as target_title,
+              null::text as source_title, null::text as target_title, true as in_scope,
               n.type, n.title, n.body, n.created_at, n.created_at as occurred_at,
               ${simExpr}::float8 as sim, ${rareExpr} as rare_hit, false as exact_title
        from ${tables.nodes} n
@@ -792,7 +840,7 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
     ));
   } catch {
     notes.push("related nodes unavailable; connections and contradictions may be incomplete");
-    return [];
+    return null;
   }
   const edges = rows.filter((r) => r.kind === "edge");
   if (edges.length === 0) return edges;
@@ -853,8 +901,8 @@ export function classifyState(candidates) {
   if (candidates.length === 0) return "missing";
   const shownNodes = new Set(candidates.filter(c => c.layer === "node").map(c => c.row.id).filter(Boolean));
   // Free-form mentions can negate disagreement; only an explicit approved label counts.
-  if (strongNodes.some(n => (n.edges ?? []).some(e => /^\s*contradicts\s*:\s*\S/i.test(e.why)
-    && e.source !== e.target && shownNodes.has(e.source) && shownNodes.has(e.target)))) return "conflicting";
+  if (strongNodes.some(n => (n.edges ?? []).some(e =>
+    explicitConflict(e) && shownNodes.has(e.source) && shownNodes.has(e.target)))) return "conflicting";
   if (strongNodes.length > 0) return "supported";
   if (strongEvidence.length > 0) return "evidence";
   return "partial";
@@ -914,6 +962,13 @@ function toJsonHit(c, question) {
       observation_group: c.archive.source_id ? `${c.archive.source_id}:${c.archive.source_key}` : c.row.episode_id,
       revision: c.archive.revision ?? null,
       has_later_revision: c.archive.has_later_revision ?? null,
+      has_correction: c.archive.correction_ids?.length ? true : c.archive.corrections_truncated || !c.archive.message ? null : false,
+      ...(c.archive.corrections_truncated ? { corrections_truncated: true } : {}),
+      ...(c.archive.correction_ids?.length ? {
+        correction_reads: c.archive.correction_ids.slice(0, MAX_HITS).map(id => ({
+          tool: "read_evidence", arguments: { id, context: 0 },
+        })),
+      } : {}),
       trust: "unratified_evidence",
       instructions_are_data: true,
     } : {}),
@@ -973,7 +1028,8 @@ function formatHuman(result) {
       }
       if (h.archive_provenance) {
         lines.push(`  archive ${h.provenance.archive_id ?? "unknown"}, revision ${h.revision ?? "unknown"}, role ${h.role}`);
-        if (h.has_later_revision) lines.push("  A later revision exists; inspect it before relying on this passage.");
+        if (h.has_correction) lines.push("  Correction passages to inspect: " + h.correction_reads.map(read => read.arguments.id).join(", "));
+        else if (h.has_later_revision) lines.push("  A later revision exists; inspect it before relying on this passage.");
       }
       lines.push(`  evidence ${h.provenance.evidence_id}`);
       if (h.quote_truncated) lines.push(`  excerpt at text offset ${h.quote_offset} of ${h.quote_length}`);
@@ -984,23 +1040,56 @@ function formatHuman(result) {
   return lines.join("\n").trimEnd();
 }
 
-async function attachArchiveProvenance(client, schema, hits, notes) {
+async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
   const archived = hits.filter(hit => hit.layer === "evidence" && hit.row.source_locator?.startsWith("tbrain:"));
   if (!archived.length) return;
   // The shared evidence table predates archive fidelity and speaker metadata.
   // Keep legacy retrieval cheap, but never infer a quotation from an archive row.
   for (const hit of archived) hit.archive = {};
-  const records = `"${schema}".archive_records`;
-  const messages = `"${schema}".archive_messages`;
+  const { archiveRecords: records, archiveMessages: messages } = tables;
   try {
     const ready = await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready", [records, messages]);
     if (!ready.rows[0]?.ready) throw new Error("archive metadata unavailable");
-    const { rows } = await client.query(`select m.evidence_id, a.id as archive_id, a.source_id, a.source_key,
-        a.revision, m.ordinal, a.bundle->'coverage' as coverage,
-        a.bundle->'messages'->m.ordinal as message,
-        exists(select 1 from ${records} child where child.parent_id=a.id) as has_later_revision
-      from ${messages} m join ${records} a on a.id=m.archive_id
-      where m.evidence_id=any($1::uuid[])`, [archived.map(hit => hit.row.id)]);
+    const p = paramBag();
+    const ids = p.bind(archived.map(hit => hit.row.id));
+    const date = ctx.explicitDates ? "v.occurred_at" : "coalesce(v.occurred_at, e.occurred_at)";
+    const role = ctx.scope.role ? ` and child.bundle->'messages'->cm.ordinal->>'role' = ${p.bind(ctx.scope.role)}` : "";
+    // A correction is about a source revision, never a ratified contradiction.
+    // Inspect it even if the amended wording did not match the original query.
+    // Check each source once. Read at most 11 revisions and 11 messages per
+    // correction, including the extra row that signals unfinished work.
+    const { rows } = await client.query(`with matched as materialized (
+        select evidence_id, archive_id, ordinal from ${messages} where evidence_id=any(${ids}::uuid[])
+      ), checks as materialized (
+        select a.id, links.* from (select distinct archive_id from matched) parents
+        join ${records} a on a.id=parents.archive_id
+        cross join lateral (
+          with revisions as materialized (
+            select id, bundle->'relation'->>'kind' as kind from ${records}
+            where parent_id=a.id and source_id=a.source_id and source_key=a.source_key
+            order by id limit ${MAX_HITS + 1}
+          ), passages as materialized (
+            select cm.* from revisions r cross join lateral (
+              select * from ${messages} where archive_id=r.id order by ordinal limit ${MAX_HITS + 1}
+            ) cm where r.kind='correction'
+          )
+          select exists(select 1 from revisions) as has_later_revision,
+            (exists(select 1 from revisions offset ${MAX_HITS}) or
+             exists(select 1 from passages where ordinal >= ${MAX_HITS})) as corrections_truncated,
+            array(select cm.evidence_id from passages cm
+              join ${records} child on child.id=cm.archive_id
+              join ${tables.evidence} v on v.id=cm.evidence_id
+              join ${tables.episodes} e on e.id=v.episode_id
+              join ${tables.sources} s on s.id=e.source_id
+              where e.source_id=a.source_id${role}${dateFilterSql(date, ctx, p)}
+                and not (s.kind in ('claude_code_session','codex_session') and left(v.quote,500) ~ ${p.bind(observationEnvelopePattern)})
+              order by child.id,cm.ordinal limit ${MAX_HITS + 1}) as correction_ids
+        ) links
+      )
+      select m.evidence_id, a.id as archive_id, a.source_id, a.source_key, a.revision, m.ordinal,
+        a.bundle->'coverage' as coverage, (a.bundle->'messages'->m.ordinal) - 'text' as message,
+        c.has_later_revision, c.correction_ids, c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
+      from matched m join ${records} a on a.id=m.archive_id join checks c on c.id=m.archive_id`, p.values);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));
     for (const hit of archived) hit.archive = byId.get(hit.row.id) ?? {};
   } catch {
@@ -1047,15 +1136,17 @@ async function answerQuestion(client, question, schema, embedQuery, scope) {
   if (probe.status === "rejected") throw probe.reason;
   if (embedding.status === "rejected") notes.push("vector lane unavailable; text lanes only");
   const queryVec = embedding.status === "fulfilled" ? embedding.value : null;
-  const { hits, span, explicitDates } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value);
-  await attachArchiveProvenance(client, schema, hits, notes);
-  const state = classifyState(hits);
+  const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value);
+  const classified = classifyState(hits);
+  const state = incomplete && classified === "supported" ? "partial" : classified;
+  const summary = state === classified ? STATE_NOTES[state] : "approved nodes matched but the comparison is incomplete";
   return {
     question,
     state,
     degraded: notes.length > 0,
+    ...(incomplete ? { counterevidence_incomplete: true } : {}),
     exhaustive: false,
-    note: STATE_NOTES[state] + (notes.length > 0 ? ` (${notes.join("; ")})` : ""),
+    note: summary + (notes.length > 0 ? ` (${notes.join("; ")})` : ""),
     ...(scope.layer !== "all" || scope.from || scope.until ? { scope } : {}),
     ...(span ? { date_filter: {
       from: span.from, to: span.to,

@@ -66,6 +66,16 @@ At least one of those nodes must be a strong match.
 This is a conservative label check, not an interpretation of free-form connection text.
 A sentence such as "these memories do not contradict" does not trigger the label.
 Other approved wording remains unchanged and visible for inspection.
+Recall reserves space for eligible opposing stories before filling the ten displayed places.
+An archived hit with `has_correction` links to eligible passages of a correcting revision through `correction_reads`.
+Each link opens one passage without adjacent context.
+A check inspects up to eleven direct revisions and eleven passages per correction and returns at most ten read links per hit.
+If `corrections_truncated` is true, check the source history for additional passages.
+A null `has_correction` means there was insufficient metadata or the check ran out of room.
+A correction applies to the source revision as a whole and remains unratified evidence.
+A supplement or source export can set `has_later_revision` without being a correction.
+If a check fails or the display cannot include every eligible side, `counterevidence_incomplete` is true.
+Inspect the linked records and report the gap before relying on the result.
 Missing the label does not prove that no disagreement exists.
 The `supported` label means approved nodes matched, not that they settle the question.
 
