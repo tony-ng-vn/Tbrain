@@ -73,7 +73,7 @@ test("extractDrafts pulls a well-formed draft and cleans the prose", () => {
     "Want me to set it aside instead?",
   ].join("\n");
 
-  const { prose, drafts } = extractDrafts(reply);
+  const { prose, drafts } = extractDrafts(reply, ["exactly what tony typed"]);
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].title, "A keeper");
   assert.equal(drafts[0].raw, "exactly what tony typed");
@@ -88,11 +88,11 @@ test("extractDrafts drops drafts that could not save: blank raw, blank title, ba
   const blankTitle = "```brain-node\n" + JSON.stringify({ title: "", raw: "words" }) + "\n```";
   const badJson = "```brain-node\n{not json}\n```";
 
-  assert.equal(extractDrafts(blankRaw).drafts.length, 0);
-  assert.equal(extractDrafts(blankTitle).drafts.length, 0);
-  assert.equal(extractDrafts(badJson).drafts.length, 0);
+  assert.equal(extractDrafts(blankRaw, ["words"]).drafts.length, 0);
+  assert.equal(extractDrafts(blankTitle, ["words"]).drafts.length, 0);
+  assert.equal(extractDrafts(badJson, ["words"]).drafts.length, 0);
   // A malformed fence stays visible rather than vanishing silently.
-  assert.match(extractDrafts(badJson).prose, /not json/);
+  assert.match(extractDrafts(badJson, ["words"]).prose, /not json/);
 });
 
 test("extractDrafts strips a connection with a blank why instead of offering it", () => {
@@ -104,7 +104,7 @@ test("extractDrafts strips a connection with a blank why instead of offering it"
       connections: [{ targetId: NODE.id, why: "  " }],
     }) +
     "\n```";
-  const { drafts } = extractDrafts(reply);
+  const { drafts } = extractDrafts(reply, ["words"]);
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].connections.length, 0);
 });
@@ -256,4 +256,39 @@ test("an empty message never spawns a process", async () => {
   const result = await runCompanionTurn({ message: "   " }, { execFn });
   assert.equal(result.ok, false);
   assert.equal(spawned, false);
+});
+
+const draftReply = raw => "My suggestion.\n```brain-node\n" + JSON.stringify({
+  title: "A thought", raw, connections: [{ targetId: NODE.id, why: "because", approved: true }],
+}) + "\n```";
+
+test("only one complete, exact user span can become raw", () => {
+  const turn = "  teh cafe\u0301 opens\nlate  ";
+  for (const guess of ["the cafe\u0301 opens", "caf\u00e9", "cafe", "\u0301", "assistant only", "invented"]) {
+    const { prose, drafts } = extractDrafts(draftReply(guess), [turn]);
+    assert.deepEqual(drafts, [], guess);
+    assert.ok(!prose.includes(guess));
+  }
+  assert.equal(extractDrafts(draftReply("aa"), ["aaa"]).drafts.length, 0);
+  assert.equal(extractDrafts(draftReply("teh"), [turn, "teh"]).drafts.length, 0);
+  assert.equal(extractDrafts(draftReply(turn.trim()), [turn]).drafts[0].raw, turn);
+  const [draft] = extractDrafts(draftReply("cafe\u0301"), [turn]).drafts;
+  assert.equal(draft.raw, "cafe\u0301");
+  assert.deepEqual(draft.connections, [{ targetId: NODE.id, why: "because" }]);
+});
+
+test("the companion preserves exact user turns and excludes assistant text and other sessions", async () => {
+  const turn = "  i mispeld that\n\t";
+  const ask = (message, sessionId, result, id = "source-session") => runCompanionTurn(
+    { message, sessionId }, { execFn: async (_, args) => {
+      assert.equal(args.at(-1), message);
+      return { stdout: okPayload(result, id) };
+    } },
+  );
+  const first = await ask(turn, null, "assistant only");
+  assert.equal(first.ok, true);
+  const next = await ask("keep it", first.sessionId, draftReply(turn) + draftReply("assistant only"));
+  assert.deepEqual(next.drafts.map(d => d.raw), [turn]);
+  const other = await ask("new", null, draftReply(turn), "other-session");
+  assert.deepEqual(other.drafts, []);
 });

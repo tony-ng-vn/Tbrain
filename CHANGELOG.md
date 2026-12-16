@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.0
+
+2026-12-16
+
+**UI**
+
+- Keep exact source text in proposed drafts, allow whole-message capture and require approval for each suggested connection.
+
 ## v0.51.0
 
 2026-12-16
