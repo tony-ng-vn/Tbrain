@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.7
+
+2026-12-16
+
+**Tools**
+
+- Snapshot search builds its index in node order and combines matching rows before ranking.
+
 ## v0.50.6
 
 2026-12-16
