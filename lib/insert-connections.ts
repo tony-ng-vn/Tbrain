@@ -9,6 +9,14 @@ export async function insertConnections(
   connections: ConnectionInput[],
 ) {
   if (!connections.length) return [];
+  if (connections.length === 1) {
+    const [{ targetId, why }] = connections;
+    const { rows } = await client.query(
+      "insert into edges (source, target, why) values ($1, $2, $3) returning id, source, target, why, created_at",
+      [source, targetId, why],
+    );
+    return rows;
+  }
   const { rows } = await client.query(
     `with requested as materialized (
        select gen_random_uuid() as id, target, why, position
