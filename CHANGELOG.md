@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.2
+
+2026-12-16
+
+**Tools**
+
+- Both local MCP servers now close idle database connections and release the embedding model when the host disconnects.
+
 ## v0.50.1
 
 2026-12-16

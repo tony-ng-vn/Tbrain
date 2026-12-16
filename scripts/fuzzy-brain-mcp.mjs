@@ -315,19 +315,16 @@ async function main() {
   const journal = configuredOperationJournal();
   const server = createFuzzyBrainServer(services, { journal });
 
+  await connectStdio(server, services, journal, "fuzzy_brain_mcp");
+}
+
+export async function connectStdio(server, services, journal, entryPoint) {
   const transport = new StdioServerTransport();
-  // Set before connect: the SDK chains an existing handler rather than
-  // replacing it. Holding a pool and half a gigabyte of model weights after
-  // the host has hung up is exactly what a resident process must not do.
-  transport.onclose = () => {
-    void releaseResources(services);
-  };
-  // Arm the model reaper for the life of the connection. The pool above
-  // already stands down after a cold stretch, and the model follows the same
-  // rule: a session someone is still using never pays a reload, and a session
-  // that walked away stops holding gigabytes of resident weights.
+  transport.onclose = () => { void releaseResources(services); };
   startEmbeddingIdleRelease();
-  await server.connect(traceTransport(transport, { journal, entryPoint: "fuzzy_brain_mcp", release: serverVersion() }));
+  // The SDK listens for data and errors, but EOF alone never closes its transport.
+  process.stdin.once("end", () => { void server.close(); });
+  await server.connect(traceTransport(transport, { journal, entryPoint, release: serverVersion() }));
 }
 
 async function releaseResources(services) {
