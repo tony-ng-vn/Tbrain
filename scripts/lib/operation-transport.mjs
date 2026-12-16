@@ -26,12 +26,16 @@ export function traceTransport(transport, { journal, entryPoint, release }) {
   const connectionId = randomUUID();
   let caller = null, closed = false, closing = null;
   const active = new Set();
+  let drained;
   const previousClose = transport.onclose;
   const previousError = transport.onerror;
   const safely = action => attemptTrace(action, { onTimeout: () => journal.markTimeout?.() });
   const track = work => {
     active.add(work);
-    work.finally(() => active.delete(work)).catch(() => {});
+    work.finally(() => {
+      active.delete(work);
+      if (drained && !active.size && !pending.size) drained();
+    }).catch(() => {});
     return work;
   };
   const closeRecords = () => {
@@ -99,7 +103,18 @@ export function traceTransport(transport, { journal, entryPoint, release }) {
       }
       if (finished.recorded) await safely(() => journal.recordDelivery(operation.id, "sent"));
     },
-    async close() { closed = true; await transport.close(); await closeRecords(); },
+    async close() {
+      // EOF can arrive while the final request is waiting for its journal entry.
+      if (!closed && (active.size || pending.size)) {
+        await attemptTrace(() => new Promise(resolve => {
+          if (active.size || pending.size) drained = resolve;
+          else resolve();
+        }), { timeoutMs: 1500 });
+      }
+      closed = true;
+      await transport.close();
+      await closeRecords();
+    },
   };
   const send = traced.send;
   traced.send = (...args) => track(send(...args));

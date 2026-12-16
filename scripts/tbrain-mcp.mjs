@@ -3,14 +3,11 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { configuredOperationJournal, registerTraceTools } from "./lib/operation-tools.mjs";
-import { traceTransport } from "./lib/operation-transport.mjs";
 import { indexScopeShape } from "./lib/index-status.mjs";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { recallInputShape } from "./lib/recall-scope.mjs";
-import { productionServices, residentPool } from "./fuzzy-brain-mcp.mjs";
+import { connectStdio, productionServices, residentPool } from "./fuzzy-brain-mcp.mjs";
 import { loadEnvLocal } from "./recall.mjs";
-import { disposeEmbeddingModel, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } from "./lib/embeddings.mjs";
 import { runJson } from "./lib/run-json.mjs";
 import { transferSchema, validateTransfer, captureShape, prepareCapture, inspectTransfer, MAX_TRANSFER_BYTES, sourceIsAllowed } from "./lib/tbrain-transfer.mjs";
 import { evidenceReadShape, archiveSearchShape, sourceReadShape } from "./lib/tbrain-store.mjs";
@@ -183,18 +180,7 @@ async function main() {
   const services = productionTbrainServices(config);
   const journal = configuredOperationJournal();
   const server = createTbrainServer(services, { ...config, journal });
-  const transport = new StdioServerTransport();
-  transport.onclose = () => {
-    void services.close().catch(() => {}).finally(() => {
-      stopEmbeddingIdleRelease();
-      return disposeEmbeddingModel();
-    });
-  };
-  // Same rule as the fuzzy-brain server: hold the model while someone is
-  // asking questions, release it once the conversation goes quiet.
-  startEmbeddingIdleRelease();
-  const release = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
-  await server.connect(traceTransport(transport, { journal, entryPoint: "tbrain_mcp", release }));
+  await connectStdio(server, services, journal, "tbrain_mcp");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
