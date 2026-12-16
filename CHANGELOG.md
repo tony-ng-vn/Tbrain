@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.5
+
+2026-12-16
+
+**Tools**
+
+- Session capture reads metadata and checkpoints directly, keeping the capture trace and all write traces.
+
 ## v0.50.4
 
 2026-12-16

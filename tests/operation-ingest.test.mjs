@@ -119,8 +119,14 @@ test("bounded capture gives each source a turn and resumes through committed che
   const second = await run(env, ["--limit", "2"]);
   assert.equal(second.code, 0, second.stderr);
   assert.deepEqual((await counts()).map(row => row.n), [3, 3]);
-  assert.equal((await run(env, ["--limit", "2"])).code, 0);
+  const prior = new Set((await journal.list({ limit: 100 })).traces.map(trace => trace.id));
+  const unchanged = await run(env, ["--limit", "2"]);
+  assert.equal(unchanged.code, 0);
+  assert.equal(unchanged.stdout.match(/already ingested\s+3/g)?.length, 2);
   assert.deepEqual((await counts()).map(row => row.n), [3, 3]);
+  const fresh = (await journal.list({ limit: 100 })).traces.filter(trace => !prior.has(trace.id));
+  assert.deepEqual(fresh.map(trace => trace.start.operation), ["session_capture"],
+    "unchanged files should need no child CLI commands");
 });
 
 test("invalid capture limits fail before reading configuration", async t => {
@@ -131,9 +137,9 @@ test("invalid capture limits fail before reading configuration", async t => {
   for (const trace of (await journal.list()).traces) assert.equal(trace.finish.error_code, "invalid");
 });
 
-test("a failed source and a failed error logger cannot stop the other source", () => {
+test("a failed source and a failed error logger cannot stop the other source", async () => {
   const calls = [];
-  const result = runSessionCapture({ settledHours: 24 }, {
+  const result = await runSessionCapture({ settledHours: 24 }, {
     claude() { calls.push("claude"); throw new Error("PRIVATE failure"); },
     codex() { calls.push("codex"); return { failed: 0, ingested: 3, evidenceRows: 7 }; },
     onError() { throw new Error("PRIVATE logger failure"); },
