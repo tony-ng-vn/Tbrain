@@ -1,3 +1,10 @@
+# Archived Polygres experiment
+
+The isolated SQL and eight-dimensional policy simulator are frozen at commit `5a41963172c504840af576287f396c4b76e950c8`.
+Extract that revision into a new directory before following the historical instructions below.
+Use an isolated database for the experiment.
+The live product checks are in `tests/agent-ranking.test.mjs` and `tests/agent-counterevidence.test.mjs`.
+
 # Polygres recall lab
 
 This is an isolated correctness experiment for Fuzzy Brain's future recall system.
