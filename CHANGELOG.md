@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.53.2
+
+2026-12-16
+
+**Tools**
+
+- Retire the isolated Polygres simulator and its standalone tests. Keep its results and recovery instructions.
+
 ## v0.53.1
 
 2026-12-16

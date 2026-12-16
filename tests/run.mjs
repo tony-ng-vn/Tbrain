@@ -6,7 +6,7 @@ import { availableParallelism } from "node:os";
 
 const serial = new Set([
   "db", "embed-sweep", "embeddings", "evidence-fidelity-eval", "evidence-schema",
-  "recall", "recall-lab-db", "retrieval-schema", "temporal-cli",
+  "recall", "retrieval-schema", "temporal-cli",
 ].map(name => name + ".test.mjs"));
 const files = readdirSync("tests").filter(name => name.endsWith(".test.mjs")).sort();
 if (!files.length) throw new Error("No test files found");
