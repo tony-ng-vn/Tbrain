@@ -42,6 +42,22 @@ It has no database connection or save operation.
 An invalid snapshot stops startup.
 Invalid commands return a generic error without echoing input.
 
+## Reload an authorized snapshot in one process
+
+Run `target/release/tbrain-snapshot --revisioned` in a private session for one caller and permission scope.
+Send a complete approved graph with a positive, strictly increasing integer revision, then wait for the matching ready reply.
+
+```jsonl
+{"load":{"revision":7,"nodes":[{"id":"a","type":"story","title":"Festival","raw":" first ","body":"Lantern trip"}],"edges":[]}}
+{"read":{"revision":7,"request":{"op":"search","q":"festival"}}}
+```
+
+Only search without previews, node, neighbors and path are available.
+Replace the whole graph after an edit, including any changes missed between revisions.
+The caller must supply and verify the current authorized revision on every read because this process cannot observe external edits or permissions.
+A mismatched revision, invalid frame or failed replacement ends the session without serving the previous graph.
+On failure, restart or scope change, discard pending responses and use the original authorized read path until a fresh snapshot is ready.
+
 ## Semantics
 
 - Search intersects distinct case-folded, accent-insensitive terms, including Vietnamese D with stroke.

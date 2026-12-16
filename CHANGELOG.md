@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.55.0
+
+2026-12-16
+
+**Tools**
+
+- Support revision-checked read-only snapshots and complete replacements in a persistent local Rust session.
+
 ## v0.54.3
 
 2026-12-16
