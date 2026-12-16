@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/tbrain-core"]
+resolver = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
