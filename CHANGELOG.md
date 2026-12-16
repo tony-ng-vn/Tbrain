@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.53.1
+
+2026-12-16
+
+**Tools**
+
+- Archive the face studio and scatter prototype at 5a41963. The browser keeps the identical point data in public/brain-face.json.
+
 ## v0.53.0
 
 2026-12-16
