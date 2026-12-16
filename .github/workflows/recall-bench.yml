@@ -69,11 +69,13 @@ jobs:
 
       - run: npm ci
 
-      - name: Install psql client
+      - name: Check for a working PostgreSQL client
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-          psql --version
+          if ! psql --version; then
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-client
+            psql --version
+          fi
 
       - name: Cache embedding model
         uses: actions/cache@v4
