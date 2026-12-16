@@ -16,15 +16,15 @@ test("archive test setup rejects remote and redirected database URLs before conn
 });
 
 test("portable archive transactions on isolated development schema", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const client = database.client;
   const schema = "brain_dev";
   const sourceId = randomUUID();
   const opts = { authorized: true, allowedSourceIds: [sourceId] };
   const packet = () => fixture({ source_id: sourceId, source_key: randomUUID() });
-  let first;
+  const first = packet();
+  let receipt;
   const timings = [];
+  const database = await createTbrainTestDatabase();
+  const client = database.client;
   try {
     await client.query("insert into brain_dev.sources(id,kind,label) values ($1,'tbrain_test',$2)", [sourceId, sourceId]);
     await t.test("unauthorized imports leave no record", async () => {
@@ -32,44 +32,44 @@ test("portable archive transactions on isolated development schema", async t => 
       await assert.rejects(importTransfer(client, schema, packet(), { authorized: true, allowedSourceIds: [] }), { code: "unauthorized" });
     });
     await t.test("capture commits a receipt and source without ratification", async () => {
-      first = packet();
       const before = await client.query("select (select count(*) from brain_dev.nodes) as nodes, (select count(*) from brain_dev.edges) as edges");
       const start = performance.now();
-      const r = await importTransfer(client, schema, first, opts); timings.push(performance.now() - start);
-      assert.equal(r.state, "committed"); first.receipt = r;
+      receipt = await importTransfer(client, schema, first, opts);
+      timings.push(performance.now() - start);
+      assert.equal(receipt.state, "committed");
       const after = await client.query("select (select count(*) from brain_dev.nodes) as nodes, (select count(*) from brain_dev.edges) as edges");
       assert.deepEqual(after.rows, before.rows);
-      const view = await readArchive(client, schema, { id: r.id });
+      const view = await readArchive(client, schema, { id: receipt.id });
       assert.equal(view.messages[0].text, first.messages[0].text);
       assert.equal(view.reflection.author, "assistant");
       assert.equal(view.reflection.status, "provisional");
       assert.equal(view.messages[0].at, null);
     });
-    await t.test("100 deliveries preserve one logical record and receipt", async () => {
-      const { receipt, ...input } = first;
-      for (let i = 0; i < 100; i++) {
-        const r = await importTransfer(client, schema, input, opts);
-        assert.equal(r.id, receipt.id); assert.equal(r.replayed, true);
-      }
-      const count = await client.query("select count(*)::int n from brain_dev.archive_records where source_id=$1 and source_key=$2", [sourceId, input.source_key]);
+    await t.test("a direct replay returns the original receipt without duplicating the record", async () => {
+      const replay = await importTransfer(client, schema, first, opts);
+      assert.equal(replay.id, receipt.id);
+      assert.equal(replay.replayed, true);
+      const count = await client.query("select count(*)::int n from brain_dev.archive_records where source_id=$1 and source_key=$2", [sourceId, first.source_key]);
       assert.equal(count.rows[0].n, 1);
     });
     await t.test("same identity with conflicting text fails instead of overwriting", async () => {
-      const { receipt, ...input } = structuredClone(first); input.messages[0].text = "Conflicting source text.";
+      const input = structuredClone(first);
+      input.messages[0].text = "Conflicting source text.";
       await assert.rejects(importTransfer(client, schema, input, opts), { code: "conflict" });
       assert.equal((await readArchive(client, schema, { id: receipt.id })).messages[0].text, first.messages[0].text);
     });
     await t.test("fresh connection reads the durable receipt", async () => {
       const fresh = makeClient({ connectionString: database.url }); await fresh.connect();
-      try { assert.equal((await readReceipt(fresh, schema, first.receipt.id)).digest, first.receipt.digest); }
+      try { assert.equal((await readReceipt(fresh, schema, receipt.id)).digest, receipt.digest); }
       finally { await fresh.end(); }
     });
     await t.test("older history is searchable before embedding", async () => {
       const p = packet(); p.messages[0].text = "I tried astrolabe pottery in 1998."; p.messages[0].at = "1998-05-02T01:00:00Z";
       await importTransfer(client, schema, p, opts);
       const start = performance.now(); const found = await searchArchive(client, schema, { query: "astrolabe" }); timings.push(performance.now() - start);
-      assert.ok(found.hits.some(h => h.text.includes("astrolabe")));
-      assert.equal(found.hits.find(h=>h.text.includes("astrolabe")).observation_group,`${sourceId}:${p.source_key}`);
+      const hit = found.hits.find(h => h.text.includes("astrolabe"));
+      assert.ok(hit);
+      assert.equal(hit.observation_group, `${sourceId}:${p.source_key}`);
       assert.equal(found.exhaustive, false);
     });
     await t.test("one query retrieves independently recorded days with their own dates", async () => {
@@ -102,7 +102,7 @@ test("portable archive transactions on isolated development schema", async t => 
       assert.equal(result.hits.length, 0); assert.equal(result.state, "no_matches");
     });
     await t.test("correction keeps earlier source and gives it a visible successor", async () => {
-      const { receipt, ...p } = structuredClone(first); p.revision = "2";
+      const p = { ...structuredClone(first), revision: "2" };
       p.messages[0].text = "Correction: I meant sculpture.";
       p.relation = { receipt_id: receipt.id, kind: "correction", note: "User corrected the activity." };
       const r = await importTransfer(client, schema, p, opts);
@@ -111,7 +111,7 @@ test("portable archive transactions on isolated development schema", async t => 
       assert.ok(old.related.some(x => x.id === r.id));
     });
     await t.test("new revision requires explicit structural lineage", async () => {
-      const p = structuredClone(first); delete p.receipt; p.revision = "3";
+      const p = { ...first, revision: "3" };
       await assert.rejects(importTransfer(client, schema, p, opts), { code: "conflict" });
     });
     await t.test("unknown relation rolls back all inserts", async () => {
@@ -133,7 +133,7 @@ test("portable archive transactions on isolated development schema", async t => 
       await client.query("update brain_dev.sources set exclusions='[]' where id=$1",[sourceId]);
     });
     await t.test("paging source context is bounded and preserves order", async () => {
-      const view = await readArchive(client, schema, { id: first.receipt.id, offset: 1, limit: 1 });
+      const view = await readArchive(client, schema, { id: receipt.id, offset: 1, limit: 1 });
       assert.equal(view.messages.length, 1); assert.equal(view.messages[0].role, "assistant");
       assert.equal(view.total_messages, 2);
     });
@@ -141,9 +141,9 @@ test("portable archive transactions on isolated development schema", async t => 
       await assert.rejects(readReceipt(client, schema, randomUUID()), { code: "not_found" });
     });
     await t.test("stored source and receipt reject direct mutation", async () => {
-      await assert.rejects(client.query("update brain_dev.archive_records set revision='changed' where id=$1", [first.receipt.id]), /append-only/);
-      await assert.rejects(client.query("update brain_dev.episodes set raw='changed' where id=$1", [first.receipt.episode_id]), /append-only/);
-      await assert.rejects(client.query("update brain_dev.evidence set quote='changed' where id=$1", [first.receipt.evidence_ids[0]]), /append-only/);
+      await assert.rejects(client.query("update brain_dev.archive_records set revision='changed' where id=$1", [receipt.id]), /append-only/);
+      await assert.rejects(client.query("update brain_dev.episodes set raw='changed' where id=$1", [receipt.episode_id]), /append-only/);
+      await assert.rejects(client.query("update brain_dev.evidence set quote='changed' where id=$1", [receipt.evidence_ids[0]]), /append-only/);
     });
     await t.test("redacted export is safely replayable without restoring secrets", async () => {
       const p=packet();p.messages[0].text="SSN 123-45-6789";

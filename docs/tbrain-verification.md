@@ -85,7 +85,8 @@ These are named scenarios exercised by the executable tests, not repeated delive
 | Missing storage is reported as unavailable | tbrain-cli, tbrain-stdio-roundtrip |
 | Failed lookup differs from an empty search | tbrain-store |
 | Fresh process reads the committed receipt | tbrain-cli, tbrain-stdio-roundtrip |
-| One hundred retries do not duplicate the source | tbrain-store, tbrain-stdio-roundtrip |
+| A direct storage replay returns the original receipt and leaves one record | tbrain-store |
+| One hundred real transport retries preserve one record, one episode and the same evidence IDs | tbrain-stdio-roundtrip |
 | Concurrent deliveries commit one logical identity | tbrain-stdio-roundtrip |
 | Same identity with changed source content is a conflict | tbrain-store, tbrain-stdio-roundtrip |
 | Failure after an episode insert rolls back the entire capture | tbrain-store |
