@@ -8,6 +8,7 @@ import {
   REVEAL_SEED,
   grade,
   litPointIndices,
+  projectEdges,
   seededShuffle,
   sortNodesForReveal,
 } from "@/lib/face-reveal";
@@ -116,17 +117,22 @@ export default function FaceView({
   );
   // Strands between connected lit points: with a handful of nodes the whys are
   // most of the brain, so their existence should be visible in the face too.
+  const litById = useMemo(() => {
+    const index = new Map<string, number>();
+    for (let i = 0; i < litIndices.length; i++) index.set(sorted[i].id, i);
+    return index;
+  }, [sorted, litIndices]);
   const edgeLines = useMemo(
-    () => (asset ? buildEdgeLines(asset, sorted, litIndices, edges) : null),
-    [asset, sorted, litIndices, edges],
+    () => (lit ? projectEdges(litById, lit.positions, edges) : null),
+    [lit, litById, edges],
   );
 
   const haloPosition = useMemo(() => {
     if (!asset || !selectedNode) return null;
-    const index = sorted.findIndex((n) => n.id === selectedNode.id);
-    if (index < 0 || index >= litIndices.length) return null;
+    const index = litById.get(selectedNode.id);
+    if (index === undefined) return null;
     return toWorld(asset.points[litIndices[index]], asset.settings.scatter);
-  }, [asset, selectedNode, sorted, litIndices]);
+  }, [asset, selectedNode, litById, litIndices]);
 
   return (
     <div style={styles.layer}>
@@ -512,32 +518,6 @@ function buildAttributes(asset: FaceAsset, indices: readonly number[], withColor
     }
   }
   return { positions, colors };
-}
-
-function endpointId(end: BrainEdge["source"]): string {
-  return typeof end === "string" ? end : end.id;
-}
-
-// One line segment per edge whose endpoints are both lit. Positions reuse the
-// exact lit-point transform so strands land on the points they connect.
-function buildEdgeLines(
-  asset: FaceAsset,
-  sortedNodes: readonly BrainNode[],
-  litIndices: readonly number[],
-  edges: readonly BrainEdge[],
-): Float32Array {
-  const positionByNode = new Map<string, [number, number, number]>();
-  for (let i = 0; i < litIndices.length && i < sortedNodes.length; i++) {
-    positionByNode.set(sortedNodes[i].id, toWorld(asset.points[litIndices[i]], asset.settings.scatter));
-  }
-  const segments: number[] = [];
-  for (const edge of edges) {
-    const a = positionByNode.get(endpointId(edge.source));
-    const b = positionByNode.get(endpointId(edge.target));
-    if (!a || !b) continue;
-    segments.push(...a, ...b);
-  }
-  return new Float32Array(segments);
 }
 
 function parseRgb(rgb: string): [number, number, number] {

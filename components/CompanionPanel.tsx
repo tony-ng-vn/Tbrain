@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BrainNode } from "@/components/types";
 
 type NodeDraft = {
@@ -42,7 +42,7 @@ export default function CompanionPanel({
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const titleById = new Map(nodes.map((n) => [n.id, n.title]));
+  const titleById = useMemo(() => new Map(nodes.map((n) => [n.id, n.title])), [nodes]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });

@@ -6,7 +6,7 @@ import AddNodePanel from "@/components/AddNodePanel";
 import CompanionPanel from "@/components/CompanionPanel";
 import NodeDetailPanel from "@/components/NodeDetailPanel";
 import type { BrainEdge, BrainNode } from "@/components/types";
-import { fetchGraphData } from "@/lib/graph-client";
+import { fetchGraphData, reuseGraph, type GraphData } from "@/lib/graph-client";
 
 // Both views touch window and WebGL at import or mount time, so neither may
 // ever server-render; BrainMap imports react-force-graph-3d at the top level.
@@ -18,8 +18,7 @@ type Mode = "face" | "map";
 // Owns the single GET /api/graph read plus the header, mode toggle, and shared
 // panels; the face and map views are pure renderers of the data it hands down.
 export default function BrainView() {
-  const [nodes, setNodes] = useState<BrainNode[]>([]);
-  const [edges, setEdges] = useState<BrainEdge[]>([]);
+  const [{ nodes, edges }, setGraph] = useState<GraphData>({ nodes: [], edges: [] });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("face");
@@ -37,8 +36,16 @@ export default function BrainView() {
     try {
       const data = await fetchGraphData();
       if (request !== graphRequest.current) return null;
-      setNodes(data.nodes);
-      setEdges(data.edges);
+      setGraph(previous => reuseGraph(previous, data));
+      setSelectedNode(current => current ? data.nodes.find(n => n.id === current.id) ?? null : null);
+      setSelectedEdge(current => {
+        if (!current) return null;
+        const edge = data.edges.find(e => e.id === current.id);
+        if (!edge) return null;
+        const resolve = (end: BrainEdge["source"]) =>
+          typeof end === "string" ? data.nodes.find(n => n.id === end) ?? end : end;
+        return { ...edge, source: resolve(edge.source), target: resolve(edge.target) };
+      });
       setError(null);
       return data.nodes;
     } catch (err) {
@@ -60,12 +67,19 @@ export default function BrainView() {
   // when Tony returns to the app so those backend writes do not leave the open
   // graph stale. Explicit no-store above also prevents a cached graph response.
   useEffect(() => {
+    // A tab switch often fires both events for the same visible frame.
+    let frame = 0;
     const refreshVisibleGraph = () => {
-      if (document.visibilityState === "visible") void fetchGraph();
+      if (document.visibilityState !== "visible" || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        void fetchGraph();
+      });
     };
     window.addEventListener("focus", refreshVisibleGraph);
     document.addEventListener("visibilitychange", refreshVisibleGraph);
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener("focus", refreshVisibleGraph);
       document.removeEventListener("visibilitychange", refreshVisibleGraph);
     };

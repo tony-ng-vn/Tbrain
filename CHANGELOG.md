@@ -4,6 +4,38 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.0
+
+2026-12-16
+
+**Face**
+
+- Connection lines reuse lit point positions, and selecting a point uses its index.
+
+**Map**
+
+- Repeated selections reuse a connection index, and unchanged refreshes preserve the layout.
+
+**API**
+
+- Saving a story inserts multiple connections in one statement while keeping the original order and transaction.
+
+**Tools**
+
+- Recall starts the vocabulary probe alongside local embeddings and attaches reasons in one pass after ranking.
+- An optional Rust snapshot tool searches local graph text, previews unsaved edits and traces existing paths.
+
+**UI**
+
+- Story and companion inputs reuse node lists while typing.
+- Focus and visibility refreshes in the same frame share one graph request.
+
+**Docs**
+
+- Added a local snapshot walkthrough and a reproducible synthetic performance benchmark.
+
+---
+
 ## v0.49.2
 
 2026-12-03

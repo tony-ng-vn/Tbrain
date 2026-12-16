@@ -17,3 +17,40 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch): Promise<G
   }
   return data as GraphData;
 }
+
+type Connection = { edge: BrainEdge; other: BrainNode | undefined };
+
+export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const index = new Map<string, Connection[]>();
+  function append(id: string, other: string, edge: BrainEdge) {
+    const list = index.get(id);
+    const item = { edge, other: byId.get(other) };
+    if (list) list.push(item);
+    else index.set(id, [item]);
+  }
+  for (const edge of edges) {
+    const source = typeof edge.source === "string" ? edge.source : edge.source.id;
+    const target = typeof edge.target === "string" ? edge.target : edge.target.id;
+    append(source, target, edge);
+    if (target !== source) append(target, source, edge);
+  }
+  return index;
+}
+
+// Compare only server fields. The map mutates its nodes with simulation state
+// and resolves endpoints on private copies of the links.
+export function reuseGraph(previous: GraphData, next: GraphData): GraphData {
+  const sameNodes = previous.nodes.length === next.nodes.length && next.nodes.every((n, i) => {
+    const old = previous.nodes[i];
+    return old.id === n.id && old.title === n.title && old.type === n.type &&
+      old.raw === n.raw && old.body === n.body && old.created_at === n.created_at;
+  });
+  const sameEdges = previous.edges.length === next.edges.length && next.edges.every((e, i) => {
+    const old = previous.edges[i];
+    return old.id === e.id && old.source === e.source && old.target === e.target &&
+      old.why === e.why && old.created_at === e.created_at;
+  });
+  if (sameNodes && sameEdges) return previous;
+  return { nodes: sameNodes ? previous.nodes : next.nodes, edges: sameEdges ? previous.edges : next.edges };
+}

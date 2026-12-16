@@ -62,3 +62,4 @@ next-env.d.ts
 # recall bench (disposable container data + generated corpora)
 experiments/recall-bench/.data/
 experiments/recall-bench/.out/
+/target/

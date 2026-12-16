@@ -1,9 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 
 type BrainNode = { id: string; type: string; title: string };
 type ConnectionDraft = { targetId: string; why: string };
+
+// Keep the node list out of story and reason keystrokes.
+const ConnectionTarget = memo(function ConnectionTarget({
+  nodes, value, index, onChange,
+}: {
+  nodes: BrainNode[];
+  value: string;
+  index: number;
+  onChange: (i: number, patch: Partial<ConnectionDraft>) => void;
+}) {
+  return (
+    <select style={styles.input} value={value}
+      onChange={(e) => onChange(index, { targetId: e.target.value })}>
+      <option value="">connect to...</option>
+      {nodes.map((n) => (
+        <option key={n.id} value={n.id}>
+          {n.title} ({n.type})
+        </option>
+      ))}
+    </select>
+  );
+});
 
 export default function AddNodePanel({
   nodes,
@@ -20,8 +42,8 @@ export default function AddNodePanel({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const updateConnection = (i: number, patch: Partial<ConnectionDraft>) =>
-    setConnections((prev) => prev.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const updateConnection = useCallback((i: number, patch: Partial<ConnectionDraft>) =>
+    setConnections((prev) => prev.map((c, j) => (j === i ? { ...c, ...patch } : c))), []);
 
   const submit = async () => {
     setError(null);
@@ -78,18 +100,7 @@ export default function AddNodePanel({
       <span style={styles.heading}>Connections</span>
       {connections.map((c, i) => (
         <div key={i} style={styles.connection}>
-          <select
-            style={styles.input}
-            value={c.targetId}
-            onChange={(e) => updateConnection(i, { targetId: e.target.value })}
-          >
-            <option value="">connect to...</option>
-            {nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.title} ({n.type})
-              </option>
-            ))}
-          </select>
+          <ConnectionTarget nodes={nodes} index={i} value={c.targetId} onChange={updateConnection} />
           <textarea
             style={{ ...styles.input, minHeight: 48, resize: "vertical" }}
             value={c.why}
