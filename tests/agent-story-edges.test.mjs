@@ -1,24 +1,71 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
-import { insertConnections } from "../lib/insert-connections.ts";
+import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 
-test("story connections use one ordered statement and reject a broken batch atomically", async t => {
-  const db = await isolatedDatabase(t);
-  const client = db.client;
-  await client.query("set search_path to brain_dev,public");
-  const { rows: [a, b, c] } = await client.query(
-    "insert into nodes(type,title,raw) select '', x, x from unnest(array['a','b','c']) x returning id");
-  const calls = t.mock.method(client, "query");
-  assert.deepEqual(await insertConnections(client, a.id, []), []);
-  assert.equal(calls.mock.callCount(), 0);
-  const batch = [c,b,c].map(({id}, i) => ({targetId:id, why:'"a,b" \\ ' + i}));
-  await insertConnections(client, a.id, batch.slice(0, 1));
-  assert.match(calls.mock.calls[0].arguments[0], /^insert into edges/i);
-  calls.mock.resetCalls();
-  const saved = await insertConnections(client, a.id, batch);
-  assert.equal(calls.mock.callCount(), 1);
-  assert.deepEqual(saved.map(({target, why}) => ({targetId:target, why})), batch);
-  await assert.rejects(insertConnections(client, a.id, [...batch, {targetId:b.id, why:" "}]), {code:"23514"});
-  assert.equal((await client.query("select * from edges")).rowCount, 4);
+test("POST saves the exact story, derived deadline and ordered approved edges atomically", async t => {
+  const { client, url, close } = await createTbrainTestDatabase();
+  const isolated = new URL(url);
+  isolated.searchParams.set("options", "-csearch_path=brain_dev,public -ctimezone=America/Los_Angeles");
+  const rust = process.env.TBRAIN_STORY_WRITER === "rust";
+  process.env.DATABASE_URL = isolated.href;
+  const aliases = registerHooks({ resolve(id, context, next) {
+    return next(id.startsWith("@/") ? new URL("../" + id.slice(2) + ".ts", import.meta.url).href : id, context);
+  } });
+  const { POST } = await import("../app/api/nodes/route.ts");
+  const { pool } = await import("../lib/db.ts");
+  aliases.deregister();
+  t.after(async () => { await pool.end(); await close(); });
+  const post = async (body, status = 201) => {
+    const response = await POST(new Request("http://localhost/api/nodes", { method: "POST", body: JSON.stringify(body) }));
+    const result = await response.json();
+    assert.equal(response.status, status, JSON.stringify(result));
+    return result;
+  };
+  const raw = "  Keep my typoo\r\nOffer valid until Aug 5 2097.\t ";
+  const body = "  Approved readable.\n";
+  for (const backend of rust ? ["node", "rust"] : ["node"]) {
+    process.env.TBRAIN_STORY_WRITER = backend;
+    const calls = t.mock.method(pool, "query");
+    const first = await post({ title: "First", raw: "Original" });
+    assert.equal(first.node.body, "Original");
+    assert.equal(first.node.due_at, null);
+    assert.deepEqual(first.edges, []);
+    const targetId = first.node.id;
+    const second = await post({ title: "Second", raw: "Next", connections: [{ targetId, why: "Earlier" }] });
+    const why = '  "a,b" \\ \u00e9\n';
+    const connections = [targetId, second.node.id, targetId].map(targetId => ({ targetId, why }));
+    const payload = { type: "story", title: "Third", body, raw, connections };
+    const start = performance.now();
+    const { node, edges } = await post(payload);
+    t.diagnostic(backend + " POST through response " + (performance.now() - start).toFixed(2) + " ms");
+    assert.equal(node.raw, raw);
+    assert.equal(node.body, body);
+    assert.equal(node.due_at, "2097-08-06T06:59:59.999Z");
+    assert.equal(new Date(node.created_at).toISOString(), node.created_at);
+    assert.deepEqual(edges.map(e => ({ targetId: e.target, why: e.why })), connections);
+    assert.ok(edges.every(e => e.source === node.id && e.created_at === node.created_at));
+    assert.equal(new Set(edges.map(e => e.id)).size, 3);
+    const refreshed = await client.query("select id from brain_dev.edges where source=$1 order by created_at,id", [node.id]);
+    assert.deepEqual(refreshed.rows.map(e => e.id), edges.map(e => e.id));
+    assert.equal(calls.mock.callCount(), backend === "node" ? 3 : 0);
+    calls.mock.restore();
+    const { rows } = await client.query(`select n.raw,n.body,e.raw as original,e.origin,e.value_at from brain_dev.nodes n
+      join brain_dev.node_temporal_events e on n.id=e.node_id where n.id=$1`, [node.id]);
+    assert.deepEqual(rows, [{ raw, body, original: raw, origin: "derived", value_at: new Date(node.due_at) }]);
+    const counts = async () => (await client.query(`select (select count(*) from brain_dev.nodes) n,
+      (select count(*) from brain_dev.edges) e,(select count(*) from brain_dev.node_temporal_events) d`)).rows;
+    const before = await counts();
+    for (const invalid of [{ targetId: randomUUID(), why }, { targetId: "secret", why }, { targetId, why: " " }]) {
+      const failure = await post({ ...payload, connections: [...connections, invalid] }, 400);
+      assert.doesNotMatch(failure.error, /secret|typoo|constraint|23503/);
+    }
+    if (backend === "rust") {
+      // A live Node pool must never replay an unsuccessful Rust write.
+      process.env.DATABASE_URL = "postgresql://invalid:secret@127.0.0.1:1/unavailable";
+      assert.deepEqual(await post(payload, 503), { error: "could not save the node" });
+    }
+    assert.deepEqual(await counts(), before);
+  }
 });

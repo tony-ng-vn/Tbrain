@@ -1,59 +1,48 @@
-import { insertConnections } from "@/lib/insert-connections";
-import { NextResponse } from "next/server";
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { pool } from "@/lib/db";
 import { validateNodeInput } from "@/lib/validation";
 
-// POST /api/nodes -- create a node and its connections in one transaction,
-// so a rejected edge (blank why, bad target) never leaves an orphan node.
+const sql = readFileSync(join(process.cwd(), "lib/save-story.sql"), "utf8");
+
+function save(payload: string): Promise<string> {
+  if (process.env.TBRAIN_STORY_WRITER !== "rust") {
+    return pool.query(sql, [payload]).then(({ rows }) => rows[0].result);
+  }
+  // A timeout or disconnected pipe can follow a commit. Never retry a write.
+  return new Promise((resolve, reject) => {
+    const child = execFile(join(process.cwd(), "target/release/tbrain-story"), [], {
+      env: { NODE_ENV: process.env.NODE_ENV, DATABASE_URL: process.env.DATABASE_URL, TBRAIN_STORY_WRITER: "rust" },
+      encoding: "utf8", timeout: 30_000, maxBuffer: 128 * 1024 * 1024,
+    }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    child.stdin!.on("error", reject).end(payload);
+  });
+}
+
+// Validation and approval stay at the single POST /api/nodes boundary.
 export async function POST(request: Request) {
   let payload: unknown;
   try {
     payload = await request.json();
   } catch {
-    return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
+    return Response.json({ error: "invalid JSON" }, { status: 400 });
   }
   const parsed = validateNodeInput(payload);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
 
-  const { type, title, body, raw, connections, deadlineAt, deadlineOrigin } = parsed.value;
-  const client = await pool.connect();
   try {
-    await client.query("begin");
-    const { rows } = await client.query(
-      "insert into nodes (type, title, body, raw) values ($1, $2, $3, $4) returning id, type, title, body, raw, created_at",
-      [type, title, body, raw],
-    );
-    const node = rows[0];
-    if (deadlineAt) {
-      await client.query(
-        `insert into node_temporal_events (node_id, event_type, value_at, raw, origin)
-         values ($1, 'deadline_set', $2, $3, $4)`,
-        [node.id, deadlineAt, raw, deadlineOrigin],
-      );
+    const result = await save(JSON.stringify(parsed.value));
+    return Response.json(JSON.parse(result), { status: 201 });
+  } catch (error) {
+    // Driver and child errors can contain credentials or private story text.
+    const code = (error as { code?: string | number })?.code;
+    if (code === "23503" || code === 2) {
+      return Response.json({ error: "a connection points at a node that does not exist" }, { status: 400 });
     }
-    const edges = await insertConnections(client, node.id, connections);
-    await client.query("commit");
-    return NextResponse.json({ node: { ...node, due_at: deadlineAt }, edges }, { status: 201 });
-  } catch (err) {
-    await client.query("rollback");
-    // Never forward the raw driver error: it carries table and constraint
-    // names. Full detail to the server log; a fixed, cause-shaped message to
-    // the client. Same discipline as lib/ingest.ts and lib/companion.ts.
-    console.error("[nodes] insert failed:", err);
-    const message = err instanceof Error ? err.message : String(err);
-    // A bad targetId (e.g. one the companion proposed) is a foreign-key
-    // violation: the client's fault, and worth naming without leaking schema.
-    if (/foreign key/i.test(message)) {
-      return NextResponse.json(
-        { error: "a connection points at a node that does not exist" },
-        { status: 400 },
-      );
+    if (code === "23514" || code === "22P02" || code === "22P05" || code === 3) {
+      return Response.json({ error: "the node or a connection was rejected" }, { status: 400 });
     }
-    if (/check constraint|invalid input syntax/i.test(message)) {
-      return NextResponse.json({ error: "the node or a connection was rejected" }, { status: 400 });
-    }
-    return NextResponse.json({ error: "could not save the node" }, { status: 503 });
-  } finally {
-    client.release();
+    return Response.json({ error: "could not save the node" }, { status: 503 });
   }
 }

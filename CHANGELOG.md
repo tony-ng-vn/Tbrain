@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.56.0
+
+2026-12-16
+
+**API**
+
+- Commit a story, deadline and approved links in one statement. Preserve exact reasons and link order after refresh. Set TBRAIN_STORY_WRITER=rust for the optional Rust writer.
+
 ## v0.55.1
 
 2026-12-16
