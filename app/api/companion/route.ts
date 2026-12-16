@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
+import { readRustContext } from "@/lib/read-graph";
 import { pool } from "@/lib/db";
 import { buildSystemPrompt, readCompanionContext, runCompanionTurn } from "@/lib/companion";
 
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
   const style = resumeId ? "" : await loadStyleGuide();
   const result = await runCompanionTurn({ message, sessionId: resumeId }, {
     systemPrompt: () => buildSystemPrompt(style),
-    context: text => readCompanionContext(pool, text),
+    context: text => readCompanionContext(pool, text, process.env.TBRAIN_CONTEXT_READER === "rust" ? readRustContext : undefined),
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.busy ? 409 : result.unavailable ? 503 : 502 });

@@ -33,7 +33,7 @@ export async function closeGraphReader() {
   await worker.closed;
 }
 
-async function request(url: string, deadline: number): Promise<string> {
+async function request(url: string, deadline: number, command: Buffer, limit: number): Promise<string> {
   if (state.worker && state.worker.url !== url) await closeGraphReader();
   // A pooled socket may have gone away since the previous read. Only a
   // read on an existing worker gets one retry, within the original deadline.
@@ -42,14 +42,14 @@ async function request(url: string, deadline: number): Promise<string> {
     const worker = state.worker ??= start(url);
     const timer = setTimeout(() => worker.child.kill("SIGKILL"), deadline - Date.now());
     try {
-      worker.child.stdin.write("G");
+      worker.child.stdin.write(command);
       const parts: Buffer[] = [];
       let size = 0;
       for (;;) {
         const { done, value } = await worker.chunks.next();
         if (done) break;
         size += value.length;
-        if (size > 128 * 1024 * 1024 + 1) throw new Error("Graph response too large");
+        if (size > limit + 1) throw new Error("Graph response too large");
         parts.push(value);
         if (value.at(-1) === 10) return Buffer.concat(parts, size).toString("utf8", 0, size - 1);
       }
@@ -68,12 +68,26 @@ export async function readGraph(db: Pick<Pool, "query">, env = process.env): Pro
     const { rows } = await db.query(sql);
     return rows[0].graph;
   }
-  const url = env.DATABASE_URL;
+  return read(env.DATABASE_URL, Buffer.from("G"), 128 * 1024 * 1024);
+}
+
+export async function readRustContext(query: string, env = process.env) {
+  // Keep the search off the command line. Count UTF-8 bytes, not JS code units.
+  const size = Buffer.byteLength(query);
+  if (size > 8192) throw new Error("Context query too large");
+  const command = Buffer.alloc(3 + size);
+  command.write("C");
+  command.writeUInt16BE(size, 1);
+  command.write(query, 3);
+  return JSON.parse(await read(env.DATABASE_URL, command, 128 * 1024));
+}
+
+async function read(url: string | undefined, command: Buffer, limit: number) {
   if (!url || state.queued >= 32) throw new Error("Rust graph reader unavailable");
   // One response at a time. Never reuse a pre-save result for a later refresh.
   const deadline = Date.now() + 30_000;
   state.queued++;
-  const pending = state.tail.then(() => request(url, deadline));
+  const pending = state.tail.then(() => request(url, deadline, command, limit));
   state.tail = pending.then(() => {}, () => {});
   try { return await pending; }
   finally { state.queued--; }

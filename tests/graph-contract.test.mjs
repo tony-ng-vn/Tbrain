@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { readGraph, closeGraphReader } from "../lib/read-graph.ts";
+import { readCompanionContext, runCompanionTurn } from "../lib/companion.ts";
+import { readGraph, closeGraphReader, readRustContext } from "../lib/read-graph.ts";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 
 test("graph order, raw text, directed links and reasons survive a database read", async t => {
@@ -52,4 +53,45 @@ test("graph order, raw text, directed links and reasons survive a database read"
   await client.query("update nodes set body=$1 where id=$2", [graph.nodes[0].body, graph.nodes[0].id]);
   await check(graph);
   if (pid) assert.notEqual(await backend(), pid);
+});
+
+test("companion reads bounded approved context again on resume", async t => {
+  const { client, url, close } = await createTbrainTestDatabase();
+  t.after(async () => { await closeGraphReader(); await close(); });
+  const target = new URL(url);
+  target.searchParams.set("options", "-csearch_path=brain_dev,public");
+  const env = { DATABASE_URL: target.href, TBRAIN_GRAPH_READER: "rust" };
+  await client.query(`set search_path to brain_dev, public;
+    insert into nodes(type,title,raw,body,created_at)
+    select 'story','Pier '||n,repeat('water ',500),case when n=1 then 'manta before' else 'bird' end,
+      now()+n*interval '1 day' from generate_series(1,60) n;
+    insert into edges(source,target,why)
+    select a.id,b.id,'Approved reason' from nodes a, nodes b where a.title='Pier 1' and b.id<>a.id`);
+  const sent = [], expected = [];
+  const deps = {
+    context: async text => {
+      const node = await readCompanionContext(client, text);
+      expected.push(node);
+      if (process.env.TBRAIN_GRAPH_READER !== "rust") return node;
+      return readCompanionContext(null, text, query => readRustContext(query, env));
+    },
+    execFn: async (_, args) => {
+      sent.push(JSON.parse(args.at(-1)).reference);
+      return { stdout: '{"result":"ok"}' };
+    },
+  };
+  const first = await runCompanionTurn({ message: "manta" }, deps);
+  assert.ok(first.ok);
+  assert.match(sent[0], /manta before/);
+  assert.match(sent[0], /Pier 60/);
+  assert.equal(sent[0].match(/Approved reason/g)?.length, 8);
+  assert.ok(sent[0].length < 20000);
+  await client.query("update nodes set body='manta after' where title='Pier 1'");
+  await client.query("update edges set why='Revised reason' where why='Approved reason'");
+  const second = await runCompanionTurn({ message: "and now?", sessionId: first.sessionId }, deps);
+  assert.ok(second.ok);
+  assert.match(sent[1], /manta after/);
+  assert.match(sent[1], /Revised reason/);
+  assert.doesNotMatch(sent[1], /manta before|Approved reason/);
+  assert.deepEqual(sent, expected);
 });

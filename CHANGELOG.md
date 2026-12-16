@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.56.2
+
+2026-12-16
+
+**API**
+
+- Select bounded companion context from the persistent Rust reader with TBRAIN_CONTEXT_READER=rust.
+
 ## v0.56.1
 
 2026-12-16
