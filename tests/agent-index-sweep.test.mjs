@@ -5,6 +5,7 @@ import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { indexStatus } from "../scripts/lib/index-status.mjs";
+import { WEIGHTS_DTYPE } from "../scripts/lib/embeddings.mjs";
 import * as sweep from "../scripts/embed-sweep.mjs";
 
 test("global index repair shares its row budget between nodes and archived passages", async t => {
@@ -130,4 +131,36 @@ test("indexing time arguments reject invalid allowances before reading the datab
   for (const args of [["--max-seconds"], ["--max-seconds", "0"], ["--max-seconds", "-1"], ["--max-seconds", "1.5"], ["--max-seconds", "Infinity"], ["--max-seconds", "1", "--max-seconds", "2"]]) {
     assert.throws(() => sweep.parseSweepArgs(args), { code: "invalid" });
   }
+});
+
+test("short passages batch within an episode and resume without stale writes", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  const source = randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Short batch')", [source]);
+  for (const lengths of [[2, 3, 4, 5, 6, 129, 400], [7, 8]]) {
+    const episode = randomUUID();
+    await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Fixture')", [episode, source]);
+    await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset)
+      select $1, repeat('x', n), n*500, n*500+n from unnest($2::int[]) n`, [episode, lengths]);
+  }
+  let clock = 0;
+  const calls = [];
+  const embed = async texts => {
+    calls.push(texts.map(s => s.length));
+    if (calls.length === 1) {
+      await client.query("update brain_dev.evidence set sender_deleted_at=now() where quote='xx'");
+      clock += 1000;
+    }
+    return texts.map(s => [s.length, ...Array(767).fill(0)]);
+  };
+  const options = { schema: "brain_dev", scope: { source_id: source }, embed };
+  const partial = await sweep.runEmbeddingSweep(client, { ...options, maxDurationMs: 500, now: () => clock });
+  const single = WEIGHTS_DTYPE === "q8";
+  assert.deepEqual(calls, single ? [[2]] : [[2, 3, 4, 5]]);
+  assert.deepEqual(partial, { evidence: single ? 0 : 3, nodes: 0, time_limit_reached: true });
+  assert.equal((await client.query("select embedding from brain_dev.evidence where quote='xx'")).rows[0].embedding, null);
+  assert.equal((await sweep.runEmbeddingSweep(client, options)).evidence, single ? 9 : 6);
+  assert.deepEqual(calls.slice(1), single ? [2, 3, 4, 5, 6, 7, 8, 129, 400].map(n => [n]) : [[2, 6], [7, 8], [129], [400]]);
+  assert.equal((await client.query("select * from brain_dev.evidence where (embedding::real[])[1] is distinct from length(quote)")).rowCount, 0);
 });

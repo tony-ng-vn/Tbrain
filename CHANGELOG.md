@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.54.3
+
+2026-12-16
+
+**Tools**
+
+- Batch up to four short fp32 passages in one episode and reject writes after concurrent evidence changes.
+
 ## v0.54.2
 
 2026-12-16

@@ -76,7 +76,9 @@ test("the sweep only updates derived vectors and node provenance", () => {
   const [node, evidence] = writes;
   assert.match(node, /^update \$\{tables.nodes\} t set embedding = v.vec::vector, embedding_config = \$5 from unnest\(/);
   assert.ok(node.endsWith("where t.id = v.id and t.reading_revision = v.revision and t.embedding_config is not distinct from v.config and (t.embedding is null or t.embedding_config is distinct from $5)"));
-  assert.match(evidence, /^update \$\{tables.evidence\} t set embedding = v.vec::vector from \(select unnest\(.+ where t.id = v.id and t.embedding is null$/);
+  assert.equal(evidence, "update ${tables.evidence} t set embedding = v.vec::vector " +
+    "from unnest($1::uuid[], $2::text[], $3::text[]) v(id, vec, version) " +
+    "where t.id = v.id and t.embedding is null and t.xmin::text = v.version");
   assert.equal(
     [...source.matchAll(/update\s+\$\{/gi)].length,
     2,
