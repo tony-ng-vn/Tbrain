@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.50.1
+
+2026-12-16
+
+**UI**
+
+- Story and companion saves now show the committed node and its connections without downloading the full graph again.
+
 ## v0.50.0
 
 2026-12-16

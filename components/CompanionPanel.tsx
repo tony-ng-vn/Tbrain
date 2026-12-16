@@ -1,5 +1,7 @@
 "use client";
 
+import { saveNode, type SavedNode } from "@/lib/graph-client";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BrainNode } from "@/components/types";
 
@@ -34,7 +36,7 @@ export default function CompanionPanel({
 }: {
   nodes: BrainNode[];
   onClose: () => void;
-  onSaved: (nodeId: string) => void;
+  onSaved: (saved: SavedNode) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -94,15 +96,9 @@ export default function CompanionPanel({
   const saveDraft = async (turnIndex: number, draftIndex: number, draft: NodeDraft) => {
     updateDraft(turnIndex, draftIndex, { status: "saving", error: undefined });
     try {
-      const res = await fetch("/api/nodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? `request failed (${res.status})`);
+      const saved = await saveNode(draft);
       updateDraft(turnIndex, draftIndex, { status: "saved" });
-      onSaved(data.node.id as string);
+      onSaved(saved);
     } catch (err) {
       updateDraft(turnIndex, draftIndex, {
         status: "failed",
