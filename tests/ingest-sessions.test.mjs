@@ -169,22 +169,22 @@ function captureFixture(t, ids, name = "claude") {
       allowlist: "*", archiveRoot: home, liveProjectsDir: join(home, "none"), codexSessionsDir: dir,
       captureProgressDir: join(home, "progress"), ...overrides,
     }, Infinity, {
-      ensureSource: () => ({ id: "synthetic", exclusions: [] }), listExisting: () => [],
+      loadSessionState: () => ({ source: { id: "synthetic" }, checkpoints: [] }),
       submitChunk() { assert.fail("unexpected batch"); }, ...deps,
     }),
   };
 }
 
-test("both sources check existing files without rescanning unrelated checkpoints", t => {
+test("both sources check existing files without rescanning unrelated checkpoints", async t => {
   for (const name of ["claude", "codex"]) {
     const { dir, run } = captureFixture(t, ["a", "b", "c"], name);
     const { mtimeMs, size } = statSync(join(dir, "a.jsonl"));
     let reads = 0;
-    const counts = run({
-      listExisting: () => [
+    const counts = await run({
+      loadSessionState: () => ({ source: { id: "synthetic" }, checkpoints: [
         { get session_key() { reads++; return "other"; } },
         { session_key: "a", parser_version: 2, file_mtime_ms: mtimeMs, file_size: size },
-      ],
+      ] }),
       submitChunk: chunk => chunk.map(() => ({ evidence_count: 1 })),
     });
     assert.equal(counts.alreadyIngested, 1);
@@ -421,11 +421,11 @@ test("ingest-sessions: archive fixtures flow into brain_dev with every guard enf
   }
 });
 
-test("sessions are submitted in one chunked call; one bad slot fails only itself", t => {
+test("sessions are submitted in one chunked call; one bad slot fails only itself", async t => {
   const { run } = captureFixture(t, ["first", "second"]);
   t.mock.method(console, "error", () => {});
   const chunks = [];
-  const counts = run({
+  const counts = await run({
     submitChunk(chunk) {
       chunks.push(chunk.length);
       return [{ error: "read ETIMEDOUT" }, { evidence_count: 1 }];
@@ -437,10 +437,10 @@ test("sessions are submitted in one chunked call; one bad slot fails only itself
   assert.equal(counts.scanned, 2);
 });
 
-test("preparation failures consume the capture allowance while intentional exclusions do not", t => {
+test("preparation failures consume the capture allowance while intentional exclusions do not", async t => {
   const { run } = captureFixture(t, ["a-excluded", "b-failed", "c-later"]);
   t.mock.method(console, "error", () => {});
-  const counts = run({
+  const counts = await run({
     prepare(source, exclusions, id, parsed, context, counts) {
       if (id === "a-excluded") { counts.excluded++; return null; }
       if (id === "b-failed") throw new Error("synthetic preparation error");
@@ -456,7 +456,7 @@ test("preparation failures consume the capture allowance while intentional exclu
 test("bounded capture gives later sessions a turn and then retries earlier failures", async t => {
   t.mock.method(console, "error", () => {});
   for (const name of ["claude", "codex"]) {
-    await t.test(name, t => {
+    await t.test(name, async t => {
       const { run, dir } = captureFixture(t, ["a-failed", "b-later", "c-later"], name);
       const visited = [];
       const capture = () => run({
@@ -469,25 +469,25 @@ test("bounded capture gives later sessions a turn and then retries earlier failu
           ? { error: "conflict" } : { state: "committed", evidence_count: 1 }),
       }, { sessionLimit: 1 });
       for (let i = 0; i < 4; i++) {
-        const counts = capture();
+        const counts = await capture();
         assert.equal(counts.attempted, 1);
         assert.equal(counts.deferred, 2);
         assert.equal(counts.failed, i % 3 === 0 ? 1 : 0);
       }
       assert.deepEqual(visited, ["a-failed", "b-later", "c-later", "a-failed"]);
       rmSync(join(dir, "a-failed.jsonl"));
-      capture();
+      await capture();
       assert.equal(visited.at(-1), "b-later");
     });
   }
 });
 
-test("a chunk flushes early once its pending raw bytes cross the size cap, even under the count cap", t => {
+test("a chunk flushes early once its pending raw bytes cross the size cap, even under the count cap", async t => {
   const { run } = captureFixture(t, ["first", "second", "third"]);
   // Two 2.5 MB episodes cross the byte cap well before the eight-session limit.
   const raw = "x".repeat(2.5 * 1024 * 1024);
   const chunks = [];
-  const counts = run({
+  const counts = await run({
     prepare: () => ({ raw }),
     submitChunk(chunk) {
       chunks.push(chunk.length);

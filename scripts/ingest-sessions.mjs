@@ -19,7 +19,9 @@ import { join, basename } from "node:path";
 import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { parseClaudeSessionTurns, parseCodexSessionTurns, renderEpisode, SESSION_PARSER_VERSION } from "./lib/session-parser.mjs";
-import { cli, ensureSource } from "./lib/brain-cli.mjs";
+import { cli } from "./lib/brain-cli.mjs";
+import { makeClient, schemaTables } from "./brain.mjs";
+import { listSessionCheckpoints } from "./lib/session-sync.mjs";
 import { acquireProcessLock } from "./lib/process-lock.mjs";
 import { createCaptureCursor } from "./lib/session-capture-cursor.mjs";
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
@@ -216,8 +218,21 @@ export function sessionFileIsUnchanged(checkpoints, sessionId, mtimeMs, size) {
     && checkpoint.file_mtime_ms === mtimeMs && checkpoint.file_size === size);
 }
 
-function listCheckpoints(sourceId) {
-  return cli("list-session-checkpoints", [sourceId]);
+// Read only this source on one connection. All writes, including registration,
+// still go through the controlled CLI. A failed source cannot poison the next.
+async function loadSessionState(kind, label) {
+  const schema = process.env.BRAIN_SCHEMA || "public";
+  const { sources } = schemaTables(schema);
+  const client = makeClient();
+  try {
+    await client.connect();
+    const { rows: [source] } = await client.query(
+      `select id, exclusions from ${sources} where kind = $1 and label = $2`, [kind, label]);
+    if (source) return { source, checkpoints: await listSessionCheckpoints(client, schema, source.id) };
+  } finally {
+    await client.end();
+  }
+  return { source: cli("add-source", [], { kind, label }), checkpoints: [] };
 }
 
 export function logCaptureFailure(stage, error, count = 1) {
@@ -262,14 +277,13 @@ export function processCodexSessions(cfg, settledBefore, deps = {}) {
   return processSessions("codex", cfg, settledBefore, deps);
 }
 
-function processSessions(provider, cfg, settledBefore, deps) {
+async function processSessions(provider, cfg, settledBefore, deps) {
   const limit = validSessionLimit(cfg.sessionLimit ?? null);
   const codex = provider === "codex";
   const parse = codex ? parseCodexSessionTurns : parseClaudeSessionTurns;
-  const register = deps.ensureSource ?? ensureSource;
-  const source = codex ? register("codex_session", cfg.codexSourceLabel) : register(cfg.sourceKind, cfg.sourceLabel);
+  const load = deps.loadSessionState ?? loadSessionState;
+  const { source, checkpoints } = await (codex ? load("codex_session", cfg.codexSourceLabel) : load(cfg.sourceKind, cfg.sourceLabel));
   const exclusions = source.exclusions ?? [];
-  const checkpoints = (deps.listExisting ?? listCheckpoints)(source.id);
   const existing = Map.groupBy(checkpoints, row => row.session_key);
   const prepare = deps.prepare ?? prepareEpisode;
   const submitChunk = deps.submitChunk ?? ((chunk) => cli("sync-session", [], chunk));
@@ -375,14 +389,14 @@ function printSummary(label, counts) {
   );
 }
 
-export function runSessionCapture(cfg, {
+export async function runSessionCapture(cfg, {
   claude = processClaudeSessions, codex = processCodexSessions, onError = logCaptureFailure,
 } = {}) {
   const settledBefore = Date.now() - cfg.settledHours * 3600 * 1000;
   const capture_sources = {}, failed_sources = [];
   for (const [source, capture] of [["claude", claude], ["codex", codex]]) {
     try {
-      const counts = capture(cfg, settledBefore);
+      const counts = await capture(cfg, settledBefore);
       capture_sources[source] = counts;
       if (counts.failed > 0) failed_sources.push(source);
     } catch (error) {
@@ -424,7 +438,7 @@ async function main() {
   const releaseLock = acquireIngestLock();
   try {
     const cfg = { ...loadConfig(), sessionLimit: options.limit };
-    const result = runSessionCapture(cfg);
+    const result = await runSessionCapture(cfg);
     for (const [source, counts] of Object.entries(result.capture_sources)) {
       printSummary(source === "claude" ? cfg.sourceLabel : cfg.codexSourceLabel, counts);
     }
