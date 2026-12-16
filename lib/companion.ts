@@ -83,19 +83,13 @@ type ExecOpts = { cwd: string; env?: NodeJS.ProcessEnv };
 type ExecFn = (cmd: string, args: string[], opts: ExecOpts) => Promise<{ stdout: string }>;
 type SubprocessError = { code?: string; message?: string; stderr?: string; stdout?: string };
 
-// State that must survive Next's dev hot-reload, cached on globalThis the same
-// way lib/db.ts caches the pool. Two pieces live here:
-//   inFlight -- one turn at a time; a module-scope flag alone would reset on
-//     HMR and let two turns spawn concurrently.
-//   sessions -- the set of session ids THIS route minted. A resumed turn skips
-//     the system prompt (the original session carries it), so a client-supplied
-//     id that we never issued would run without the no-tools / fence contract.
-//     Resuming is therefore allowed only for ids we handed back.
+// Only successfully answered user turns are sources for a draft.
+// This local bridge keeps the most recent 16 conversations across hot reloads.
 const globalForCompanion = globalThis as unknown as {
   companionInFlight?: Promise<CompanionResult> | null;
-  companionSessions?: Set<string>;
+  companionTurns?: Map<string, string[]>;
 };
-const sessions: Set<string> = (globalForCompanion.companionSessions ??= new Set());
+const sessions = globalForCompanion.companionTurns ??= new Map<string, string[]>();
 
 function clip(text: string, cap: number): string {
   return text.length > cap ? `${text.slice(0, cap)}\n[...truncated]` : text;
@@ -163,7 +157,7 @@ Never say you saved, wrote, or looked something up. Claiming otherwise is the on
 This repo's notes describe saving through scripts/brain.mjs or direct database writes. Forget all of that here. You are in the web app, not a terminal, and none of those paths exist for you.
 Your one and only way to save a thought is to write a fenced block into your reply. Do not mention brain.mjs, the terminal, tools you lack, "a session that can write," pasting elsewhere, or holding a thought for later -- none of that is real here and it only confuses him.
 
-The fence is not you doing something to the machine. It is just text you write that the app renders as a card beside your words, showing both layers with a save button. Writing the fence IS proposing the save; his click IS the agreement. There is no earlier step and no spoken yes to wait for.
+The fence is not you doing something to the machine. It is just text you write that the app renders as a card beside your words, showing both layers with a save button. Writing the fence IS proposing the save; his click approves the node and only the connection reasons he checks. There is no earlier step and no spoken yes to wait for.
 
 So the moment something he says is worth keeping, write one plain sentence naming it, then the fence, in the same reply. Do not render the raw and readable as prose or quotes yourself -- the card shows them. Just the sentence, then the fence, exactly like this and with nothing else inside it:
 
@@ -178,7 +172,7 @@ So the moment something he says is worth keeping, write one plain sentence namin
 \`\`\`
 
 Rules that are not negotiable:
-- raw must be his actual words, exactly as he typed them. No typo fixes, no grammar fixes, no tidying. If you did not hear him say it, it does not go in raw.
+- Copy one unique, continuous quote from a single message Tony typed into raw. Preserve whitespace, typos and punctuation. Never copy from a reply or reference material.
 - Never propose a connection he has not agreed to, and never leave a why blank. One connection at a time; do not lay a web on him. Use "connections": [] when there is nothing to link.
 - Propose at most a few small nodes rather than one mega-node, and keep capture talk at the end of the conversation, not in the middle of it.
 - Nothing is saved until he clicks the card. If he says no, drop it without argument.
@@ -192,19 +186,33 @@ ${styleGuide}
 ${renderBrainSnapshot(nodes, edges)}`;
 }
 
-// Pull the drafts out of the reply so the UI can render them as save cards and
-// the prose stays clean. A malformed fence is dropped rather than thrown: a bad
-// draft must never cost Tony the sentence the companion wrote around it.
-export function extractDrafts(reply: string): { prose: string; drafts: NodeDraft[] } {
+const graphemes = new Intl.Segmenter();
+
+function exactSpan(quote: string, turns: readonly string[]): string | undefined {
+  if (!quote.trim()) return;
+  let found: string | undefined;
+  for (const turn of turns) {
+    const start = turn.indexOf(quote);
+    if (start < 0) continue;
+    if (found || turn.indexOf(quote, start + 1) >= 0) return;
+    const end = start + quote.length;
+    const segments = graphemes.segment(turn);
+    if (segments.containing(start)?.index !== start ||
+        (end < turn.length && segments.containing(end)?.index !== end)) return;
+    // Preserve outer whitespace even if the model dropped it from a whole turn.
+    found = turn.trim() === quote.trim() ? turn : turn.slice(start, end);
+  }
+  return found;
+}
+
+export function extractDrafts(reply: string, turns: readonly string[]): { prose: string; drafts: NodeDraft[] } {
   const drafts: NodeDraft[] = [];
   const prose = reply.replace(/```brain-node\s*([\s\S]*?)```/g, (match, json: string) => {
     try {
       const parsed = JSON.parse(json.trim()) as Record<string, unknown>;
       const title = typeof parsed.title === "string" ? parsed.title.trim() : "";
-      const raw = typeof parsed.raw === "string" ? parsed.raw : "";
-      // The same two gates the database enforces, checked before the card is
-      // ever shown so a draft that could not save never gets offered.
-      if (!title || !raw.trim()) return match;
+      const raw = typeof parsed.raw === "string" && exactSpan(parsed.raw, turns);
+      if (!title || !raw) return "I could not verify this draft. You can keep the whole message instead.";
 
       const connections = (Array.isArray(parsed.connections) ? parsed.connections : [])
         .map((c) => c as Record<string, unknown>)
@@ -257,8 +265,8 @@ export async function runCompanionTurn(
   input: { message: string; sessionId?: string | null },
   deps: { execFn?: ExecFn; systemPrompt?: () => string; cwd?: string } = {},
 ): Promise<CompanionResult> {
-  const message = input.message?.trim() ?? "";
-  if (!message) return { ok: false, error: "Say something first." };
+  const message = input.message;
+  if (!message?.trim()) return { ok: false, error: "Say something first." };
 
   if (globalForCompanion.companionInFlight) {
     return {
@@ -318,11 +326,14 @@ export async function runCompanionTurn(
       if (payload.is_error || typeof payload.result !== "string") {
         return { ok: false, error: translateError({ stdout }) };
       }
-      const { prose, drafts } = extractDrafts(payload.result);
+      const turns = [...(sessions.get(sessionId) ?? []), message];
+      const { prose, drafts } = extractDrafts(payload.result, turns);
       // Remember the id we can resume. The CLI usually echoes the same id we
       // pinned, but trust its value if it differs.
       const finalId = payload.session_id || sessionId;
-      sessions.add(finalId);
+      sessions.delete(sessionId);
+      sessions.set(finalId, turns);
+      if (sessions.size > 16) sessions.delete(sessions.keys().next().value!);
       return { ok: true, reply: prose, drafts, sessionId: finalId };
     } catch (err) {
       return { ok: false, error: translateError(err) };

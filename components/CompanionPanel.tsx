@@ -3,15 +3,8 @@
 import { saveNode, type SavedNode } from "@/lib/graph-client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { NodeDraft } from "@/lib/companion";
 import type { BrainNode } from "@/components/types";
-
-type NodeDraft = {
-  type: string;
-  title: string;
-  raw: string;
-  body: string;
-  connections: { targetId: string; why: string }[];
-};
 
 type Turn = {
   role: "tony" | "companion";
@@ -21,6 +14,7 @@ type Turn = {
 
 type DraftState = {
   draft: NodeDraft;
+  approved?: number[];
   status: "offered" | "saving" | "saved" | "failed" | "dismissed";
   error?: string;
 };
@@ -51,8 +45,8 @@ export default function CompanionPanel({
   }, [turns, thinking]);
 
   const send = useCallback(async () => {
-    const message = input.trim();
-    if (!message || thinking) return;
+    const message = input;
+    if (!message.trim() || thinking) return;
     setInput("");
     setError(null);
     setTurns((prev) => [...prev, { role: "tony", text: message }]);
@@ -93,10 +87,18 @@ export default function CompanionPanel({
       ),
     );
 
-  const saveDraft = async (turnIndex: number, draftIndex: number, draft: NodeDraft) => {
+  const offerWholeTurn = (index: number) => setTurns(prev => prev.map((turn, i) => {
+    if (i !== index || turn.role !== "tony") return turn;
+    const raw = turn.text;
+    const draft = { type: "note", title: raw.trim().split("\n")[0], raw, body: raw, connections: [] };
+    return { ...turn, drafts: [{ draft, status: "offered" }] };
+  }));
+
+  const saveDraft = async (turnIndex: number, draftIndex: number, { draft, approved }: DraftState) => {
     updateDraft(turnIndex, draftIndex, { status: "saving", error: undefined });
     try {
-      const saved = await saveNode(draft);
+      const connections = draft.connections.filter((c, k) => approved?.includes(k) && titleById.has(c.targetId));
+      const saved = await saveNode({ ...draft, connections });
       updateDraft(turnIndex, draftIndex, { status: "saved" });
       onSaved(saved);
     } catch (err) {
@@ -126,6 +128,11 @@ export default function CompanionPanel({
         {turns.map((turn, i) => (
           <div key={i} style={turn.role === "tony" ? styles.tonyTurn : styles.companionTurn}>
             <p style={styles.turnText}>{turn.text}</p>
+            {turn.role === "tony" && (!turn.drafts || turn.drafts[0].status === "dismissed") && (
+              <button style={styles.ghostButton} onClick={() => offerWholeTurn(i)}>
+                keep this whole message
+              </button>
+            )}
             {turn.drafts?.map((d, j) => (
               <div key={j} style={styles.draftCard}>
                 <span style={styles.heading}>
@@ -141,13 +148,17 @@ export default function CompanionPanel({
                   </>
                 )}
                 {d.draft.connections.map((c, k) => (
-                  <p key={k} style={styles.draftText}>
-                    connects to {titleById.get(c.targetId) ?? "an unknown node"}: {c.why}
-                  </p>
+                  <label key={k} style={styles.draftText}>
+                    <input type="checkbox" checked={d.approved?.includes(k) ?? false}
+                      disabled={!titleById.has(c.targetId) || (d.status !== "offered" && d.status !== "failed")}
+                      onChange={e => updateDraft(i, j, { approved: e.target.checked
+                        ? [...(d.approved ?? []), k] : d.approved?.filter(n => n !== k) })} />
+                    Connect to {titleById.get(c.targetId) ?? "an unknown node"} because {c.why}
+                  </label>
                 ))}
                 {d.status === "offered" || d.status === "failed" ? (
                   <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-                    <button style={styles.saveButton} onClick={() => saveDraft(i, j, d.draft)}>
+                    <button style={styles.saveButton} onClick={() => saveDraft(i, j, d)}>
                       {d.status === "failed" ? "try again" : "save to the brain"}
                     </button>
                     <button
