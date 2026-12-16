@@ -44,3 +44,24 @@ fn rejects_incomplete_or_ambiguous_snapshots() {
         assert!(Graph::parse(FIXTURE.replace(before, after).as_bytes()).is_err());
     }
 }
+
+#[test]
+fn live_graph_contract() {
+    let input = include_str!("../../../tests/fixtures/graph.json");
+    let graph = Graph::parse(input.as_bytes()).unwrap();
+    let first = "11111111-1111-4111-8111-111111111111";
+    let second = "22222222-2222-4222-8222-222222222222";
+    assert_eq!(
+        graph.node(first).unwrap().raw,
+        "  teh cafe\u{301}\r\nnext line\t"
+    );
+    let links: Vec<_> = graph.neighbors(second).unwrap().collect();
+    assert_eq!(links.len(), 3);
+    assert_eq!(links[0].source, second);
+    assert_eq!(links[0].target, first);
+    assert_eq!(links[0].why, "  This came first.\n");
+    assert_eq!(links[1].source, links[1].target);
+    assert_eq!(links[2].why, "A second approved reason.");
+    let broken = input.replacen(first, "missing", 1);
+    assert!(Graph::parse(broken.as_bytes()).is_err());
+}
