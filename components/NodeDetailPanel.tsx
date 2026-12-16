@@ -1,12 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { colorFor } from "@/lib/node-colors";
 import type { BrainEdge, BrainNode } from "@/components/types";
 
-function endpointId(end: string | BrainNode): string {
-  return typeof end === "string" ? end : end.id;
-}
+import { indexConnections } from "@/lib/graph-client";
 
 // The selected-node panel, shared by the face and map views so the two can never drift.
 export default function NodeDetailPanel({
@@ -20,13 +18,8 @@ export default function NodeDetailPanel({
 }) {
   const [showRaw, setShowRaw] = useState(false);
 
-  const connections = edges
-    .filter((e) => endpointId(e.source) === node.id || endpointId(e.target) === node.id)
-    .map((e) => {
-      const otherId =
-        endpointId(e.source) === node.id ? endpointId(e.target) : endpointId(e.source);
-      return { edge: e, other: nodes.find((n) => n.id === otherId) };
-    });
+  const index = useMemo(() => indexConnections(nodes, edges), [nodes, edges]);
+  const connections = index.get(node.id) ?? [];
 
   return (
     <aside style={styles.panel}>

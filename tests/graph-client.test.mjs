@@ -19,3 +19,17 @@ test("a failed graph read rejects instead of reporting an empty graph", async ()
     /database unavailable/,
   );
 });
+
+test("graph lookup resolves object and string endpoints in input order with no rescan", async () => {
+  const { indexConnections } = await import("../lib/graph-client.ts");
+  const a = { id: "a" }, b = { id: "b" };
+  const edges = [
+    { source: a, target: "b" },
+    { source: "b", target: a },
+    { source: a, target: a },
+    { source: "missing", target: "a" },
+  ];
+  const index = indexConnections([a, b], edges);
+  assert.deepEqual(index.get("a").map(c => c.other), [b, b, a, undefined]);
+  assert.deepEqual(index.get("b").map(c => c.edge), edges.slice(0, 2));
+});

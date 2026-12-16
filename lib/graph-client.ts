@@ -17,3 +17,23 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch): Promise<G
   }
   return data as GraphData;
 }
+
+type Connection = { edge: BrainEdge; other: BrainNode | undefined };
+
+export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const index = new Map<string, Connection[]>();
+  function append(id: string, other: string, edge: BrainEdge) {
+    const list = index.get(id);
+    const item = { edge, other: byId.get(other) };
+    if (list) list.push(item);
+    else index.set(id, [item]);
+  }
+  for (const edge of edges) {
+    const source = typeof edge.source === "string" ? edge.source : edge.source.id;
+    const target = typeof edge.target === "string" ? edge.target : edge.target.id;
+    append(source, target, edge);
+    if (target !== source) append(target, source, edge);
+  }
+  return index;
+}
