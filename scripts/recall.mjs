@@ -38,7 +38,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { disposeEmbeddingModel, embedQueryCached } from "./lib/embeddings.mjs";
+import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
 import { retrievalDefaults as cfg } from "./lib/retrieval/config.mjs";
 import { STOPWORDS, tokenize, stem } from "./lib/retrieval/text.mjs";
 import { parseQueryFeatures, laneWeights } from "./lib/retrieval/features.mjs";
@@ -223,6 +223,14 @@ function dateFilterSql(expression, ctx, p) {
   return range ? ` and ${expression} <@ ${range}` : "";
 }
 
+// Text and edge matches also feed cosine into ranking. An unknown or stale
+// node vector must contribute neither a candidate nor a ranking signal.
+function nodeSimilarity(p, vecParam) {
+  return vecParam
+    ? `case when n.embedding_config = ${p.bind(NODE_EMBEDDING_CONFIG)} then 1 - (n.embedding <=> ${vecParam}::vector) end`
+    : "null::float8";
+}
+
 // One lane, one layer, one statement. Every lane returns the same envelope --
 // the row's own payload, its lane score, its cosine, and whether it carries a
 // rare word -- so fusion and reranking never care which lane a row came from.
@@ -282,6 +290,7 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
   } else if (mode === "vector") {
     laneScore = `1 - (${a}.embedding <=> ${vecParam}::vector)`;
     where = `${a}.embedding is not null`;
+    if (!isEvidence) where += ` and n.embedding_config = ${p.bind(NODE_EMBEDDING_CONFIG)}`;
     orderBy = `${a}.embedding <=> ${vecParam}::vector`;
   } else if (mode === "trigram") {
     const q = p.bind(ctx.trigramQuery);
@@ -292,7 +301,9 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     throw new Error(`buildLaneSql: unknown lane "${mode}"`);
   }
 
-  const simExpr = vecParam ? `1 - (${a}.embedding <=> ${vecParam}::vector)` : "null::float";
+  const simExpr = isEvidence && vecParam
+    ? `1 - (v.embedding <=> ${vecParam}::vector)`
+    : nodeSimilarity(p, vecParam);
   const rareExpr = ctx.rareQuery
     ? `(${a}.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))`
     : "false";
@@ -350,9 +361,7 @@ function buildEdgeSql(mode, tables, ctx, p = paramBag()) {
 function buildNodeFetchSql(tables, ids, ctx) {
   const p = paramBag();
   const idParam = p.bind(ids);
-  const simExpr = ctx.vecLiteral
-    ? `1 - (n.embedding <=> ${p.bind(ctx.vecLiteral)}::vector)`
-    : "null::float";
+  const simExpr = nodeSimilarity(p, ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null);
   const rareExpr = ctx.rareQuery
     ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))`
     : "false";
@@ -433,7 +442,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
     const endpoints = edgeModes
       .map((mode) => `select source as id from edge_${mode} union select target from edge_${mode}`)
       .join(" union ");
-    const simExpr = fctx.vecParam ? `1 - (n.embedding <=> ${fctx.vecParam}::vector)` : "null::float8";
+    const simExpr = nodeSimilarity(p, fctx.vecParam);
     const rareExpr = fctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(fctx.rareQuery)}))` : "false";
     arms.push(`select 'edge-node' as lane, n.id,
        ${quoteNulls}, n.created_at as occurred_at, ${provNulls},
@@ -752,7 +761,7 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
   const p = paramBag();
   const ids = p.bind(nodeIds);
   const vecParam = ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null;
-  const simExpr = vecParam ? `1 - (n.embedding <=> ${vecParam}::vector)` : "null::float8";
+  const simExpr = nodeSimilarity(p, vecParam);
   const rareExpr = ctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))` : "false";
 
   let rows;

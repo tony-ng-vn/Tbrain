@@ -445,9 +445,10 @@ async function main() {
       if (!id) throw new Error("set-readable needs a node id");
       const { body } = JSON.parse(await readStdin());
       if (!body || !body.trim()) throw new Error("set-readable needs a non-empty body: the ratified readable");
-      // Only the readable layer is writable; raw has no update path anywhere.
+      // The recall migration installs the invalidation trigger. Referencing its
+      // revision column makes an unmigrated edit fail instead of leaving a stale vector.
       const { rows, rowCount } = await client.query(
-        `update ${tables.nodes} set body = $2 where id = $1 returning id, title, body`,
+        `update ${tables.nodes} set body = $2 where id = $1 returning id, title, body, reading_revision`,
         [id, body],
       );
       if (rowCount === 0) throw new Error(`no node with id ${id}`);

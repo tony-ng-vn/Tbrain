@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.52.2
+
+2026-12-16
+
+**Data**
+
+- Invalidate edited node vectors atomically and reject stale embedding writes. Apply recall:migrate before rollout and refresh vectors of unknown provenance.
+
 ## v0.52.1
 
 2026-12-16

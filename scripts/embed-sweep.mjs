@@ -1,8 +1,6 @@
-// Fills null embedding columns on evidence and nodes from the local model.
-// Embeddings are DERIVED data, so this sweep is deliberately the only writer
-// and deliberately dumb: select null rows, embed, fill -- re-runnable
-// forever, safe to kill anytime, and unable to rewrite anything (the
-// "embedding is null" guard means a filled row can never be touched again).
+// Fill missing evidence vectors and repair missing or incompatible node vectors.
+// A node may change during inference. Only commit against the revision and
+// embedding profile we read, leaving any lost race for a later sweep.
 // Writes stay OUT of brain.mjs's verbs and the ingest pipeline on purpose:
 // the capture path stays lean and model-free, and this catches up after.
 // BRAIN_SCHEMA=brain_dev targets the sandbox. --limit N caps the combined rows.
@@ -11,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import os, { tmpdir } from "node:os";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { disposeEmbeddingModel, embedDocuments } from "./lib/embeddings.mjs";
+import { disposeEmbeddingModel, embedDocuments, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
 import { acquireProcessLock } from "./lib/process-lock.mjs";
 import { parseIndexScope, resolveIndexScope } from "./lib/index-status.mjs";
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
@@ -92,8 +90,15 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
   const filter = resolved.episodeId ? " and v.episode_id=$2" : resolved.scope.source_id ? " and e.source_id=$2" : "";
   const nodeOptions = {
     label: "nodes",
-    selectSql: `select id, title, raw, body from ${tables.nodes} where embedding is null order by created_at desc,id limit $1`,
-    updateSql: `update ${tables.nodes} t set embedding = v.vec::vector from (select unnest($1::uuid[]) as id, unnest($2::text[]) as vec) v where t.id = v.id and t.embedding is null`,
+    selectSql: `select id, title, raw, body, reading_revision, embedding_config from ${tables.nodes}
+      where embedding is null or embedding_config is distinct from $2 order by created_at desc,id limit $1`,
+    selectValues: [NODE_EMBEDDING_CONFIG],
+    updateSql: `update ${tables.nodes} t set embedding = v.vec::vector, embedding_config = $5
+      from unnest($1::uuid[], $2::text[], $3::bigint[], $4::text[]) v(id, vec, revision, config)
+      where t.id = v.id and t.reading_revision = v.revision
+        and t.embedding_config is not distinct from v.config
+        and (t.embedding is null or t.embedding_config is distinct from $5)`,
+    writeGuard: rows => [rows.map(r => r.reading_revision), rows.map(r => r.embedding_config), NODE_EMBEDDING_CONFIG],
     toText: nodeText, embed, shouldStop,
   };
   // A large archive must not consume every slot before saved thoughts get a turn.
@@ -114,7 +119,7 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
   return { evidence, nodes, ...(maxDurationMs === null ? {} : { time_limit_reached: timeLimitReached }) };
 }
 
-export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, toText, limit, embed = embedDocuments, shouldStop = () => false }) {
+export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, writeGuard, toText, limit, embed = embedDocuments, shouldStop = () => false }) {
   let filled = 0;
   let stalledPages = 0;
   for (;;) {
@@ -135,11 +140,14 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
     }
     if (!pageVectors.length) break;
     // Commit completed vectors even if the allowance ended partway through this page.
+    const completed = rows.slice(0, pageVectors.length);
     const res = await client.query(updateSql, [
-      rows.slice(0, pageVectors.length).map((r) => r.id),
-      pageVectors.map(vectorLiteral),
+      completed.map(r => r.id), pageVectors.map(vectorLiteral),
+      ...(writeGuard ? writeGuard(completed) : []),
     ]);
     filled += res.rowCount;
+    // Do not retry a changed revision or fight a worker on another profile.
+    if (writeGuard && res.rowCount !== completed.length) break;
     // A page that selects rows but fills none means the null guard is
     // no-oping every update -- e.g. a concurrent sweep owns these rows.
     // Selecting the same page forever would spin without progress, so two

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { NODE_EMBEDDING_CONFIG } from "../scripts/lib/embeddings.mjs";
 import { recall } from "../scripts/recall.mjs";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
@@ -17,12 +18,12 @@ test("strong meaning matches survive a shortlist crowded by overlapping fragment
     const text = i % 2 ? `release automation fragment ${i}` : `understanding fragment ${i}`;
     await client.query("insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker,embedding) values($1,$2,$3,$4,'tony',$5::vector)",
       [episode, text, i * 100, i * 100 + text.length, weak]);
-    await client.query("insert into brain_dev.nodes(type,title,raw,body,embedding) values('note','Fragment',$1,$1,$2::vector)", [text, weak]);
+    await client.query("insert into brain_dev.nodes(type,title,raw,body,embedding,embedding_config) values('note','Fragment',$1,$1,$2::vector,$3)", [text, weak, NODE_EMBEDDING_CONFIG]);
   }
   const text = "I want to know why a change works before handing the task to a machine.";
   await client.query("insert into brain_dev.evidence(id,episode_id,quote,start_offset,end_offset,speaker,embedding) values($1,$2,$3,4000,4000+length($3),'tony',$4::vector)",
     [evidence, episode, text, strong]);
-  await client.query("insert into brain_dev.nodes(id,type,title,raw,body,embedding) values($1,'note','Knowing the work',$2,$2,$3::vector)", [node, text, strong]);
+  await client.query("insert into brain_dev.nodes(id,type,title,raw,body,embedding,embedding_config) values($1,'note','Knowing the work',$2,$2,$3::vector,$4)", [node, text, strong, NODE_EMBEDDING_CONFIG]);
   const options = { client, schema: "brain_dev", embedQuery: async () => query };
   const result = await recall("release automation understanding", options);
   const ids = result.hits.slice(0, 2).map(hit => hit.node_id ?? hit.provenance?.evidence_id);

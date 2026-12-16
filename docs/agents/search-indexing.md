@@ -13,8 +13,8 @@ It returns counts, not memory text.
 `semantic_index.state` has three values.
 
 - `empty` means the selected records contain no passages or nodes.
-- `pending` means at least one selected record has no vector yet.
-- `complete` means every selected record has a stored vector.
+- `pending` means at least one selected record lacks a usable vector.
+- `complete` means every selected record has a usable vector.
 
 These counts describe stored records, not a measure of answer quality.
 A complete index does not guarantee that a particular search will find the right evidence.
@@ -73,7 +73,19 @@ For example, a limit of 32 with three pending nodes can index those three nodes 
 A limit of one prioritizes a node when one is pending.
 This prevents a large archive backlog from using every place while saved thoughts wait.
 Source and receipt filters still use the whole limit for their selected passages.
-An existing vector is never overwritten by this command.
+Evidence repair fills missing vectors only.
+
+## Approved node edits
+
+Apply the additive `recall:migrate` migration before deploying this runtime.
+It rehearses against `brain_dev` and requires explicit authorization for production.
+Changing a readable increments its revision and clears its vector atomically.
+The edited text is immediately searchable.
+A worker cannot publish results after the revision or recorded vector configuration changes.
+Nodes with a missing or incompatible model, weight precision, text limit, or input recipe count as pending.
+Existing node vectors with unknown provenance stay out of semantic retrieval until an unfiltered sweep replaces them.
+Use the same embedding settings for the workers and the readers.
+For a bounded repair, run `node scripts/embed-sweep.mjs --limit 32 --max-seconds 30` and inspect `index_status` again.
 
 The configured background sync now fills up to 256 missing vectors after capture, with a shared 30-second indexing allowance.
 If counts remain pending across runs, inspect whether that job is loaded and whether its logs show a failure.

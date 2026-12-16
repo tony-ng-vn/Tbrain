@@ -63,26 +63,20 @@ test("evidence-store tables have no delete path, and only one named update path 
   );
 });
 
-test("the embed sweep only ever fills null embeddings, nothing else", () => {
+test("the sweep only updates derived vectors and node provenance", () => {
   const source = readFileSync(join(root, "scripts", "embed-sweep.mjs"), "utf8");
 
   // The sweep derives; it never creates or removes rows.
   assert.doesNotMatch(source, /insert\s+into/i);
   assert.doesNotMatch(source, /delete\s+from/i);
 
-  // The one allowed update shape is the deliberate derived-data exception
-  // to "evidence is immutable": embedding is computed FROM the stored text,
-  // so filling it rewrites no content -- and the "embedding is null" guard
-  // means a filled row can never be touched again. One statement per batch
-  // (unnest of ids + vectors) because per-row round-trips turned the first
-  // real sweep into hours on a degraded link. Anything else is a bug.
-  const fillShape =
-    /update\s+\$\{[^}]+\}\s+t\s+set\s+embedding\s*=\s*v\.vec::vector\s+from\s+\(select\s+unnest\(\$1::uuid\[\]\)\s+as\s+id,\s+unnest\(\$2::text\[\]\)\s+as\s+vec\)\s+v\s+where\s+t\.id\s*=\s*v\.id\s+and\s+t\.embedding\s+is\s+null/gi;
-  assert.equal(
-    [...source.matchAll(fillShape)].length,
-    2,
-    "expected exactly the evidence and nodes batched embedding fills",
-  );
+  // Evidence stays fill-only. Node repairs must match the version and old profile.
+  const writes = [...source.matchAll(/updateSql: `([^`]+)`/g)].map(m => m[1].replace(/\s+/g, " "));
+  assert.equal(writes.length, 2);
+  const [node, evidence] = writes;
+  assert.match(node, /^update \$\{tables.nodes\} t set embedding = v.vec::vector, embedding_config = \$5 from unnest\(/);
+  assert.ok(node.endsWith("where t.id = v.id and t.reading_revision = v.revision and t.embedding_config is not distinct from v.config and (t.embedding is null or t.embedding_config is distinct from $5)"));
+  assert.match(evidence, /^update \$\{tables.evidence\} t set embedding = v.vec::vector from \(select unnest\(.+ where t.id = v.id and t.embedding is null$/);
   assert.equal(
     [...source.matchAll(/update\s+\$\{/gi)].length,
     2,
