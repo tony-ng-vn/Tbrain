@@ -9,8 +9,8 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample,extra]=process.argv.slice(2);
-assert.ok(extra===undefined || extra==="--remaining" || extra==="--cited" || extra==="--budget");
-const part=["published","second","third","fourth","fifth","sixth","seventh","eighth","ninth"].indexOf(sample);
+assert.ok(extra===undefined || extra==="--remaining" || extra==="--cited" || extra==="--budget" || extra==="--relative");
+const part=["published","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"].indexOf(sample);
 assert.ok(dir && part>=0);
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 function verified(file,expected) {
@@ -43,8 +43,8 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522,515,514,517,522,513,497,504][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394,395,378,411][part]);
+assert.equal(cases.length,[525,522,515,514,517,522,513,497,504,516][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394,395,378,411,377][part]);
 
 function uuid(label) {
   const h=hash(label);
@@ -147,7 +147,10 @@ const {client,close}=await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
-  if (extra==="--budget") {
+  if (extra==="--relative") {
+    const {relativePages}=await import("./relative-pages.mjs");
+    await relativePages(client,cases.filter(r=>r.gold.length),seed,sample,source);
+  } else if (extra==="--budget") {
     const {replayBudget}=await import("./hit-budget.mjs");
     await replayBudget(client,cases.filter(r=>r.gold.length),async (conversations,i)=>{
       const id=uuid("scope-"+i);

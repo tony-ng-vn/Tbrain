@@ -418,3 +418,35 @@ test("one shared ranking can stay inside a shortlist of visible conversations",a
     await assert.rejects(explore({searches:[search]}),{code:"invalid"});
   }
 });
+
+test("a relative score floor defers weak messages without hiding ties or skipping the next page",async t=>{
+  const {explore,count,ids}=await setup(t);
+  const drop={query:"quartz beginning",mode:"messages",limit:4,role:"user",min_relative_score:0.75};
+  const tied={...drop,query:"quartz",min_relative_score:1};
+  const exact={query:"quartz",mode:"exact",limit:2};
+  const searches=[drop,tied,exact,{...drop,query:"missing"}];
+  const page=await explore({searches,view:"cited"});
+  assert.equal(count(),1);
+  assert.deepEqual(page.pages.map(p=>p.matches.length),[1,2,2,0]);
+  assert.deepEqual(page.pages.map(p=>p.next_offset),[1,null,2,null]);
+  assert.equal(page.passages[page.pages[0].matches[0]].id,ids[0]);
+  const next=await explore({searches:[{...drop,offset:page.pages[0].next_offset}]});
+  assert.equal(next.passages[0].id,ids[2]);
+  assert.equal(next.pages[0].next_offset,null);
+  const shared=await explore({searches,hit_budget:8,reads:[{id:ids[2]}]});
+  assert.deepEqual(shared.pages.map(p=>p.matches.length),[1,2,2,0]);
+  assert.equal(shared.pages[0].next_offset,1);
+  assert.equal(shared.reads[0].evidence.id,ids[2]);
+  const capped=await explore({searches,hit_budget:4});
+  assert.equal(capped.pages.flatMap(p=>p.matches).length,4);
+  assert.equal(capped.pages[0].next_offset,1);
+});
+
+test("relative score floors require ranked messages and a fraction in (0,1]",async()=>{
+  const db={query(){assert.fail("invalid floor reached storage");}};
+  const query="quartz";
+  for (const search of [
+    ...["episodes","literal","exact"].map(mode=>({mode,query,min_relative_score:1})),
+    ...[0,-1,1.1,"0.5",null].map(min_relative_score=>({mode:"messages",query,min_relative_score})),
+  ]) await assert.rejects(exploreArchive(db,"brain_dev",{searches:[search]}),{code:"invalid"});
+});
