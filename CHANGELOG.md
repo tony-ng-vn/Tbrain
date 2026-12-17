@@ -4,6 +4,24 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.6
+
+2026-12-16
+
+**Data**
+
+- Index pending evidence and recent nodes for embedding sweeps and companion context.
+  Existing installations can apply just these indexes with `npm run pages:migrate` in the sandbox and `BRAIN_SCHEMA=public npm run pages:migrate -- --authorize-production` for production.
+
+**Tools**
+
+- List reminders from deadline events and narrow session checkpoint and replay lookups.
+- Read large source exports once per page and batch SQLite trace reads.
+
+**UI**
+
+- Reuse normalized node titles and types across successive connection searches.
+
 ## v0.67.5
 
 2026-12-16
