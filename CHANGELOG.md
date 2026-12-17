@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.8
+
+2026-12-16
+
+**UI**
+
+- Show Tbrain in the browser and clarify which MCP tools each launcher permission enables.
+
 ## v0.65.7
 
 2026-12-16

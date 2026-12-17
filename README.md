@@ -47,8 +47,9 @@ There are deliberately no node-delete or set-raw commands.
 
 ## Fusion bridge
 
-The local MCP server exposes `recall`, `read_evidence`, `list_reminders`, `get_node`, `remember`, `mark_complete`, and `read_write_receipt`.
-Its instructions tell compatible agents to query Fuzzy Brain automatically for questions about Tony's past, people, preferences, goals, deadlines, and unfinished work.
+The local Tbrain MCP server exposes `recall`, `read_evidence` and `get_node` alongside the archive tools.
+Setting `TBRAIN_MEMORY_ACCESS=read` in the trusted launcher adds `list_reminders` and `read_write_receipt`.
+Setting it to `write` also exposes `remember` and `mark_complete` for explicitly approved actions.
 For an approved memory write, create a UUID `request_id` before calling `remember` or `mark_complete`.
 Reuse that ID with identical arguments after an uncertain response and verify the committed result with `read_write_receipt`.
 See [the agent memory guide](docs/agents/memory-tools.md) for capture, source readback, and retry examples.

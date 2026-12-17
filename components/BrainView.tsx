@@ -177,7 +177,7 @@ export default function BrainView() {
       )}
 
       <header style={styles.header}>
-        <span style={{ letterSpacing: 4, fontSize: 13, opacity: 0.9 }}>FUZZY BRAIN</span>
+        <span style={{ letterSpacing: 4, fontSize: 13, opacity: 0.9 }}>Tbrain</span>
         <span style={{ fontSize: 11, opacity: 0.45 }}>
           {nodes.length} nodes / {edges.length} connections
         </span>
