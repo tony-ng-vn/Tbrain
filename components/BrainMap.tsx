@@ -168,7 +168,7 @@ export default function BrainMap({
           linkOpacity={0.35}
           linkLabel={(link) => {
             const e = link as BrainEdge;
-            return `<div style="color:#c9d4e3;font-size:12px;max-width:280px">${esc(e.why)}</div>`;
+            return `<div style="color:#c9d4e3;font-size:12px;max-width:280px">${esc(e.why)}${e.revision ? "..." : ""}</div>`;
           }}
           linkDirectionalParticles={staticLinks ? 0 : 1}
           linkDirectionalArrowLength={staticLinks ? 3 : 0}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { colorFor } from "@/lib/node-colors";
 import type { BrainEdge, BrainNode } from "@/components/types";
 
+import { FullReason, GraphDetail } from "@/components/GraphDetail";
 import { indexConnections } from "@/lib/graph-client";
 
 // The selected-node panel, shared by the face and map views so the two can never drift.
@@ -17,6 +18,19 @@ export default function NodeDetailPanel({
   nodes: BrainNode[];
 }) {
   const [showRaw, setShowRaw] = useState(false);
+  const story = ({ body, raw }: Pick<BrainNode, "body" | "raw">) => (
+    <>
+      <p style={{ fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap", opacity: 0.85 }}>
+        {body}
+      </p>
+      <button style={styles.rawToggle} onClick={() => setShowRaw((v) => !v)}>
+        {showRaw ? "hide the raw" : "see the raw"}
+      </button>
+      {showRaw && (
+        <p style={styles.rawBlock}>{raw}</p>
+      )}
+    </>
+  );
 
   return (
     <aside style={styles.panel}>
@@ -38,15 +52,9 @@ export default function NodeDetailPanel({
       <p style={{ fontSize: 11, opacity: 0.4, margin: 0 }}>
         {new Date(node.created_at).toLocaleDateString()}
       </p>
-      <p style={{ fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap", opacity: 0.85 }}>
-        {node.body}
-      </p>
-      <button style={styles.rawToggle} onClick={() => setShowRaw((v) => !v)}>
-        {showRaw ? "hide the raw" : "see the raw"}
-      </button>
-      {showRaw && (
-        <p style={styles.rawBlock}>{node.raw}</p>
-      )}
+      {node.revision ? (
+        <GraphDetail kind="node" id={node.id} revision={node.revision}>{story}</GraphDetail>
+      ) : story(node)}
       <Connections key={node.id} id={node.id} index={indexConnections(nodes, edges)} />
     </aside>
   );
@@ -82,19 +90,20 @@ function Connections({ id, index }: { id: string; index: ReturnType<typeof index
           <p style={{ fontSize: 13, margin: 0, color: other ? colorFor(other.type) : undefined }}>
             {direction} {other?.title ?? "(unknown node)"}
           </p>
-          <Reason text={edge.why} conflict={conflict} />
+          <Reason edge={edge} conflict={conflict} />
         </div>
       ))}
     </section>
   );
 }
 
-function Reason({ text, conflict }: { text: string; conflict: boolean }) {
+function Reason({ edge, conflict }: { edge: BrainEdge; conflict: boolean }) {
   const [open, setOpen] = useState(false);
-  const long = text.length > 240;
+  const text = edge.why;
+  const long = !!edge.revision || text.length > 240;
   return (
     <p style={{ fontSize: 12, color: conflict ? "#ffb4a8" : "#a4b3c9", margin: "4px 0 0", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
-      {long && !open ? text.slice(0, 240).replace(/[\uD800-\uDBFF]$/, "") + "... " : text}
+      {long && !open ? text.slice(0, 240).replace(/[\uD800-\uDBFF]$/, "") + "... " : <FullReason edge={edge} />}
       {long && <button style={styles.rawToggle} aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Show less" : "Full reason"}
       </button>}

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.63.0
+
+2026-12-16
+
+**Map**
+
+- Load full stories and long connection reasons only when opened and reject stale details.
+
 ## v0.62.2
 
 2026-12-16

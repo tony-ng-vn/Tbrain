@@ -4,10 +4,11 @@ export type GraphData = { nodes: BrainNode[]; edges: BrainEdge[] };
 
 const validators = new WeakMap<GraphData, string>();
 
-export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?: GraphData): Promise<GraphData> {
+export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?: GraphData, preview = true): Promise<GraphData> {
   const tag = previous && validators.get(previous);
   const res = await fetchImpl("/api/graph", {
-    cache: "no-store", ...(tag && { headers: { "If-None-Match": tag } }),
+    cache: "no-store",
+    headers: { ...(preview && { "X-Tbrain-View": "preview" }), ...(tag && { "If-None-Match": tag }) },
   });
   if (res.status === 304 && tag && previous) return previous;
   const data: unknown = await res.json();
@@ -21,9 +22,32 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?:
       || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
     throw new Error("invalid graph response");
   }
+  // A partial snapshot without detail versions cannot safely be expanded.
+  if (res.headers?.get("x-tbrain-view") === "preview" &&
+      (data.nodes.some(node => !node.revision) ||
+       data.edges.some(edge => edge.conflict != null && !edge.revision))) {
+    if (preview) return fetchGraphData(fetchImpl, undefined, false);
+    throw new Error("incomplete graph response");
+  }
   const next = res.headers?.get("etag");
   if (next) validators.set(data as GraphData, next);
   return data as GraphData;
+}
+
+export type Detail = { node: { raw: string; body: string }; edge: { why: string } };
+
+export async function fetchGraphDetail<K extends keyof Detail>(
+  kind: K, id: string, revision: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch,
+) {
+  const response = await fetchImpl(`/api/graph?${kind}=${encodeURIComponent(id)}`, { cache: "no-store", signal });
+  if (!response.ok) throw new Error("Could not read details. Try reloading the graph.");
+  const row = await response.json();
+  if (row?.id !== id || row.revision !== revision) throw new Error("Details changed. Reload the graph.");
+  const valid = kind === "node"
+    ? typeof row.body === "string" && typeof row.raw === "string"
+    : typeof row.why === "string";
+  if (!valid) throw new Error("Incomplete details.");
+  return row as Detail[K];
 }
 
 export type SavedNode = { node: BrainNode; edges: BrainEdge[] };
@@ -65,7 +89,7 @@ export function indexConnections(nodes: BrainNode[], edges: BrainEdge[]) {
 const idOf = (end: BrainEdge["source"]) => typeof end === "string" ? end : end.id;
 // Only the approved prefix used by recall denotes an explicit contradiction.
 const contradiction = (edge: BrainEdge) =>
-  idOf(edge.source) !== idOf(edge.target) && /^\s*contradicts\s*:\s*\S/i.test(edge.why);
+  idOf(edge.source) !== idOf(edge.target) && (edge.conflict ?? /^\s*contradicts\s*:\s*\S/i.test(edge.why));
 
 function buildIndex(nodes: BrainNode[], edges: BrainEdge[]) {
   type Row = { node?: BrainNode; links: BrainEdge[]; conflicts?: BrainEdge[] };
@@ -106,12 +130,12 @@ export function reuseGraph(previous: GraphData, next: GraphData): GraphData {
   const sameNodes = previous.nodes.length === next.nodes.length && next.nodes.every((n, i) => {
     const old = previous.nodes[i];
     return old.id === n.id && old.title === n.title && old.type === n.type &&
-      old.raw === n.raw && old.body === n.body && old.created_at === n.created_at;
+      old.raw === n.raw && old.revision === n.revision && old.body === n.body && old.created_at === n.created_at;
   });
   const sameEdges = previous.edges.length === next.edges.length && next.edges.every((e, i) => {
     const old = previous.edges[i];
     return old.id === e.id && old.source === e.source && old.target === e.target &&
-      old.why === e.why && old.created_at === e.created_at;
+      old.why === e.why && old.revision === e.revision && old.conflict === e.conflict && old.created_at === e.created_at;
   });
   if (sameNodes && sameEdges) return previous;
   return { nodes: sameNodes ? previous.nodes : next.nodes, edges: sameEdges ? previous.edges : next.edges };
