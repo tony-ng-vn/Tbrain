@@ -1058,3 +1058,64 @@ test("personal history reorders only deep hybrid citations beyond forty, includi
     assert.deepEqual(await pages(past,20,extra),await pages(ordinary,20,extra));
   }
 });
+
+test("deep history admits a weaker user opening only with a matching turn and a free slot",async t=>{
+  const {db,packet,options}=await setup(t,9);
+  const vector=x=>[x,Math.sqrt(1-x*x),...Array(766).fill(0)];
+  const embed=(id,x)=>db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+    [JSON.stringify(vector(x)),id]);
+  const deps={cache:new Map(),embedQuery:async()=>vector(1),scorePassages:async(_,texts)=>texts.map(()=>0)};
+  async function pages(limit,extra={}) {
+    const ids=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(db.client,"brain_dev",{
+        query:"Did I buy quartz samples?",mode:"hybrid",limit,per_episode:12,offset,rerank:true,...extra,
+      },deps);
+      ids.push(...page.hits.map(h=>h.id));
+      offset=page.next_offset;
+      assert.ok(offset===null || (offset===ids.length && offset<=90));
+    } while (offset!==null);
+    assert.equal(new Set(ids).size,ids.length);
+    return ids;
+  }
+  const openings=[];
+  for (let i=0;i<10;i++) {
+    packet.source_key="opening-"+i;
+    packet.messages.forEach((m,j)=>{
+      m.text=j ? "buy quartz samples" : "a new collection";
+      m.at=j ? "2026-09-25T00:00:00Z" : "2026-09-24T00:00:00Z";
+    });
+    const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    openings.push(ids[0]);
+    await embed(ids[0],i===2 ? 0.31 : 0.41);
+    if (i!==1) await embed(ids[2],0.6);
+    if (i===0) assert.equal((await pages(20)).length,8);
+  }
+  const control=await pages(20,{query:"I buy quartz samples"});
+  const ranked=await pages(20);
+  assert.equal(control.length,80);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual(ranked.filter(id=>openings.includes(id)).sort(),[openings[0],...openings.slice(3)].sort());
+  assert.deepEqual(ranked.filter(id=>!openings.includes(id)).sort(),[...control].sort());
+  assert.deepEqual(await pages(13),ranked);
+  assert.deepEqual(await pages(17,{source_id:packet.source_id}),ranked);
+  assert.deepEqual((await pages(20,{from:"2026-09-25T00:00:00Z"})).sort(),[...control].sort());
+  for (const extra of [{per_episode:8},{role:"assistant"},{rerank:false},{source_id:randomUUID()}]) {
+    assert.ok(!(await pages(20,extra)).some(id=>openings.includes(id)));
+  }
+  // A speaker label on its own does not establish authorship.
+  for (const reason of [null,"sensitive"]) {
+    const source=reason
+      ? (await db.client.query("insert into brain_dev.sources(kind,label) values('codex_session',$1) returning id",[randomUUID()])).rows[0].id
+      : packet.source_id;
+    const quote=reason ? "[REDACTED:sensitive]" : "Someone else";
+    const raw=quote+" buy quartz samples";
+    const {rows:[{id}]}=await db.client.query("insert into brain_dev.episodes(source_id,raw) values($1,$2) returning id",[source,raw]);
+    const opening=randomUUID();
+    await db.client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset,redaction_reason,embedding)
+      values ($1,$2,$3,'tony',0,$4,$5,$6), ($7,$2,'buy quartz samples','assistant',$8,$9,null,$10)`,
+    [opening,id,quote,quote.length,reason,JSON.stringify(vector(0.41)),randomUUID(),quote.length+1,raw.length,JSON.stringify(vector(0.7))]);
+    assert.ok(!(await pages(20)).includes(opening));
+  }
+});

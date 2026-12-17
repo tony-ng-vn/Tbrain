@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.96.0
+
+2026-12-17
+
+**API**
+
+- Include a weaker opening user message after forty results on deep personal history searches when another turn in the same conversation matches strongly.
+- Require a verified user role and a free citation slot while preserving the first forty results and all existing filters.
+
+**Tools**
+
+- Compare every returned citation against the previous reader and check that new openings preserve the order of earlier matches.
+
+**Docs**
+
+- Report the change in supporting-message coverage and the cost of retrieving later pages.
+
 ## v0.95.0
 
 2026-12-17
