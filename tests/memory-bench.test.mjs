@@ -282,3 +282,19 @@ test("remaining context recovers complete sets at ten with a precision cost",asy
   assert.equal(pages.length,113);
   assert.equal(pages.reduce((n,r)=>n+r.neighbors.length,0),380);
 });
+
+test("pooled ConvoMem targets separate current evidence, history and cross-persona errors",()=>{
+  const rows=load("pooled");
+  assert.equal(rows.length,7);
+  const list=goals().filter(r=>r.group.startsWith("ConvoMem pooled "));
+  assert.equal(list.length,98);
+  for (const {reference,tbrain} of rows) {
+    assert.deepEqual(Object.keys(reference),Object.keys(tbrain));
+    for (const scores of [reference,tbrain]) for (const value of Object.values(scores)) assert.ok(value>=0 && value<=1);
+  }
+  const goal=(task,key)=>list.find(g=>g.group==="ConvoMem pooled "+task && g.metric===key).goal;
+  assert.equal(goal("changing_evidence","hit_rate_at_10"),72.5);
+  assert.equal(goal("changing_evidence_history","hit_rate_at_10"),90);
+  assert.equal(goal("overall","mean_foreign_persona_fraction_at_50"),17.7);
+  assert.equal(Math.round(goal("overall","hit_rate_at_10")*3.6),284);
+});

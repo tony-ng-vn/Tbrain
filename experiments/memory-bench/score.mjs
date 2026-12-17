@@ -54,6 +54,14 @@ export function goals() {
     if (previous?.best===value) { previous.names.push(name); return; }
     groups.set(key,{group,metric,names:[name],best:value,goal:+target(value,kind).toFixed(9),kind});
   }
+  for (const {task,n,reference} of load("pooled")) {
+    for (const [metric,rate] of Object.entries(reference)) {
+      // Exact hit counts prevent six-place rounding from shifting an integer target.
+      const value=metric.startsWith("hit_rate_") ? Math.round(rate*n)/n : rate;
+      record("ConvoMem pooled "+task,metric,"memsystem-pi Qwen3-Embedding-4B",100*value,
+        metric.startsWith("mean_foreign_persona_") ? "lower" : "score");
+    }
+  }
   for (const row of load("aml")) {
     for (const [key,value] of Object.entries(row.values)) {
       record("AML2 "+row.board.split("-")[1],key,row.id,value);
