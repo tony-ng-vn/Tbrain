@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.0
+
+2026-12-16
+
+**Map**
+
+- Fetch newly appended graph rows after verifying both prefixes against one database snapshot.
+
 ## v0.65.9
 
 2026-12-16

@@ -8,7 +8,7 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?:
   const tag = previous && validators.get(previous);
   const res = await fetchImpl("/api/graph", {
     cache: "no-store",
-    headers: { ...(preview && { "X-Tbrain-View": "preview" }), ...(tag && { "If-None-Match": tag }) },
+    headers: { ...(preview && { "X-Tbrain-View": "preview" }), ...(tag && { "If-None-Match": tag, "X-Tbrain-Since": tag }) },
   });
   if (res.status === 304 && tag && previous) return previous;
   const data: unknown = await res.json();
@@ -29,9 +29,22 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?:
     if (preview) return fetchGraphData(fetchImpl, undefined, false);
     throw new Error("incomplete graph response");
   }
-  const next = res.headers?.get("etag");
-  if (next) validators.set(data as GraphData, next);
-  return data as GraphData;
+  let next = res.headers?.get("etag");
+  let graph = data as GraphData;
+  if ("from" in data || "to" in data) {
+    if (!previous || !tag || !("from" in data) || data.from !== tag ||
+        !("to" in data) || typeof data.to !== "string" || !data.to) {
+      if (previous) return fetchGraphData(fetchImpl);
+      throw new Error("invalid graph base");
+    }
+    next = data.to;
+    graph = {
+      nodes: graph.nodes.length ? previous.nodes.concat(graph.nodes) : previous.nodes,
+      edges: graph.edges.length ? previous.edges.concat(graph.edges) : previous.edges,
+    };
+  }
+  if (next) validators.set(graph, next);
+  return graph;
 }
 
 export type Detail = { node: { raw: string; body: string }; edge: { why: string } };

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 
 // Separate the two UTF-8 strings with a byte PostgreSQL text cannot contain.
@@ -58,4 +59,36 @@ export async function readGraph(db: Pick<Pool, "query">, preview = false): Promi
     ) graph
   `, [preview, conflictPattern]);
   return rows[0].graph;
+}
+
+// The database emits two arrays of objects in a fixed order. Quotes in user
+// strings are escaped, so they cannot match the unescaped field boundary.
+// Verify both prefixes from the same database snapshot. No server-side history,
+// tracking triggers or assumptions about transaction commit order are needed.
+const start = '{"nodes":[', middle = '],"edges":[', end = ']}';
+const digest = (text: string) => createHash("sha256").update(text).digest("base64url");
+
+export function graphSnapshot(json: string, since: string | null, validator: string | null = null, preview = true) {
+  const cut = preview && json.startsWith(start) && json.endsWith(end) ? json.indexOf(middle) : -1;
+  const nodes = cut < 0 ? "" : json.slice(start.length, cut);
+  const edges = cut < 0 ? "" : json.slice(cut + middle.length, -end.length);
+  const tag = '"' + digest(json) + (cut < 0 ? "" : "." + nodes.length + "." + edges.length) + '"';
+  const headers = new Headers({ "Cache-Control": "private, no-store", Vary: "X-Tbrain-View, X-Tbrain-Since",
+    ETag: tag, "Content-Type": "application/json" });
+  if (preview) headers.set("X-Tbrain-View", "preview");
+  if (tag === validator) return new Response(null, { status: 304, headers });
+
+  const prior = cut >= 0 && since && /^"([\w-]{43})\.(\d{1,10})\.(\d{1,10})"$/.exec(since);
+  if (prior) {
+    const n = Number(prior[2]), e = Number(prior[3]);
+    if (n <= nodes.length && e <= edges.length &&
+        digest(start + nodes.slice(0, n) + middle + edges.slice(0, e) + end) === prior[1]) {
+      // A delta is not the representation identified by the full ETag.
+      headers.delete("ETag");
+      const base = JSON.stringify({ from: prior[0], to: tag });
+      const added = start + nodes.slice(n ? n + 1 : 0) + middle + edges.slice(e ? e + 1 : 0) + end;
+      return new Response(base.slice(0, -1) + "," + added.slice(1), { headers });
+    }
+  }
+  return new Response(json, { headers });
 }

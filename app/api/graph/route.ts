@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { pool } from "@/lib/db";
-import { readGraph, readGraphDetail } from "@/lib/read-graph";
+import { graphSnapshot, readGraph, readGraphDetail } from "@/lib/read-graph";
 
 export async function GET(request: Request) {
   try {
@@ -18,10 +17,8 @@ export async function GET(request: Request) {
     }
     const preview = request.headers.get("x-tbrain-view") === "preview";
     const json = await readGraph(pool, preview);
-    const tag = '"' + createHash("sha256").update(json).digest("base64url") + '"';
-    const snapshot = { ...headers, ETag: tag, ...(preview && { "X-Tbrain-View": "preview" }) };
-    if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers: snapshot });
-    return new Response(json, { headers: { ...snapshot, "Content-Type": "application/json" } });
+    return graphSnapshot(json, preview ? request.headers.get("X-Tbrain-Since") : null,
+      request.headers.get("if-none-match"), preview);
   } catch {
     return Response.json({ error: "Could not read the graph." }, { status: 503 });
   }
