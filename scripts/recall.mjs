@@ -73,11 +73,6 @@ const EDGE_HOP_SCALE = 0.35;
 const isStrongHit = c => c.strongLex;
 const compareMatchPriority = (a, b) => Number(Boolean(b.exactTitle)) - Number(Boolean(a.exactTitle)) || Number(isStrongHit(b)) - Number(isStrongHit(a));
 
-// Recall asks one profile of the shared weighting rules: the query-dependent
-// one the bench measured. The fixed-weight profiles exist only as bench
-// baselines and have no product meaning.
-const PROFILE = { weighting: "query-dependent" };
-
 function clip(text, max) {
   return text.length > max ? `${text.slice(0, max)} ...` : text;
 }
@@ -115,7 +110,7 @@ async function loadQueryVocab(client, tables, question) {
   const { terms } = tokenize(question);
   const content = [...new Set(terms.filter((t) => !STOPWORDS.has(t) && !/^\d+$/.test(t)))]
     .slice(0, MAX_QUERY_TERMS);
-  if (content.length === 0) return { totalDocs: 1, df: new Map(), stem };
+  if (content.length === 0) return { totalDocs: 1, df: new Map() };
 
   const now = Date.now();
   const entries = [];
@@ -160,7 +155,7 @@ async function loadQueryVocab(client, tables, question) {
     const key = stem(entry.term);
     df.set(key, Math.max(df.get(key) ?? 0, entry.df));
   }
-  return { totalDocs, df, stem };
+  return { totalDocs, df };
 }
 
 // The calendar parser and ordering use UTC, regardless of the DB session zone.
@@ -392,7 +387,7 @@ async function findCandidates(client, tables, question, notes, scope, vocab, tra
   const features = parseQueryFeatures(question, vocab, cfg);
   const explicitDates = Boolean(scope.from || scope.until);
   if (explicitDates) features.dateRange = { from: scope.from, to: scope.until };
-  const weights = laneWeights(features, PROFILE, cfg);
+  const weights = laneWeights(features, cfg);
 
   const contentTerms = [...new Set(features.terms.filter((t) => !STOPWORDS.has(t)))].slice(0, MAX_QUERY_TERMS);
   const orQuery = contentTerms.map(quoteLexeme).join(" | ") || null;
@@ -645,11 +640,11 @@ async function findCandidates(client, tables, question, notes, scope, vocab, tra
   // Normalize reciprocal ranks within this page. Only observable text
   // matches and known dates affect the final order.
   const peak = Math.max(0,...shortlist.map(c=>c.rrf));
+  const from=Date.parse(features.dateRange.from);
+  const to=Date.parse(features.dateRange.to);
   for (const c of shortlist) {
     const f=c.features;
     const time=Date.parse(f.occurredAt);
-    const from=Date.parse(features.dateRange.from);
-    const to=Date.parse(features.dateRange.to);
     const distance=time<from ? from-time : time>to ? time-to : 0;
     f.dateFit=Number.isFinite(time) && (Number.isFinite(from)||Number.isFinite(to))
       ? Math.pow(0.5,distance/(365.25*86400000)) : 0;
@@ -672,7 +667,7 @@ async function findCandidates(client, tables, question, notes, scope, vocab, tra
     if (edge.target !== edge.source) visible.get(edge.target)?.push(edge);
   }
   if (trace) trace.candidates = candidates;
-  return { hits, features, weights, span, explicitDates, incomplete };
+  return { hits, span, explicitDates, incomplete };
 }
 
 function explicitConflict(edge) {

@@ -51,11 +51,10 @@ test("a month needs an explicit date context", () => {
 
 test("product weighting: a typo query up-weights trigram, a long query keeps both text lanes", () => {
   const vocab = { totalDocs: 451, df: new Map([["kayak", 2], ["stair", 3]]) };
-  const profile = { weighting: "query-dependent" };
 
   const typo = parseQueryFeatures("tangerin kayk velvt stares", vocab, retrievalDefaults);
   assert.equal(typo.typoSuspect, true);
-  assert.ok(laneWeights(typo, profile, retrievalDefaults).trigram > 1);
+  assert.ok(laneWeights(typo, retrievalDefaults).trigram > 1);
 
   // Nine terms, most of them absent from the vocabulary: reworded, not mistyped.
   const para = parseQueryFeatures(
@@ -67,7 +66,6 @@ test("product weighting: a typo query up-weights trigram, a long query keeps bot
 
   const weights = laneWeights(
     parseQueryFeatures("could somebody remind me what the arrangement about the porch swing was", vocab, retrievalDefaults),
-    profile,
     retrievalDefaults,
   );
   assert.ok(weights.and > 0 && weights.or > 0);
@@ -80,5 +78,5 @@ test("the rare-term floor is reachable at brain scale", () => {
   const vocab = { totalDocs: 451, df: new Map([["walnut", 2], ["desk", 40]]) };
   const qf = parseQueryFeatures("walnut desk", vocab, retrievalDefaults);
   assert.deepEqual(qf.rareTerms, ["walnut"]);
-  assert.ok(laneWeights(qf, { weighting: "query-dependent" }, retrievalDefaults).and > 1);
+  assert.ok(laneWeights(qf, retrievalDefaults).and > 1);
 });

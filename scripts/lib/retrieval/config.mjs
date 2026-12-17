@@ -5,9 +5,8 @@ export const retrievalDefaults = {
 
   weighting: {
     base: { and: 1.0, or: 1.0, trigram: 0.0 },
-    rareTermBoost: { and: 1.8, trigram: 0.0 },
+    rareTermBoost: 1.8,
     typoBoost: { trigram: 1.5, and: -0.8 },
-    entityBoost: { and: 2.0 },
     rareIdfFloor: 5.0,
     oovRatioFloor: 0.34,
     typoMaxTerms: 6,
