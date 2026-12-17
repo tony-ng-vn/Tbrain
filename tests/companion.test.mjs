@@ -112,95 +112,66 @@ test("extractDrafts strips a connection with a blank why instead of offering it"
   assert.equal(drafts[0].connections.length, 0);
 });
 
-test("a new session spawns claude default-closed: empty tool set, no slash commands, static instructions aboard", async () => {
-  let seen;
-  const execFn = async (cmd, args, opts) => {
-    seen = { cmd, args, opts };
-    return { stdout: okPayload("hey") };
-  };
-
-  const result = await runCompanionTurn(
-    { message: "hello" },
-    { execFn, systemPrompt: () => "SYSTEM-MARKER" },
-  );
-
+async function captureTurn(message, sessionId) {
+  let call;
+  const result = await runCompanionTurn({ message, sessionId }, {
+    systemPrompt: () => "SYSTEM-MARKER",
+    execFn: async (cmd, args, opts) => {
+      call = { cmd, args, env: opts.env };
+      return { stdout: okPayload("hey", sessionId ?? args[args.indexOf("--session-id") + 1]) };
+    },
+  });
   assert.equal(result.ok, true);
-  assert.equal(seen.cmd, "claude");
-  assert.ok(seen.args.includes("--print"));
-  assert.ok(seen.args.includes("--session-id"), "a new session must pin its id");
-  assert.ok(!seen.args.includes("--resume"));
-  assert.equal(seen.args[seen.args.indexOf("--append-system-prompt") + 1], "SYSTEM-MARKER");
-  // The sandbox: an empty tool set (default-closed), no slash commands, no
-  // user settings, no MCP servers.
-  assert.equal(seen.args[seen.args.indexOf("--tools") + 1], "", "--tools must be empty");
-  assert.ok(seen.args.includes("--disable-slash-commands"), "slash commands must be off");
-  assert.ok(seen.args.includes("--strict-mcp-config"), "MCP servers must not leak in");
-  assert.equal(seen.args[seen.args.indexOf("--setting-sources") + 1], "project");
-  // No deny-list flag survives -- the sandbox is an allow-list now.
-  assert.ok(!seen.args.includes("--disallowedTools"), "deny-list must be gone");
-});
+  return { ...call, id: result.sessionId };
+}
 
-test("the message rides after a -- terminator so a leading dash cannot become a flag", async () => {
-  let seen;
-  const execFn = async (_cmd, args) => {
-    seen = args;
-    return { stdout: okPayload("ok") };
-  };
-
-  await runCompanionTurn({ message: "--dangerously-skip-permissions" }, { execFn, systemPrompt: () => "" });
-  const dashDash = seen.indexOf("--");
-  assert.ok(dashDash !== -1, "a -- terminator must be present");
-  assert.equal(seen[seen.length - 1], "--dangerously-skip-permissions", "message must be the last arg");
-  assert.equal(seen.indexOf("--dangerously-skip-permissions"), seen.length - 1, "message must appear only as the positional");
-});
-
-test("the subprocess env is stripped of the database credential", async () => {
-  const priorUrl = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = "postgres://secret:secret@host/db";
-  try {
-    let seenEnv;
-    const execFn = async (_cmd, _args, opts) => {
-      seenEnv = opts.env;
-      return { stdout: okPayload("ok") };
-    };
-    await runCompanionTurn({ message: "hi" }, { execFn, systemPrompt: () => "" });
-    assert.ok(seenEnv, "an env must be passed explicitly");
-    assert.equal(seenEnv.DATABASE_URL, undefined, "DATABASE_URL must never reach the child");
-    assert.equal(seenEnv.PATH, process.env.PATH, "the rest of the env is inherited so claude can run");
-  } finally {
-    if (priorUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = priorUrl;
+test("a new session runs with static instructions, no tools, slash commands or user settings", async () => {
+  const { cmd, args } = await captureTurn("hello");
+  assert.equal(cmd, "claude");
+  for (const flag of ["--print", "--session-id", "--disable-slash-commands", "--strict-mcp-config"]) {
+    assert.ok(args.includes(flag), flag);
+  }
+  for (const flag of ["--resume", "--disallowedTools"]) assert.ok(!args.includes(flag), flag);
+  for (const [flag, value] of [["--append-system-prompt", "SYSTEM-MARKER"], ["--tools", ""], ["--setting-sources", "project"]]) {
+    assert.ok(args.includes(flag), flag);
+    assert.equal(args[args.indexOf(flag) + 1], value, flag);
   }
 });
 
-test("a resumed session must be one this route minted, and skips the system prompt", async () => {
-  let seen;
-  const execFn = async (_cmd, args) => {
-    seen = args;
-    return { stdout: okPayload("welcome back", "minted-1") };
-  };
+test("a leading dash stays positional and appears only once", async () => {
+  const message = "--dangerously-skip-permissions";
+  const { args } = await captureTurn(message);
+  assert.deepEqual(args.slice(-2), ["--", message]);
+  assert.equal(args.indexOf(message), args.length - 1);
+});
 
-  // An id we never issued is refused, and never spawns.
-  let spawned = false;
-  const rejects = await runCompanionTurn(
-    { message: "hi again", sessionId: "forged-id" },
-    {
-      execFn: async () => {
-        spawned = true;
-        return { stdout: okPayload("x") };
-      },
-    },
-  );
-  assert.equal(rejects.ok, false);
-  assert.equal(spawned, false, "a forged resume id must not spawn a process");
+test("the companion inherits PATH without the database credential", async t => {
+  const prior = process.env.DATABASE_URL;
+  t.after(() => {
+    if (prior === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prior;
+  });
+  process.env.DATABASE_URL = "postgres://secret:secret@host/db";
+  const { env } = await captureTurn("hi");
+  assert.equal(env.DATABASE_URL, undefined);
+  assert.equal(env.PATH, process.env.PATH);
+});
 
-  // Mint one, then resume it.
-  const first = await runCompanionTurn({ message: "hello" }, { execFn, systemPrompt: () => "S" });
-  assert.equal(first.ok, true);
-  const resumed = await runCompanionTurn({ message: "again", sessionId: first.sessionId }, { execFn });
-  assert.equal(resumed.ok, true);
-  assert.equal(seen[seen.indexOf("--resume") + 1], first.sessionId);
-  assert.ok(!seen.includes("--append-system-prompt"), "resume should retain the static instructions");
+for (const input of [{ message: "   " }, { message: "hi again", sessionId: "forged-id" }]) {
+  test("reject before spawning for " + (input.sessionId ? "a forged session" : "empty text"), async () => {
+    let spawned = false;
+    const result = await runCompanionTurn(input, { execFn: async () => { spawned = true; } });
+    assert.equal(result.ok, false);
+    assert.equal(spawned, false);
+  });
+}
+
+test("a minted session resumes without repeating the system prompt", async () => {
+  const { id } = await captureTurn("hello");
+  const { args } = await captureTurn("again", id);
+  assert.ok(args.includes("--resume"));
+  assert.equal(args[args.indexOf("--resume") + 1], id);
+  assert.ok(!args.includes("--append-system-prompt"));
 });
 
 test("a second turn while one is running comes back busy instead of racing", async () => {
@@ -221,45 +192,17 @@ test("a second turn while one is running comes back busy instead of racing", asy
   assert.equal(result.ok, true);
 });
 
-test("failures translate to safe messages: timeout, missing binary, usage limit", async () => {
-  const timeout = await runCompanionTurn(
-    { message: "hi" },
-    { execFn: async () => { throw { code: "ETIMEDOUT" }; }, systemPrompt: () => "" },
-  );
-  assert.equal(timeout.ok, false);
-  assert.match(timeout.error, /too long/);
-
-  const missing = await runCompanionTurn(
-    { message: "hi" },
-    { execFn: async () => { throw { code: "ENOENT" }; }, systemPrompt: () => "" },
-  );
-  assert.equal(missing.ok, false);
-  assert.match(missing.error, /claude command/);
-
-  const limit = await runCompanionTurn(
-    { message: "hi" },
-    {
-      execFn: async () => {
-        throw { code: 1, stderr: "Claude AI usage limit reached|1234567890" };
-      },
+for (const [code, expected] of [["ETIMEDOUT", /too long/], ["ENOENT", /claude command/], [1, /usage limit/i]]) {
+  test("the companion hides provider details for " + code, async () => {
+    const result = await runCompanionTurn({ message: "hi" }, {
       systemPrompt: () => "",
-    },
-  );
-  assert.equal(limit.ok, false);
-  assert.match(limit.error, /usage limit/i);
-  assert.ok(!limit.error.includes("1234567890"), "raw stderr must not leak");
-});
-
-test("an empty message never spawns a process", async () => {
-  let spawned = false;
-  const execFn = async () => {
-    spawned = true;
-    return { stdout: okPayload("x") };
-  };
-  const result = await runCompanionTurn({ message: "   " }, { execFn });
-  assert.equal(result.ok, false);
-  assert.equal(spawned, false);
-});
+      execFn: async () => { throw { code, stderr: (code === 1 ? "Claude AI usage limit reached|" : "") + "1234567890" }; },
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.error, expected);
+    assert.ok(!result.error.includes("1234567890"));
+  });
+}
 
 const draftReply = raw => "My suggestion.\n```brain-node\n" + JSON.stringify({
   title: "A thought", raw, connections: [{ targetId: NODE.id, why: "because", approved: true }],
