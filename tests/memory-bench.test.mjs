@@ -1503,3 +1503,23 @@ test("repeat timing compares all pages against the pinned wide order and read si
   ]) assert.throws(()=>resumeSummary(a.with(i,{...row,...patch}),b));
   assert.throws(()=>resumeSummary(a,a));
 });
+
+test("user index timings require complete alternating search pairs and stable responses",async()=>{
+  const {userIndexSummary}=await import("../experiments/memory-bench/compare-user-index.mjs");
+  const rows=load("user-index");
+  const summary=userIndexSummary(rows);
+  const controls=load("user-index-controls");
+  assert.deepEqual(userIndexSummary(controls,true).map(r=>r.key),["assistant","unfiltered"]);
+  for (const row of controls) assert.equal(row.digest,rows.find(r=>r.key===row.key).digest);
+  assert.throws(()=>userIndexSummary(rows,true));
+  assert.equal(summary.length,9);
+  assert.ok(summary.every(r=>r.n===36));
+  const i=rows.findIndex(r=>r.run===1 && r.key==="blend");
+  const row=rows[i];
+  for (const invalid of [
+    {first:1-row.first},{run:3},{ms:[0,10]},{digest:"a".repeat(64)},{key:"literal"},
+  ]) assert.throws(()=>userIndexSummary(rows.with(i,{...row,...invalid})));
+  assert.throws(()=>userIndexSummary(rows.slice(1)));
+  const warm=rows.map(r=>r.run===-1?{...r,ms:[1e8,1e8]}:r);
+  assert.deepEqual(userIndexSummary(warm),summary);
+});

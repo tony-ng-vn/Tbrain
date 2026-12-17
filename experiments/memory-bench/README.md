@@ -6,6 +6,7 @@ There are 542 external result rows, including variants and controls, with 9,128 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [the optional user index](user-index.md) for role-filtered search costs on ten million passages.
 See [reusing passage candidates](resume.md) for the cost of repeating and continuing a short page.
 See [wide passage search](wide-passages.md) for the coverage and latency tradeoff when scoring up to twenty messages.
 See [supporting citations](support.md) for gains and losses from prioritizing the same speaker and deferring weak trailing passages.
