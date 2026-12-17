@@ -288,12 +288,14 @@ export async function searchArchive(client, schema, input) {
   const t=tables(schema);
   const roleSql = evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
     speaker: "r.speaker", archiveId: "m.archive_id" });
-  // Apply the role before pagination. Only the page plus its lookahead
-  // needs the original archive for attribution.
+  // Discard impossible speakers before ranking. A legacy user may be "tony".
+  // Keep the full provenance check below: unknown roles can have any speaker.
+  const speakerFilter = role && role !== "unknown"
+    ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
   const sql = projection => `with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${t.evidence} e
-      where e.fts @@ websearch_to_tsquery('english',$1)
+      where e.fts @@ websearch_to_tsquery('english',$1) ${speakerFilter}
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)
         and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))

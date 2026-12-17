@@ -65,8 +65,10 @@ test("retrieval identifies conversation fragments consistently without inventing
         assert.equal(hit.archive_provenance, "unavailable");
       }
     }
-    const users = await searchArchive(db, "brain_dev", { query: marker, role: "user" });
-    assert.deepEqual(users.hits.map(hit => hit.id).sort(), specs.filter(spec => spec.role === "user").map(spec => spec.id).sort());
+    for (const role of ["user", "assistant", "unknown", "other", "tool", "system"]) {
+      const page = await searchArchive(db, "brain_dev", { query: marker, role });
+      assert.deepEqual(page.hits.map(hit => hit.id).sort(), specs.filter(spec => spec.role === role).map(spec => spec.id).sort());
+    }
   });
 });
 
