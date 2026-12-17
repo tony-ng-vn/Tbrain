@@ -1359,3 +1359,29 @@ test("agent probes keep judgment, costs, and citation coverage separate",async()
     assert.throws(()=>probeSummary(rows.with(0,{...row,passages:{...hit,...change}})));
   }
 });
+
+test("named speaker replays require all questions, complete permutations and matched probe pages",async()=>{
+  const {namedSummary,namedProbes}=await import("../experiments/memory-bench/compare-named.mjs");
+  const rows=load("named");
+  const summary=namedSummary(rows);
+  const overall=summary.filter(r=>r.group==="all");
+  assert.ok(overall.every(r=>r.n===1540));
+  assert.deepEqual(overall.map(r=>[r.limit,r.before,r.after]).slice(0,3),[
+    [1,544,735],[2,576,733],[5,775,903],
+  ]);
+  const page=overall.find(r=>r.limit==="page");
+  assert.deepEqual([page.before,page.after,page.gains,page.losses,page.medianBefore,page.medianAfter],
+    [884,898,74,60,483,279]);
+  assert.ok(summary.filter(r=>r.limit===10).every(r=>r.gains===0 && r.losses===0));
+  assert.throws(()=>namedSummary(rows.slice(1)));
+  const first=rows[0];
+  for (const invalid of [{category:5},{matches:[0,0]},{chars:[-1]},{current:[0,first.current[1]]},
+    {old:[1,Array(10).fill(0)]}]) {
+    assert.throws(()=>namedSummary(rows.with(0,{...first,...invalid})));
+  }
+  const replay=load("named-probes");
+  const brief=namedProbes(rows,replay).find(r=>r.name==="brief");
+  assert.deepEqual([brief.any,brief.all,brief.missing,brief.tokenMedian],[68,57,2,312]);
+  const bad={...replay[0],brief:{...replay[0].brief,ids:[]}};
+  assert.throws(()=>namedProbes(rows,replay.with(0,bad)));
+});

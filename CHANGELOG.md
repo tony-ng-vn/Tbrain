@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.112.0
+
+2026-12-17
+
+**API**
+
+- Rank brief passage results for questions that name a speaker using first-person language and distinctive topic words.
+- Allow more supporting turns on the first page for list and comparison questions while keeping the full set of ten accessible by offset.
+
+**Tools**
+
+- Compare brief search across all ten timestamped LoCoMo histories and check the shared questions against the Agent Memory Bench replay.
+
+**Docs**
+
+- Explain name matching, context size and the evidence deferred to later pages.
+
+---
+
 ## v0.111.1
 
 2026-12-17

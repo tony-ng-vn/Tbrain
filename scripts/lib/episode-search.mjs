@@ -279,10 +279,58 @@ export const BRIEF_DEPTH = 10;
 const reply = /^(?:yeah|yes|right|okay|ok|sure|absolutely|definitely|exactly|it|that|no|true|totally|of course|well)\b/i;
 const update = /\b(?:instead|now|actually|update|no longer|change\w*|just|cancel\w*|moved|switch\w*|different|going to|reschedul\w*|new|recent\w*)\b/i;
 
+// Use only names visible on the returned citation. In portable archives
+// evidence.speaker holds a role, and a quote can mention anyone.
+const roleLabel = /^(?:user|assistant|system|tool|developer|unknown)$/i;
+const nameWords = text => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+// A list, comparison or hypothetical can depend on several turns even
+// when one message scores well above the next.
+const broadQuestion = /\b(?:would|could|might|likely|many|both|different|all|list|multiple|recently|usually|over time|how (?:has|have)|(?:what|which) (?:\w+ )?\w{3,}s)\b/i;
+
+function namedBrief(rows,query) {
+  const question=" "+nameWords(query).join(" ")+" ";
+  const names=new Set();
+  const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
+    const label=row.source_locator?.startsWith("tbrain:") ? row.message?.speaker : row.speaker;
+    const words=nameWords(label??"");
+    const name=words.join(" ");
+    const named=words.length>0 && !roleLabel.test(name) && question.includes(" "+name+" ") && episodeTerms(name).length>0;
+    if (named) for (const word of words) names.add(word);
+    return {row,named};
+  });
+  if (!names.size) return null;
+
+  // Names often recur across the shortlist. Prefer distinctive topic
+  // words and first-person statements over the usual vocabulary bonus.
+  const terms=episodeTerms(query).filter(term=>!names.has(term));
+  const texts=head.map(({row})=>new Set(episodeTerms(row.quote.slice(0,700))));
+  const weights=terms.map(term=>{
+    const count=texts.filter(text=>text.has(term)).length;
+    return Math.log((head.length+1)/(count+1))/terms.length;
+  });
+  const ranked=head.map(({row,named},i)=>{
+    const topic=terms.reduce((sum,term,j)=>sum+(texts[i].has(term)?weights[j]:0),0);
+    const personal=/\b(i|my|me|mine|we|our|us)\b/i.test(row.quote.slice(0,700));
+    const score=row.passage_score - 0.16*Math.min(row.vocabulary,24)/24
+      + (named?0.02:0) + (personal?0.09:0) + 0.08*topic;
+    return {row,score};
+  }).sort((a,b)=>b.score-a.score);
+  // Keep the entire ranking for paging.
+  const best=ranked[0].score;
+  const margin=broadQuestion.test(query) ? 0.20 : 0.08;
+  const end=ranked.findIndex(hit=>best-hit.score>margin);
+  return {rows:[...ranked.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],firstPageSize:end<0?null:end};
+}
+
 // A score gap can reflect missing vectors. Only shorten a page when
 // every keyword candidate has one. Never displace hits past the prefix.
 export function briefPassages(rows,query,intent) {
   if (rows.length<2 || rows[0].gap!==0) return {rows,firstPageSize:null};
+  if (intent==="neutral") {
+    const page=namedBrief(rows,query);
+    if (page) return page;
+  }
   const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
     const text=row.quote.slice(0,700).replace(/^(?:User|Assistant):\s*/i,"");
     const score=row.passage_score + 0.003*Math.min(40,row.vocabulary)
