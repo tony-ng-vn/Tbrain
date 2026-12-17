@@ -4,6 +4,20 @@ Changes to Tbrain.
 
 ---
 
+## v0.137.0
+
+2026-12-17
+
+**Data**
+
+- Offer a compact keyword index for archives with repeated words in longer passages.
+  It indexes fewer words while keeping the original scoring and citation rules.
+
+**Tools**
+
+- Build this alternative with `npm run search:compact-keyword-index` and enable it with `TBRAIN_COMPACT_KEYWORDS=1`.
+  Existing index installations and default settings stay unchanged.
+
 ## v0.136.0
 
 2026-12-17

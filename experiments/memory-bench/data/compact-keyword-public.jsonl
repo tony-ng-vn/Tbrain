@@ -1,0 +1,6 @@
+{"name":"keyword-search","build_ms":369.03}
+{"name":"compact-keyword","build_ms":464.34}
+{"passages":20786,"main_bytes":"10559488","compact_bytes":"2940928","added_bytes":"7127040"}
+{"mode":"literal","installed":true,"base":2.27,"candidate":1.38,"checked":200}
+{"mode":"messages","installed":true,"base":5.31,"candidate":4.72,"checked":200}
+{"mode":"episodes","installed":true,"base":5.28,"candidate":5.03,"checked":200}

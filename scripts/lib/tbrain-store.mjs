@@ -16,6 +16,30 @@ export function archiveTables(schema) {
     records: `"${schema}".archive_records`, messages: `"${schema}".archive_messages` };
 }
 
+function unfilteredKeyword(s) {
+  return s.mode!=="exact" && !s.episode_id && !s.source_id && !s.role && !s.from && !s.until && !s.exclude_episode_ids;
+}
+
+// A compact index needs a schema-local SQL function. Check once per
+// connection before emitting SQL that names it, including inside a transaction.
+// This caches only a plan choice. PostgreSQL enforces privileges on every use.
+const keywordSupport=new WeakMap();
+export async function searchTables(client,schema,searches) {
+  const tables=archiveTables(schema);
+  if (process.env.TBRAIN_COMPACT_KEYWORDS!=="1" || !searches.some(unfilteredKeyword)) return tables;
+  const fn=`"${schema}".keyword_terms_v1`;
+  let support=keywordSupport.get(client);
+  if (support?.schema!==schema) {
+    const {rows:[row]}=await client.query(`select to_regclass($1) is not null
+      and has_function_privilege(to_regprocedure($2),'execute') as ready`,
+    [`"${schema}".evidence_compact_keyword_idx`,fn+"(uuid,tsvector)"]);
+    support={schema,ready:row.ready};
+    keywordSupport.set(client,support);
+  }
+  if (support.ready) tables.keywordTerms=fn;
+  return tables;
+}
+
 export async function importTransfer(client, schema, input, { authorized = false, allowedSourceIds = [] } = {}) {
   if (!authorized || !sourceIsAllowed(input?.source_id, allowedSourceIds)) throw archiveError("unauthorized");
   let prepared;
@@ -504,7 +528,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const episodeSlot=episode_id ? params.push(episode_id) : null;
   // Exact search needs the original quote. Skip the small-source FTS
   // projection but keep its source predicate ($6) on the evidence table.
-  const keyword=!exact && !source_id && !role && !from && !until && !options.exclude_episode_ids
+  const keyword=unfilteredKeyword(options)
     && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
   const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
     : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
@@ -543,13 +567,13 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
       ${branch("(select narrow from probe) and "+short+"$9")}
       union all ${branch("not (select narrow from probe) and "+full)}
       union all ${long} ${order}`;
-  }) : scan((table,condition)=>`
+  }) : scan((table,condition,vector="e.fts")=>`
     with ranked as (
       select e.id, e.episode_id, e.speaker,
         ${terms ? "e.fts," : ""}
         ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
-      where e.fts @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
+      where ${vector} @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
       order by score desc, e.id offset 0
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
@@ -568,7 +592,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const fill=options.context_limit==="remaining";
   archiveSearchOptions(options);
   const multiple=per_episode>1;
-  const t=archiveTables(schema);
+  const t=await searchTables(client,schema,[options]);
   const {params,prefix,page,block,skip,exact,terms}=archiveRanking(t,options,cache);
   // Neighbor selection never changes the ranked IDs. Always re-read
   // visible text and attribution in the same snapshot as the page.

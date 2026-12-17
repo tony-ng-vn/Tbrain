@@ -533,6 +533,31 @@ Only an authorized operator should run `BRAIN_SCHEMA=public npm run search:keywo
 It rehearses the addition in `brain_dev` first.
 Skipping the migration leaves the full index in use.
 
+### Compact alternative for longer conversations
+
+On an archive with repeated words in long passages, consider the compact keyword index instead of the standard optional keyword index.
+The [public and synthetic comparison](../experiments/memory-bench/compact-keyword.md) found a smaller index on longer messages and no storage savings on short synthetic messages.
+It takes additional work to build and maintain and requires a schema-local SQL function.
+
+Use the full checkout and a disposable local database for rehearsal.
+
+```sh
+BRAIN_SCHEMA=brain_dev npm run search:compact-keyword-index
+```
+
+The build takes a write-blocking lock with a five-second acquisition timeout.
+Production requires explicit authorization, a suitable maintenance window and `BRAIN_SCHEMA=public npm run search:compact-keyword-index -- --authorize-production`.
+The command rehearses in `brain_dev` before building in `public`.
+It never removes an existing index.
+Installing both consumes space for both.
+
+Set `TBRAIN_COMPACT_KEYWORDS=1` on readers to opt in.
+Readers need permission to execute `keyword_terms_v1(uuid,tsvector)`.
+The first unscoped keyword request checks availability once per connection and schema.
+When the function or index is missing, the reader keeps the previous search path.
+Reconnect after installation or a permissions change.
+Unset the flag and restart the reader to revert to the ordinary search path without changing any data.
+
 ### Optional index for searches restricted to the user
 
 For large archives with a minority of user messages, a partial PostgreSQL full-text index can reduce the work of broad searches with `role: "user"`.

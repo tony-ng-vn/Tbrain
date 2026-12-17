@@ -129,3 +129,56 @@ test("the optional keyword index preserves winners beyond the ID cutoff and fall
   assert.equal(updated.hits[0].text,"garnet garnets");
   assert.equal(updated.next_offset,2);
 });
+
+test("compact keyword indexing preserves the original page and grouped results",async t=>{
+  const {client,url}=await isolatedDatabase(t);
+  const install=schema=>execFileSync(process.execPath,["scripts/compact-keyword-migrate.mjs"],{
+    env:{...process.env,DATABASE_URL:url,BRAIN_SCHEMA:schema},encoding:"utf8",stdio:"pipe",
+  });
+  const source=randomUUID(),episode=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')",[episode,source]);
+  await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
+    select ((case when i<=520 then '0' else 'f' end)||lpad(i::text,31,'0'))::uuid,$1,
+      case when i=530 then 'garden gardens garden' else 'garden tree tree' end,
+      'tony',i*30,i*30+21 from generate_series(1,530) i`,[episode]);
+  const searches=["literal","episodes","messages"].map(mode=>({mode,query:"garden",limit:5}));
+  const {exploreArchive}=await import("../scripts/lib/archive-explore.mjs");
+  const read=async db=>{
+    const pages=[await exploreArchive(db,"brain_dev",{searches})];
+    for (const search of searches) pages.push(await searchArchive(db,"brain_dev",search));
+    return pages;
+  };
+  const baseline=await read(client);
+  const previous=process.env.TBRAIN_COMPACT_KEYWORDS;
+  t.after(()=>{
+    if (previous===undefined) delete process.env.TBRAIN_COMPACT_KEYWORDS;
+    else process.env.TBRAIN_COMPACT_KEYWORDS=previous;
+  });
+  process.env.TBRAIN_COMPACT_KEYWORDS="1";
+  await client.query("begin");
+  try { assert.deepEqual(await read(client),baseline); }
+  finally { await client.query("rollback"); }
+  assert.equal(baseline[1].hits[0].text,"garden gardens garden");
+  assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));
+  for(let i=0;i<2;i++) assert.equal(JSON.parse(install("brain_dev")).state,"migrated");
+  const {rows:[terms]}=await client.query(`select
+      brain_dev.keyword_terms_v1('ffffffff-ffff-ffff-ffff-ffffffffffff', 'one:1 two:2,3 three:4B'::tsvector)::text high,
+      brain_dev.keyword_terms_v1('00000000-0000-0000-0000-000000000000', 'one:1 two:2,3 three:4B'::tsvector)::text low`);
+  assert.deepEqual(terms,{high:"'three' 'two'",low:"'one' 'three' 'two'"});
+  const statements=[];
+  const db={query(sql,params){statements.push(sql);return client.query(sql,params);}};
+  assert.deepEqual(await read(db),baseline);
+  assert.equal(statements.filter(s=>s.includes("keyword_terms_v1(e.id,e.fts)")).length,4);
+  assert.equal(statements.filter(s=>s.includes("to_regprocedure")).length,1);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[baseline[1].hits[0].id]);
+  const insert=await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
+    values('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'garden gardens','tony',20000,20014) returning id`,[episode]);
+  const next=await read(db);
+  assert.equal(next[1].hits[0].id,insert.rows[0].id);
+  assert.deepEqual(next,await read(client));
+  statements.length=0;
+  await searchArchive(db,"brain_dev",{mode:"literal",query:"garden",episode_id:episode});
+  await searchArchive(db,"brain_dev",{mode:"exact",query:"garden"});
+  assert.ok(statements.every(s=>!s.includes("keyword_terms_v1")));
+});
