@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.103.0
+
+2026-12-17
+
+**API**
+
+- Rank individual passages by distinct terms when keyword matches have embeddings.
+- Give keyword coverage, opening messages and unindexed replies more weight when embeddings are missing.
+
+**Tools**
+
+- Compare message rankings on three ConvoMem personas and on LongMemEval-S histories with only user messages embedded.
+
+**Docs**
+
+- Explain the ranking tradeoff for brief answers and report precision at different result limits.
+
 ## v0.102.0
 
 2026-12-17
