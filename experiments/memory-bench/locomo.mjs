@@ -1,6 +1,8 @@
 // Measure both modes on one isolated public conversation at a time.
 // Only speaker names and turn text are searchable. Score after retrieval.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
@@ -69,9 +71,12 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--time-contextual"].includes(flag)) || (process.argv.length===5 && flag==="--time-against"),
-  "Supply the LoCoMo file and optionally --contextual, --time-contextual or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --time-contextual [previous checkout] or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
+const previous=flag==="--time-contextual" && control
+  ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
+if (previous) assert.notEqual(previous,searchArchive);
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
@@ -95,9 +100,10 @@ try {
           const vector=await embedQueryCached(question.trim());
           const ms=[],ids=[];
           for (const j of position%2?[1,0]:[0,1]) {
+            const searchPage=j===0 && previous ? previous : searchArchive;
             const start=performance.now();
-            const page=await searchArchive(client,"brain_dev",{
-              mode:"blend",query:question,contextual:!!j,limit:10,
+            const page=await searchPage(client,"brain_dev",{
+              mode:"blend",query:question,contextual:!!previous || !!j,limit:10,
             },{embedQuery:async()=>vector});
             ms[j]=performance.now()-start;
             ids[j]=page.hits.map(hit=>known.get(hit.id).i);

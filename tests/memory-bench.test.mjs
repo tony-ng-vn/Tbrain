@@ -1130,3 +1130,28 @@ test("full D-ACR retrieval scores stay separate from session hits and turn count
     assert.equal(best.goal,dataset==="LoCoMo"?77.5:92.5);
   }
 });
+
+test("balanced contextual timings preserve each version's measured ranking across worker counts",async()=>{
+  const {timedHits}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const serial=load("balanced-pairs-0"),parallel=load("balanced-pairs-3");
+  assert.deepEqual(serial.map(r=>r.ids),parallel.map(r=>r.ids));
+  const counts=pairs=>timedHits(pairs,true).map(r=>[r.n,r.hits,r.within50,r.within100]);
+  assert.deepEqual(counts(serial),[[216,173,0,173],[216,173,7,173]]);
+  assert.deepEqual(counts(parallel),[[216,173,134,173],[216,173,173,173]]);
+  const changed=parallel.find(r=>r.ids[0].some((v,i)=>v!==r.ids[1][i]));
+  changed.ids.reverse();
+  assert.throws(()=>counts(parallel));
+});
+
+test("balanced contextual scoring accounts for swapped first hits and lost opening coverage",async()=>{
+  const {scoreBalanced}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const {locomo,transfer}=scoreBalanced();
+  assert.deepEqual(locomo.filter(r=>r.metric==="hit1").map(r=>[r.n,r.balanced,r.gains,r.losses]),
+    [[1978,79.07,1,1],[1154,79.98,0,0],[824,77.79,1,1]]);
+  assert.equal(locomo.filter(r=>r.group==="overall" && r.balanced>=r.target).length,0);
+  const sessions=transfer.filter(r=>r.group==="overall" && r.unit==="session");
+  assert.deepEqual(sessions.filter(r=>r.k===5).map(r=>[r.index,r.before,r.after,r.gains,r.losses]),
+    [["expanded",443,443,0,0],["opening",443,442,0,1]]);
+  assert.ok(sessions.filter(r=>r.k===10).every(r=>r.gains+r.losses===0));
+  assert.throws(()=>scoreBalanced([[]]));
+});

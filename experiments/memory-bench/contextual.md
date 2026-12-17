@@ -126,6 +126,8 @@ node experiments/memory-bench/compare-contextual.mjs
 node --test tests/memory-bench.test.mjs
 ```
 
+For these historical orders and timings, use a checkout of `1181b5f`.
+See [the newer batching comparison](balanced.md) to replay the current reader.
 Use the [disposable database and pinned LongMemEval input](README.md#how-to-run-it) and [pinned LoCoMo file](blend.md#reproduction).
 The live comparison checks the controls, labels, citation positions and ranking suffix against the stored results.
 

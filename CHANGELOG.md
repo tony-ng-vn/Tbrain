@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.107.0
+
+2026-12-17
+
+**API**
+
+- Reduce the time spent scoring local contextual search results by grouping excerpts of similar length.
+- Keep the same ten candidate citations and restore scores to their original citations before ranking.
+  Quantized scores can change the order within that group.
+
+**Tools**
+
+- Compare contextual search against a previous checkout with the same questions and time limits.
+
+**Docs**
+
+- Report paired latency, first hits and coverage for contextual search.
+- Record full D-ACR retrieval results and the number of dialogue turns each method returned.
+
 ## v0.106.0
 
 2026-12-17
