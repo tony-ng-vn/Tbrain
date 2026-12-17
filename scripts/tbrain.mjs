@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { inspectTransfer, MAX_TRANSFER_BYTES, digest } from "./lib/tbrain-transfer.mjs";
 import { z } from "zod";
 import { loadEnvLocal, makeClient, schemaTables, importArchive } from "./brain.mjs";
-import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
+import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, localArchiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
@@ -37,7 +37,7 @@ function parseArgs(args) {
     options[key] = ["offset", "limit", "context", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
   if (command === "search") {
-    z.object(archiveSearchShape).parse({ query: value, ...options });
+    z.object(localArchiveSearchShape).parse({ query: value, ...options });
     if (options.from && options.until && Date.parse(options.from) > Date.parse(options.until)) throw archiveError("invalid");
   }
   if (command === "evidence") z.object(evidenceReadShape).parse({ id: value, ...options });

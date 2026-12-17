@@ -1,3 +1,4 @@
+import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -330,6 +331,11 @@ export const archiveSearchShape = {
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
+// Only readers with a local embedding model advertise hybrid search.
+export const localArchiveSearchShape = {
+  ...archiveSearchShape, mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
+};
+
 // The snapshot is captured and compared inside the statements reading the data.
 // Own writes can be visible without a snapshot change. Policy predicates can
 // also depend on session state. In either case, always rank from scratch.
@@ -342,38 +348,53 @@ function rankingStamp(t) {
       current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
 }
 
-export async function searchArchive(client, schema, input, { cache = null } = {}) {
-  const { query, from, until, limit, offset, source_id, role, mode } = z.object(archiveSearchShape).parse(input);
+export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached } = {}) {
+  const { query, from, until, limit, offset, source_id, role, mode } = z.object(localArchiveSearchShape).parse(input);
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
-  const roleSql = evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
-    speaker: "r.speaker", archiveId: "m.archive_id" });
+  const eligibleRole = alias => `($7::text is null or $7=(
+        select ${evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
+          speaker: alias+".speaker", archiveId: "m.archive_id" })}
+        from ${t.episodes} ep join ${t.sources} s on s.id=ep.source_id
+        left join ${t.messages} m on m.evidence_id=${alias}.id
+        where ep.id=${alias}.episode_id))`;
   // Discard impossible speakers before ranking. A legacy user may be "tony".
   // Keep the full provenance check below: unknown roles can have any speaker.
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
-  const terms = mode === "episodes" ? episodeTerms(query) : null;
+  const hybrid = mode === "hybrid";
+  const terms = mode === "literal" ? null : episodeTerms(query);
   const params = [terms ? terms.join(" OR ") : query,from,until,limit+1,offset,source_id,role];
   if (terms) params.push(...episodeParams(terms));
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params])).digest("hex");
+  if (hybrid) {
+    try {
+      const vector = await embedQuery(query);
+      if (vector.length !== EMBEDDING_DIM || !vector.every(Number.isFinite) || !vector.some(Boolean)) {
+        throw archiveError("unavailable");
+      }
+      params.push(JSON.stringify(Array.from(vector)));
+    } catch { throw archiveError("unavailable"); }
+  }
+  // pg reports I only when idle. Under an existing transaction the caller
+  // owns the settings. In autocommit the local change expires after this SQL.
+  const widen = hybrid && client.getTransactionStatus?.() === "I";
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params,widen])).digest("hex");
   const entry = cache?.get(key);
   const stamp = cache && rankingStamp(t);
-  const eligible = `select r.id, r.score from ranked r
-      where $7::text is null or $7=(
-        select ${roleSql}
-        from ${t.episodes} ep join ${t.sources} s on s.id=ep.source_id
-        left join ${t.messages} m on m.evidence_id=r.id
-        where ep.id=r.episode_id)`;
-  const page = terms ? episodePage(t, eligible) : `page as materialized (
+  const filters = `${speakerFilter}
+        ${hybrid ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
+        and ($2::timestamptz is null or e.occurred_at >= $2)
+        and ($3::timestamptz is null or e.occurred_at <= $3)
+        and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;
+  const eligible = `select r.id, r.score from ranked r where ${eligibleRole("r")}`;
+  const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
+  const page = terms ? episodePage(t, eligible, vectorFilters, widen) : `page as materialized (
       ${eligible} order by r.score desc, r.id limit $4 offset $5
     )`;
   const rank = `with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${t.evidence} e
-      where e.fts @@ websearch_to_tsquery('english',$1) ${speakerFilter}
-        and ($2::timestamptz is null or e.occurred_at >= $2)
-        and ($3::timestamptz is null or e.occurred_at <= $3)
-        and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))
+      where e.fts @@ websearch_to_tsquery('english',$1) ${filters}
       order by score desc, e.id offset 0
     ), ${page}`;
   const reuse = `with page as materialized (
@@ -408,9 +429,11 @@ export async function searchArchive(client, schema, input, { cache = null } = {}
   }
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:terms
-      ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
-      : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",
+    coverage:hybrid
+      ? "Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to 20 results per method. Verify each citation. Missing evidence is unknown."
+      : terms
+        ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
+        : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",
     next_offset:rows.length>limit?offset+limit:null,
     hits:rows.slice(0,limit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,

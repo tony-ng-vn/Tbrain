@@ -99,3 +99,11 @@ test("only authorized capture borrows a connection and storage messages stay pri
   await assert.rejects(disabled.archiveDay(transfer), { code: "unauthorized" });
   assert.equal(pool.withClient.mock.callCount(), 1);
 });
+
+test("only local MCP opts into hybrid archive search", async t => {
+  const local = await connect(t,createTbrainServer({searchArchive:echo},{localHybrid:true}));
+  const remote = await connect(t,createTbrainServer({searchArchive:echo}));
+  const request = {mode:"hybrid",query:"a paraphrase"};
+  assert.equal((await local.call("search_archive",request)).mode,"hybrid");
+  await remote.call("search_archive",request,true);
+});
