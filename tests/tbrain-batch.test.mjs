@@ -181,3 +181,51 @@ test("projected pages and evidence match legacy reads and recover incomplete met
   await db.client.query("delete from brain_dev.archive_message_meta where ordinal=4");
   assert.deepEqual(await reads(db.client), expected);
 });
+
+test("episode search combines separate passages, cites one and keeps filters before paging", async t => {
+  const { db, packet, options } = await setup(t, 4);
+  const add = async (key,texts) => {
+    packet.source_key = key;
+    packet.messages.forEach((m,i)=> { m.text = texts[i] ?? "unrelated"; });
+    return importTransfer(db.client,"brain_dev",packet,options);
+  };
+  const joined = await add("joined",["clay","kiln","glaze"]);
+  const repeated = await add("repeat",["clay clay clay","clay","clay clay"]);
+  const cache = new Map();
+  const search = extra => searchArchive(db.client,"brain_dev",{
+    query:"How did the kiln glaze the clay?", mode:"episodes", ...extra,
+  },{cache});
+  assert.equal((await search({mode:"literal"})).hits.length,0);
+  const first = await search({limit:1});
+  assert.equal(first.hits[0]?.archive_id,joined.id);
+  assert.equal(first.next_offset,1);
+  const second = await search({limit:1,offset:first.next_offset});
+  assert.equal(second.hits[0].archive_id,repeated.id);
+  assert.equal(second.next_offset,null);
+  const hit = first.hits[0];
+  assert.equal(hit.id,joined.evidence_ids[hit.ordinal]);
+  assert.equal(hit.read.arguments.id,hit.id);
+  assert.equal(hit.text,["clay","kiln","glaze"][hit.ordinal]);
+  assert.deepEqual(await search({limit:1}),first);
+  assert.deepEqual((await search({role:"assistant",query:"glaze kiln"})).hits.map(r=>r.text),["kiln"]);
+  assert.equal((await search({role:"user",query:"kiln"})).hits.length,0);
+  assert.equal((await search({from:"2020-01-01T00:00:00Z",query:"glaze kiln"})).hits.length,0);
+  assert.equal((await search({source_id:randomUUID()})).hits.length,0);
+  assert.equal((await search({query:"the of an"})).hits.length,0);
+  assert.equal((await search({query:"clay"})).hits.length,2);
+  assert.equal((await search({query:"clay",mode:"literal"})).hits.length,4);
+  await assert.rejects(search({mode:"invalid"}));
+});
+
+test("episode candidates cannot crowd out a less frequent eligible speaker", async t => {
+  const { db, packet, options } = await setup(t, 514);
+  for (const [i,m] of packet.messages.entries()) {
+    m.role = i ? "assistant" : "user";
+    m.speaker = null;
+    m.text = i ? "lilac lilac lilac" : "lilac";
+  }
+  const receipt = await importTransfer(db.client,"brain_dev",packet,options);
+  const result = await searchArchive(db.client,"brain_dev",{query:"lilac",role:"user",mode:"episodes"});
+  assert.deepEqual(result.hits.map(r=>r.id),[receipt.evidence_ids[0]]);
+  assert.equal(result.next_offset,null);
+});

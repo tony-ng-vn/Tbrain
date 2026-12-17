@@ -30,6 +30,7 @@ test("read-only discovery, evidence instructions, source reads and bounded searc
   assert.deepEqual(await call("read_source", sourcePage), sourcePage);
   assert.deepEqual(await call("read_archive", page), { ...page, text_offset: 0, text_limit: 4000 });
   const { from, until, limit, offset } = await call("search_archive", { query: "possibility" });
+  assert.equal((await call("search_archive", { query:"two clues",mode:"episodes" })).mode,"episodes");
   assert.deepEqual({ from, until, limit, offset }, { from: null, until: null, limit: 10, offset: 0 });
   for (const invalid of [{ limit: 21 }, { offset: -1 }, { from: "last week" }]) {
     await call("search_archive", { query: "x", ...invalid }, true);

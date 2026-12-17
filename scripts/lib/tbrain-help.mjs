@@ -56,8 +56,8 @@ const commands = {
     note: "Return the complete stored transfer after checking its digest against the receipt. Supply a receipt UUID. The output contains source text; keep exported files in private storage.",
   },
   search: {
-    usage: "search QUERY [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
-    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
+    usage: "search QUERY [--mode literal|episodes] [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
+    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
     schema: z.object(archiveSearchShape),
   },
   read: {
