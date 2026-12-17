@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { schemaTables, insertEvidenceRows } from "../brain.mjs";
 import { prepareTransfer, sourceIsAllowed } from "./tbrain-transfer.mjs";
-import { legacyEvidenceProvenance, legacyEvidenceRoleSql } from "./evidence-provenance.mjs";
+import { archiveAttributionSql, evidenceRoleSql, legacyEvidenceProvenance } from "./evidence-provenance.mjs";
 
 export function archiveError(code) { return Object.assign(new Error(`Tbrain ${code}`), { code }); }
 const safeCodes = new Set(["invalid", "unauthorized", "excluded", "conflict", "not_found", "unavailable"]);
@@ -132,12 +132,11 @@ export async function readEvidence(client, schema, input) {
     // Legacy-only installations need no archive tables to inspect their evidence.
     const ready = (await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready", [t.records, t.messages])).rows[0]?.ready;
     if (ready) {
-      const result = await client.query(`select m.evidence_id, m.ordinal, a.id as archive_id, a.source_id,
-          a.source_key, a.revision, a.bundle->'coverage' as coverage,
-          a.bundle #> array['messages',m.ordinal::text] as message,
-          exists(select 1 from ${t.records} child where child.parent_id=a.id) as has_later_revision
-        from ${t.messages} m join ${t.records} a on a.id=m.archive_id
-        where m.evidence_id=any($1::uuid[])`, [archived.map(row => row.id)]);
+      const result = await client.query(`with matched as materialized (
+          select evidence_id, archive_id, ordinal from ${t.messages} where evidence_id=any($1::uuid[])
+        )
+        select a.*, exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
+        from (${archiveAttributionSql(t.records)}) a`, [archived.map(row => row.id)]);
       metadata = new Map(result.rows.map(row => [row.evidence_id, row]));
     }
   }
@@ -259,10 +258,10 @@ export async function searchArchive(client, schema, input) {
   const { query, from, until, limit, offset, source_id, role } = z.object(archiveSearchShape).parse(input);
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
-  const legacyRole = legacyEvidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator", speaker: "r.speaker" });
-  // Rank narrow evidence rows first. A role filter still runs before pagination,
-  // but reads the authoritative bundle only until enough matching rows are found.
-  // The outer joins and JSON projections operate on at most limit + 1 hits.
+  const roleSql = evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
+    speaker: "r.speaker", archiveId: "m.archive_id" });
+  // Apply the role before pagination. Only the page plus its lookahead
+  // needs the original archive for attribution.
   const rows=(await client.query(`with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${t.evidence} e
@@ -274,21 +273,24 @@ export async function searchArchive(client, schema, input) {
     ), page as materialized (
       select r.id, r.score from ranked r
       where $7::text is null or $7=(
-        select coalesce(a.bundle #>> array['messages',m.ordinal::text,'role'], ${legacyRole})
+        select ${roleSql}
         from ${t.episodes} ep join ${t.sources} s on s.id=ep.source_id
-        left join ${t.messages} m on m.evidence_id=r.id left join ${t.records} a on a.id=m.archive_id
+        left join ${t.messages} m on m.evidence_id=r.id
         where ep.id=r.episode_id)
       order by r.score desc, r.id limit $4 offset $5
+    ), matched as materialized (
+      select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
     )
     select e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
-      s.id as source_id, s.kind, s.label, ep.source_locator, a.id as archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
-      a.bundle->'coverage' as coverage, m.ordinal, a.bundle #> array['messages',m.ordinal::text] as message,
-      exists(select 1 from ${t.records} child where child.parent_id=a.id) as has_later_revision
+      s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
+      a.coverage, a.ordinal, a.message,
+      exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
     from page p join ${t.evidence} e on e.id=p.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
-    left join ${t.messages} m on m.evidence_id=e.id left join ${t.records} a on a.id=m.archive_id
+    left join (${archiveAttributionSql(t.records)}) a on a.evidence_id=e.id
     order by p.score desc,p.id`,[query,from,until,limit+1,offset,source_id,role])).rows;
+  if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:"Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",
     next_offset:rows.length>limit?offset+limit:null,

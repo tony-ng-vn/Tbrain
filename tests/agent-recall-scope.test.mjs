@@ -40,8 +40,10 @@ test("ranked recall applies explicit scope before candidate limits across retrie
 
   await t.test("source, role and exact timestamps select only matching evidence", async () => {
     let checks = 0;
+    const lanes = [];
     const client = { query(sql, values) {
       if (/to_regclass/.test(sql)) checks++;
+      if (/ as lane\b/.test(sql)) lanes.push(sql);
       return db.query(sql, values);
     } };
     const result = await recall(marker, { ...base, ...filters, client });
@@ -51,6 +53,8 @@ test("ranked recall applies explicit scope before candidate limits across retrie
     assert.equal(result.date_filter.bounds, "[]");
     assert.equal(result.date_filter.evidence_basis, "message");
     assert.equal(result.degraded, false);
+    assert.equal(lanes.length, 1);
+    assert.doesNotMatch(lanes[0], /\.bundle\b/, "candidate filters must not expand the archive per match");
   });
   await t.test("explicit dates override inferred calendar ranges without inventing message times", async () => {
     const result = await recall(`${marker} in January 2026`, { ...base, ...filters });
@@ -76,6 +80,14 @@ test("ranked recall applies explicit scope before candidate limits across retrie
     const result = await recall(marker, { ...base, ...filters, client });
     assert.deepEqual(evidenceIds(result), [user, receipt.evidence_ids[0]].sort());
     assert.equal(result.degraded, true);
+  });
+  await t.test("a role filter fails closed if the final archive attribution disagrees", async () => {
+    const client = { async query(sql, values) {
+      const result = await db.query(sql, values);
+      for (const row of result.rows) if (row.message) row.message.role = "assistant";
+      return result;
+    } };
+    await assert.rejects(recall(marker, { ...base, ...filters, client }), { code: "unavailable" });
   });
   await t.test("missing archive role metadata does not widen the requested role", async () => {
     const client = { async query(sql, values) {

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.5
+
+2026-12-16
+
+**Tools**
+
+- Filter archive matches by stored message role and read attribution once per matching conversation.
+
 ## v0.67.4
 
 2026-12-16
