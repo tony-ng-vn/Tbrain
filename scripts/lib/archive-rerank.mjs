@@ -385,6 +385,7 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
 }
 
 export const CONTEXT_DEPTH = 10;
+export const DEEP_CONTEXT_DEPTH = 20;
 
 // Bound each model view independently and always reserve the cited text.
 // SQL returns the nearest visible neighbors first on each side.
@@ -418,28 +419,43 @@ function decisive(scores,weight) {
   return scores.every((x,j)=>i===j || best-x>weight*Math.sqrt(2*scores.length)+1e-8);
 }
 
-export async function contextPage(rows,query,scorePassages=contextualLocal,{extended=false,firstOnly=false}={}) {
+export async function contextPage(rows,query,scorePassages=contextualLocal,{extended=false,firstOnly=false,deep=false}={}) {
   if (rows.length<2) return {rows};
   const head=rows.slice(0,CONTEXT_DEPTH);
   const narrow=head.map(row=>excerpt(row,false));
   const wide=extended ? head.map(row=>excerpt(row,true)) : narrow;
   const both=wide.some((text,i)=>text!==narrow[i]);
   const scores=head.map(row=>row.blend_score);
-  const add=async(texts,weight)=>{
-    const values=contributions(await scorePassages(query,texts),head.length,weight);
+  const add=(logits,weight)=>{
+    const values=contributions(logits,head.length,weight);
     for (let i=0;i<head.length;i++) scores[i]+=values[i];
   };
+  let wideScores;
   let partial=firstOnly && decisive(scores,both?1.1:0.7);
   if (!partial) {
-    await add(wide,0.7);
+    wideScores=await scorePassages(query,wide);
+    add(wideScores,0.7);
     if (both) {
       partial=firstOnly && decisive(scores,0.4);
-      if (!partial) await add(narrow,0.4);
+      if (!partial) add(await scorePassages(query,narrow),0.4);
     }
   }
   const ranked=head.map((row,i)=>({row,score:scores[i]}));
   ranked.sort((a,b)=>b.score-a.score);
-  return {partial,rows:[...ranked.map(hit=>hit.row),...rows.slice(CONTEXT_DEPTH)]};
+  if (!deep || firstOnly || rows.length<=CONTEXT_DEPTH) {
+    return {partial,rows:[...ranked.map(hit=>hit.row),...rows.slice(CONTEXT_DEPTH)]};
+  }
+
+  // Keep the first five and the original quantized batches intact. Score
+  // the next ten separately, then normalize both wide lists together.
+  const extra=rows.slice(CONTEXT_DEPTH,DEEP_CONTEXT_DEPTH);
+  const later=await scorePassages(query,extra.map(row=>excerpt(row,extended)));
+  checkScores(later,extra.length);
+  const values=contributions([...wideScores,...later],head.length+extra.length,0.8);
+  const fixed=ranked.slice(0,5).map(hit=>hit.row);
+  const rest=[...head,...extra].map((row,i)=>({row,score:row.blend_score+values[i]}))
+    .filter(hit=>!fixed.includes(hit.row)).sort((a,b)=>b.score-a.score);
+  return {rows:[...fixed,...rest.map(hit=>hit.row),...rows.slice(DEEP_CONTEXT_DEPTH)]};
 }
 
 export async function rankContext(rows,query,scorePassages) {

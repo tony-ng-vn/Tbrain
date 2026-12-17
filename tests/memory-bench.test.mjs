@@ -1265,3 +1265,58 @@ test("combined views report first-hit swaps, five-result coverage and unchanged 
   assert.ok(overall.filter(r=>r.k===10).every(r=>r.gains+r.losses===0));
   assert.throws(()=>scoreCombined([[]]));
 });
+
+test("deep blend changes only a complete permutation of ranks six through twenty",async()=>{
+  const {depthOrder}=await import("../experiments/memory-bench/compare-depth.mjs");
+  const prior=Array.from({length:23},(_,i)=>22-i);
+  const positions=Array.from({length:15},(_,i)=>19-i);
+  assert.deepEqual(depthOrder(prior,positions),[...prior.slice(0,5),...prior.slice(5,20).reverse(),...prior.slice(20)]);
+  assert.deepEqual(depthOrder(prior.slice(0,4),[]),prior.slice(0,4));
+  assert.deepEqual(depthOrder(prior.slice(0,7),[6,5]),[22,21,20,19,18,16,17]);
+  for (const invalid of [positions.slice(1),positions.with(0,4),positions.with(1,20),positions.with(1,19)]) {
+    assert.throws(()=>depthOrder(prior,invalid));
+  }
+});
+
+test("MemPalace counts match the published totals before restricting the evidence labels",async()=>{
+  const {palaceCounts}=await import("../experiments/memory-bench/compare-depth.mjs");
+  const data=load("mempalace-support");
+  assert.equal(data.filter(r=>r[2]===0).length,4);
+  assert.equal(data.filter(r=>r[3]===0).length,8);
+  const counts=palaceCounts(data);
+  assert.equal(counts.length,1978);
+  assert.equal(counts.filter(r=>r.hybrid>0).length,1832);
+  assert.equal(counts.filter(r=>r.raw>0).length,1284);
+  assert.throws(()=>palaceCounts(data.slice(1)));
+  assert.throws(()=>palaceCounts(data.with(0,data[1])));
+  assert.throws(()=>palaceCounts(data.with(0,data[0].with(5,2))));
+  const target=goals().find(r=>r.group==="LoCoMo MemPalace sessions" && r.metric==="recall10");
+  assert.equal(target.best,92.4);
+  assert.equal(target.goal,96.2);
+});
+
+test("deep blend separates complete coverage from lost first-ten hits across datasets",async()=>{
+  const {scoreDepth}=await import("../experiments/memory-bench/compare-depth.mjs");
+  const {locomo,transfer,misses}=scoreDepth();
+  const previous=locomo.filter(r=>r.reference==="combined" && r.metric==="hit10");
+  assert.deepEqual(previous.map(r=>[r.n,r.gains,r.losses]),[[1978,13,8],[1154,8,1],[824,5,7]]);
+  assert.deepEqual(misses.map(r=>[r.misses,r.foundBy20,r.absent]),[[38,30,0],[19,13,0],[19,17,0]]);
+  const hebb=locomo.filter(r=>r.group==="overall" && r.reference==="hebb");
+  assert.equal(hebb.find(r=>r.metric==="hit10").met,true);
+  assert.equal(hebb.find(r=>r.metric==="recall10").met,false);
+  const sessions=transfer.filter(r=>r.group==="overall" && r.unit==="session" && r.k===10);
+  assert.deepEqual(sessions.map(r=>[r.index,r.before,r.after,r.gains,r.losses,r.anyBefore,r.anyAfter]),
+    [["expanded",458,460,2,0,469,468],["opening",453,456,4,1,467,466]]);
+  assert.ok(transfer.filter(r=>r.k!==10).every(r=>r.gains+r.losses===0));
+  assert.throws(()=>scoreDepth([[]]));
+});
+
+test("timed ten-result searches must reproduce both complete top tens",async()=>{
+  const {depthTimes}=await import("../experiments/memory-bench/compare-depth.mjs");
+  const samples=load("depth-times");
+  assert.deepEqual(depthTimes(samples).map(r=>[r.reader,r.n]),[["combined",216],["deep",216]]);
+  assert.throws(()=>depthTimes(samples.slice(1)));
+  for (const invalid of [{q:-1},{ms:[1,NaN]},{ids:samples[0].ids.map(list=>list.toReversed())}]) {
+    assert.throws(()=>depthTimes(samples.with(0,{...samples[0],...invalid})));
+  }
+});

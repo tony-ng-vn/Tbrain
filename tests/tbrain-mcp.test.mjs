@@ -135,6 +135,9 @@ test("only local MCP opts into hybrid archive search", async t => {
   await remote.call("search_archive",{...contextual,focus:4},true);
   await local.call("search_archive",{...contextual,context:1,role:"user"},true);
   assert.equal((await local.call("search_archive",{...contextual,rerank:true})).rerank,true);
+  assert.equal((await local.call("search_archive",{...blend,deep:true})).deep,true);
+  await local.call("search_archive",{...request,deep:true},true);
+  await remote.call("search_archive",{...blend,deep:true},true);
   await remote.call("search_archive",contextual,true);
   assert.deepEqual((await local.call("search_archive",blend)).mode,"blend");
   await local.call("search_archive",{...blend,per_episode:3},true);

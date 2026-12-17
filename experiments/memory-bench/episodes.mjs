@@ -64,11 +64,12 @@ const stdio = process.argv.includes("--stdio");
 if (stdio) assert.deepEqual(process.argv.slice(3),["--stdio"]);
 const focus = process.argv.includes("--focus");
 if (focus) assert.deepEqual(process.argv.slice(3),["--all-users","--focus"]);
-const combined = process.argv.includes("--combined");
+const deepBlend = process.argv.includes("--deep-blend");
+const combined = deepBlend || process.argv.includes("--combined");
 const contextual = combined || process.argv.includes("--contextual");
 const blend = contextual || process.argv.includes("--blend");
 const wide = blend || process.argv.includes("--wide");
-if (wide) assert.ok(process.argv.slice(3).every(s=>s===(combined?"--combined":contextual?"--contextual":blend?"--blend":"--wide") || s==="--all-users"));
+if (wide) assert.ok(process.argv.slice(3).every(s=>s===(deepBlend?"--deep-blend":combined?"--combined":contextual?"--contextual":blend?"--blend":"--wide") || s==="--all-users"));
 const hybrid = wide || stdio || turnsOnly || process.argv.includes("--hybrid");
 const modes = hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
 const runs = direct ? [{mode:"passages",messages:true}] : turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
@@ -121,7 +122,7 @@ try {
       }
       if (wide) {
         const { measureWide } = await import("./wide.mjs");
-        console.log(JSON.stringify(await measureWide(client,row,byId,blend,contextual,combined)));
+        console.log(JSON.stringify(await measureWide(client,row,byId,blend,contextual,combined,deepBlend)));
         continue;
       }
       if (bench) {

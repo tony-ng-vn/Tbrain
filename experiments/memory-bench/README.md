@@ -1,8 +1,8 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16, with CueMap, Grove, D-ACR, Hebb Mind and ConvoMem retrieval added on 2026-12-17.
+Snapshot taken on 2026-12-16, with CueMap, Grove, D-ACR, Hebb Mind, MemPalace and ConvoMem retrieval added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 528 external result rows, including variants and controls, with 9,082 scored values across 283 target groups.
+There are 536 external result rows, including variants and controls, with 9,092 scored values across 290 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
@@ -54,6 +54,7 @@ See [count ranking](counts.md) for changes to the first five conversations and t
 
 See [blend mode](blend.md) for LoCoMo and LongMemEval retrieval when match strength can change the leading result.
 
+See [deep blend](depth.md) for the effect of considering twenty sessions at a ten-result limit and [MemPalace](sources.md#mempalace-locomo) for its evidence rules.
 See [Hebb Mind session retrieval](sources.md#hebb-mind-session-retrieval) for the difference between finding any supporting conversation and covering all of them.
 See [combined context scoring](combined.md) for first-hit accuracy and the cost of one-result queries.
 See [focused context](focus.md) for fixed message budgets, transfer to LongMemEval-S and the precision limit for distinct evidence.

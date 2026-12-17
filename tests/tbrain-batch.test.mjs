@@ -1701,3 +1701,61 @@ test("a decisive contextual winner never caches an unscored tail",async t=>{
     assert.equal(calls,1);
   } finally {await client.query("rollback");}
 });
+
+test("deep blend expands after five and pages through twenty without replacing citations",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const {client}=db;
+  const saved=new Map();
+  for (let i=0;i<23;i++) {
+    packet.source_key="deeper-"+i;
+    packet.messages.forEach((m,j)=>m.text=["early","before","quartz","after","late"][j]+" "+i);
+    const row=await importTransfer(client,"brain_dev",packet,options);
+    saved.set(row.evidence_ids[2],row.evidence_ids);
+  }
+  const cache=new Map(),calls=[];
+  const run=(extra={},scorePassages=async(_,texts)=>{
+    calls.push(texts);
+    return texts.map((_,i)=>texts.length===10 && i===8 ? 1 : 0);
+  })=>searchArchive(client,"brain_dev",{
+    query:"quartz",mode:"blend",source_id:packet.source_id,limit:20,deep:true,...extra,
+  },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages});
+  const prior=await run({deep:false,limit:20,contextual:true,rerank:true});
+  const blocked=prior.hits[18];
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[saved.get(blocked.id)[3]]);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    cache.clear();
+    calls.length=0;
+    const short=await run({limit:5});
+    assert.deepEqual(short.hits,prior.hits.slice(0,5));
+    assert.equal(calls.length,2);
+    const all=await run();
+    assert.equal(calls.length,5);
+    assert.equal(calls[4][8].split("\n").length,3);
+    assert.ok(!calls[4][8].includes("late"));
+    assert.deepEqual(all.hits.slice(0,5),short.hits);
+    assert.deepEqual(all.hits[5],blocked);
+    assert.deepEqual(new Set(all.hits.map(h=>h.id)),new Set(prior.hits.map(h=>h.id)));
+    assert.deepEqual((await run({deep:false,contextual:true,rerank:true})).hits,prior.hits);
+    const pages=[];
+    for (let offset=0;offset!==null;) {
+      const page=await run({offset,limit:3});
+      pages.push(...page.hits);
+      offset=page.next_offset;
+    }
+    assert.equal(pages.length,23);
+    assert.equal(new Set(pages.map(h=>h.id)).size,23);
+    assert.deepEqual(pages.slice(0,20),all.hits);
+    assert.deepEqual((await run({offset:20,limit:3,deep:false})).hits,pages.slice(20));
+    calls.length=0;
+    await run({role:"user"});
+    assert.equal(calls.length,2);
+    assert.ok(calls.flat().every(text=>text.startsWith("quartz") && !text.includes("\n")));
+    for(const extra of [{mode:"hybrid"},{contextual:false},{rerank:false}])
+      await assert.rejects(run(extra),{code:"invalid"});
+    cache.clear();
+    let passes=0;
+    await assert.rejects(run({},async(_,texts)=>++passes===3?[]:texts.map(()=>0)),{code:"unavailable"});
+    assert.equal(cache.size,0);
+  } finally {await client.query("rollback");}
+});

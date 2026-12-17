@@ -156,3 +156,28 @@ The runs share labels and a nominal result limit but differ in evidence budgets.
 Hebb Mind can count related turns alongside ten primary memories and can repeat sessions.
 Tbrain returns one citation per distinct session.
 Neither score measures answer quality.
+
+## MemPalace LoCoMo
+
+The [pinned results table](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/BENCHMARKS.md#locomo-1986-multi-hop-qa-pairs) supplies the published percentages in [mempalace.jsonl](data/mempalace.jsonl).
+We separate session, speaker, room and dialogue retrieval.
+The 96.3% Haiku figure is for fifteen results.
+The reported 100% at fifty fits every session, so it provides no ranking target.
+The authors flag the 58.0% Wings v1 result as broken and the 34.2% Palace v1 result as a taxonomy mismatch.
+We leave these historical controls out of target selection.
+
+The [scoring code](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/locomo_bench.py#L940-L958) takes the initial session number from each label and gives full credit if no label yields a session.
+Four questions receive that credit.
+Tbrain requires a complete session and turn identifier.
+Another four questions have no such label.
+We verified both published result files against the question text, history ID and evidence list in the original LoCoMo input.
+We also reconstructed each stored recall from the retrieved sessions.
+The two published top-ten files reproduce 60.3% raw and 88.9% hybrid recall across 1,986 questions.
+On the shared 1,978 questions those become 60.1774% and 88.8646%.
+These files do not establish the higher 92.4% BGE large figure.
+
+[mempalace-support.jsonl](data/mempalace-support.jsonl) stores history and question positions followed by three pairs of counts.
+Each pair gives the native and strict counts, for gold sessions, hybrid hits and raw hits respectively.
+For a replay, download the [hybrid](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/results_locomo_hybrid_session_top10_20260414_1649.json) and [raw](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/results_locomo_raw_session_top10_20260414_1634.json) JSON files.
+Run `node experiments/memory-bench/check-mempalace.mjs locomo10.json hybrid.json raw.json` with those files.
+The checker pins all three SHA-256 hashes.

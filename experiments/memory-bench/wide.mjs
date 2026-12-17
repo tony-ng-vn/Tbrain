@@ -3,7 +3,7 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 
 // Read to exhaustion. Check the actual evidence and short page of each
 // configuration, then save only positions within this question's history.
-export async function measureWide(client,row,byId,blend=false,contextual=false,combined=false) {
+export async function measureWide(client,row,byId,blend=false,contextual=false,combined=false,deep=false) {
   async function collect(options) {
     const citations=[];
     const input={query:row.question,mode:"hybrid",...options};
@@ -36,7 +36,7 @@ export async function measureWide(client,row,byId,blend=false,contextual=false,c
   }
   const standard=blend ? undefined : await collect({});
   const wide=await collect({wide:true});
-  const ranked=await collect(contextual ? {mode:"blend",contextual:true,rerank:combined} : blend ? {mode:"blend",rerank:true} : {wide:true,rerank:true});
+  const ranked=await collect(contextual ? {mode:"blend",contextual:true,rerank:combined,deep} : blend ? {mode:"blend",rerank:true} : {wide:true,rerank:true});
   const positions=new Map(wide.map((pair,i)=>[String(pair),i]));
   const order=ranked.map(pair=>positions.get(String(pair)));
   assert.deepEqual(order.map(i=>wide[i]),ranked);

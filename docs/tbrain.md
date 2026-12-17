@@ -474,6 +474,26 @@ With either contextual setting, `--limit 1` at offset zero skips a scoring pass 
 Later pages still require a full ranking.
 See [measurements and tradeoffs](../experiments/memory-bench/combined.md) before paying for a second pass.
 
+### Looking for more supporting conversations
+
+When several conversations might contain different parts of an answer, use `deep: true` with local blend search.
+
+```sh
+node scripts/tbrain.mjs search "Who arranged each reunion?" --mode blend --deep --limit 10
+```
+
+This enables both contextual scoring and reranking.
+It keeps the first five combined hits, then uses the wider view to order the remaining candidates through position twenty.
+It preserves the cited passage for each conversation and the order after twenty.
+The same withdrawal and filter rules apply.
+It cannot be combined with an explicit false value for `contextual` or `rerank`.
+
+Keep `--deep` on when following `next_offset`.
+Pages entirely within the first five skip the extra pass.
+A page reaching position six can cost more even if the preceding page was cached.
+Use `--context` or `--focus` separately to return the surrounding messages when filters permit.
+See [deep blend measurements](../experiments/memory-bench/depth.md) for the effects on coverage and latency.
+
 ### Returning the messages around a citation
 
 When a match is a short reply, ask local blend search to include the question and nearby replies.

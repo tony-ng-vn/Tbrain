@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.111.0
+
+2026-12-17
+
+**API**
+
+- Let local blend search keep the first five combined hits and reconsider positions six through twenty with `deep: true`.
+
+**Tools**
+
+- Add `--deep` for blend queries and compare ten-result coverage and latency with combined scoring.
+- Record MemPalace results and verify both published top-ten files against the source questions and labels.
+
+**Docs**
+
+- Explain the extra scoring cost, pagination and the difference between finding one supporting conversation and finding all of them.
+
 ## v0.110.0
 
 2026-12-17
