@@ -748,7 +748,8 @@ test("wide event ranking uses visible openings without returning them or crossin
   const {db,packet,options}=await setup(t,2);
   const openings=new Map();
   for (let i=0;i<4;i++) {
-    packet.source_key=randomUUID();
+    // Untyped random UUIDs can trigger sensitive identifier rejection.
+    packet.source_key="visible-opening-"+i;
     packet.messages[0].text="Opening "+i+" "+ "x".repeat(750);
     packet.messages[1].text="Quartz samples "+i;
     packet.messages[1].at="2026-09-25T00:00:00.000Z";
@@ -809,7 +810,7 @@ test("wide event ranking compares user openings to the first five other than sel
   const {db,packet,options}=await setup(t,2);
   const ids=new Map();
   for (let i=0;i<8;i++) {
-    packet.source_key=randomUUID();
+    packet.source_key="opening-similarity-"+i;
     packet.messages[0].text="Topic "+i;
     packet.messages[1].text="Quartz collection "+i;
     const {evidence_ids}=await importTransfer(db.client,"brain_dev",packet,options);

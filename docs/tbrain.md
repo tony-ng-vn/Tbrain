@@ -452,13 +452,21 @@ This can help when follow-up questions repeat keywords from the original report,
 When a question compares the order of two events, such as "Which came first, the repair or the trip?", the reader can favor a user message mentioning a duration.
 A duration may describe a plan or an unrelated activity and does not establish when an event happened.
 See the [event comparison results](../experiments/memory-bench/durations.md) for coverage and the limits of reordering.
-The reader can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
+For counts and event comparisons, the reader can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
 It skips both preferences for recognized questions about advice or a shared discussion.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
 It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to 20 candidates.
-The first ten stay in their original reranked order.
+This pass leaves the first ten in their original reranked order.
+
+For personal requests such as "Can you recommend a restaurant for me?", local hybrid reranking with multiple citations per conversation can then move user messages from positions four through forty into slots four and five.
+It looks for English cues such as "I prefer" or "I am allergic to" in the first 700 characters.
+These cues can surface an old or unrelated remark and displace a conversation from the first five.
+They do not establish a current preference.
+Even a short first page can read forty eligible messages, with at most twenty scored by the model.
+See the [recommendation comparison](../experiments/memory-bench/preferences.md) for the effect on early results and search time.
+
 With local hybrid reranking and a cap above five, a personal count or timeline question or one containing "did I" or "did we" also favors user reports after position forty.
 An opening user message gets the strongest speaker preference.
 The [later page comparison](../experiments/memory-bench/personal-tail.md) keeps the first forty results fixed.

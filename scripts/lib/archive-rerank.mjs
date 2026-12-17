@@ -1,6 +1,7 @@
 // Opt-in local scoring for a bounded prefix of hybrid search. The model only
 // sees eligible excerpts. Never retain input text or tensors across requests.
 import { createHash } from "node:crypto";
+import { archiveEvidenceRole } from "./evidence-provenance.mjs";
 import { LruCache } from "./embeddings.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -13,11 +14,34 @@ const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|
 // Exclude "I just need" from the regular past-tense suffix match.
 const recentAction = /\b(?:i|we)(?:['\u2019]ve| have)? just (?:(?!need\b)\w+ed|got|went|had|took|saw|bought|did|made|won|ran|read|met|came|gave|ate|found|spent|told|sent|flew|began|paid|sold)\b/i;
 
-// A wide personal event search chooses the last scoring batch from up to
-// forty candidates even when the caller only asks for the first page.
-export function candidateDepth(intent,offset,limit,withOpenings=false) {
-  return intent==="personal" && (withOpenings || offset+limit>PRESERVE) ? EXTENDED_DEPTH : RERANK_DEPTH;
+export function recommendationQuestion(query,intent,perEpisode) {
+  return intent==="personal" && perEpisode>1 && /\b(?:can|could|would) you (?:suggest|recommend)\b/i.test(query);
 }
+
+// A short page needs every candidate that could enter it.
+export function candidateDepth(intent,offset,limit,extended=false) {
+  return intent==="personal" && (extended || offset+limit>PRESERVE) ? EXTENDED_DEPTH : RERANK_DEPTH;
+}
+
+const preference = /\bi (?:also )?(?:prefer|enjoy|dislike|hate|avoid|want to avoid|work (?:in|as)|live in)\b/i;
+const background = /\bi(?:['\u2019]m| am) (?:particularly interested in|really into|allergic to|a fan of|not a fan of|working (?:in|as))\b/i;
+
+// A prior constraint can matter more than another request for suggestions.
+// Reconsider just two slots, retaining the relative order in both groups.
+function selectPreferences(rows) {
+  const choices=rows.slice(3,EXTENDED_DEPTH);
+  const selected=new Set();
+  for (const row of choices) {
+    const text=row.quote.slice(0,700);
+    if ((preference.test(text) || background.test(text)) && archiveEvidenceRole(row)==="user") selected.add(row);
+    if (selected.size===2) break;
+  }
+  if (!selected.size) return rows;
+  if (selected.size===1) selected.add(choices.find(row=>!selected.has(row)));
+  return [...rows.slice(0,3),...choices.filter(row=>selected.has(row)),
+    ...choices.filter(row=>!selected.has(row)),...rows.slice(EXTENDED_DEPTH)];
+}
+
 const model = "Xenova/ms-marco-MiniLM-L-6-v2";
 const revision = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
 let runtime, idle, active = 0;
@@ -253,11 +277,11 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       selectMessagePair(ranked,durationPriority);
     }
   }
-  // Preserve every unscored candidate in its original relative order.
+  // Start with unscored candidates in their original relative order.
   const selected = new Set(positions);
   const ordered = [...ranked.map(entry=>entry.row),...rows.filter((_,i)=>!selected.has(i))];
-  if (intent!=="personal" || ordered.length<=PRESERVE) return ordered;
-  // Leave the first ten unchanged. Reorder only positions 11-40, so a
+  if (intent!=="personal" || ordered.length<=5) return ordered;
+  // First reorder positions 11-40 for personal questions, so a
   // promising later personal account can surface without more model calls
   // on the initial page. Scores and rank positions use the same log scale.
   const tail = ordered.slice(PRESERVE,EXTENDED_DEPTH).map((row,i)=>{
@@ -266,5 +290,6 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     return {row,score:preference-Math.log(PRESERVE+i+1)};
   });
   tail.sort((a,b)=>b.score-a.score);
-  return [...ordered.slice(0,PRESERVE),...tail.map(entry=>entry.row),...ordered.slice(EXTENDED_DEPTH)];
+  const personal=[...ordered.slice(0,PRESERVE),...tail.map(entry=>entry.row),...ordered.slice(EXTENDED_DEPTH)];
+  return recommendationQuestion(query,intent,perEpisode) ? selectPreferences(personal) : personal;
 }

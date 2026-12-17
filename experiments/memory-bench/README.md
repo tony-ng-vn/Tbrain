@@ -25,6 +25,7 @@ See [later personal results](personal-tail.md) for the effect of reordering matc
 See [later opening messages](later-openings.md) for the effect of including weaker user openings when another turn matches strongly.
 See [money and timeline questions](history-details.md) for explicit amounts, relative time clues and their effects at cutoffs from forty through fifty.
 See [event comparisons](durations.md) for duration clues and how many questions can fit all required evidence in the first five results.
+See [personal recommendations](preferences.md) for the effect of choosing two citations from up to forty messages and the cost on short pages.
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 

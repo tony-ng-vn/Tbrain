@@ -288,3 +288,38 @@ test("event comparisons can surface durations without losing a top-five conversa
   const late=rows.map(r=>({...r,quote:"x".repeat(700)+" "+r.quote}));
   assert.deepEqual(await rank(late),late);
 });
+
+test("personal suggestions can use a verified preference anywhere in forty eligible messages",async()=>{
+  const rows=Array.from({length:42},(_,i)=>({
+    speaker:"tony",kind:"codex_session",quote:"Detail "+i,episode_id:"episode-"+i,
+  }));
+  rows[5]={...rows[5],quote:"I prefer hardcover",kind:"unknown"};
+  rows[6]={...rows[6],quote:"I prefer puzzles",kind:"unknown",speaker:"user",message:{role:"assistant"}};
+  rows[7].quote="I like the idea";
+  rows[8].quote="x".repeat(700)+" I prefer science";
+  rows[24]={...rows[24],speaker:"user",message:{role:"user"},quote:"I enjoy short podcasts"};
+  rows[39].quote="I work in a recording studio";
+  rows[40].quote="I prefer morning shows";
+  const query="Can you suggest podcasts for my commute?";
+  const score=async(_,texts)=>{
+    assert.equal(texts.length,20);
+    return texts.map(()=>0);
+  };
+  const rank=(question=query,intent="personal",cap=5)=>rerankArchive(rows,question,intent,score,cap);
+  const selected=new Set([rows[24],rows[39]]);
+  const expected=[...rows.slice(0,3),...selected,...rows.slice(3).filter(r=>!selected.has(r))];
+  assert.deepEqual(await rank(),expected);
+  assert.deepEqual(await rank("Could you recommend a show for me?","personal",12),expected);
+  assert.deepEqual(await rank("What podcasts did I mention?"),rows);
+  assert.deepEqual(await rank(query,"personal",1),rows);
+  assert.deepEqual(await rank(query,"neutral"),rows);
+  assert.deepEqual(await rank(query,"discussion"),rows);
+});
+
+test("short recommendation lists use the earliest remaining citation when only one preference qualifies",async()=>{
+  const rows=Array.from({length:7},(_,i)=>({
+    speaker:"user",message:{role:"user"},quote:i===6 ? "I prefer short hikes" : "Hikes "+i,
+  }));
+  const ranked=await rerankArchive(rows,"Would you recommend hikes for me?","personal",async(_,texts)=>texts.map(()=>0),2);
+  assert.deepEqual(ranked,[...rows.slice(0,4),rows[6],...rows.slice(4,6)]);
+});
