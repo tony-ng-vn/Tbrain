@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.116.1
+
+2026-12-17
+
+**API**
+
+- Reuse a decisive first result on repeated local contextual searches and the first five results when narrowing a deep search.
+- Recheck the database snapshot and reread the requested citations on every follow-up.
+
+**Docs**
+
+- Report paired follow-up times and a rejected ranking experiment on LoCoMo.
+
+---
+
 ## v0.116.0
 
 2026-12-17

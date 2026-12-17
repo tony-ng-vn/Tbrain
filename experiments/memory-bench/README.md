@@ -63,6 +63,7 @@ See [count ranking](counts.md) for changes to the first five conversations and t
 
 See [blend mode](blend.md) for LoCoMo and LongMemEval retrieval when match strength can change the leading result.
 
+See [repeated and narrower searches](prefix.md) for first-result reuse, deep follow-up costs and a rejected second excerpt.
 See [overlapping search pages](overlap.md) for model calls and latency with one, two and four requests.
 See [deep blend](depth.md) for the effect of considering twenty sessions at a ten-result limit and [MemPalace](sources.md#mempalace-locomo) for its evidence rules.
 See [Hebb Mind session retrieval](sources.md#hebb-mind-session-retrieval) for the difference between finding any supporting conversation and covering all of them.

@@ -1668,7 +1668,7 @@ test("single-hit contextual scoring only stops beyond the maximum remaining swin
   assert.equal(result.partial,true);
 });
 
-test("a decisive contextual winner never caches an unscored tail",async t=>{
+test("a decisive contextual winner can repeat without serving an unscored tail",async t=>{
   const {db,packet,options}=await setup(t,1);
   const {client}=db;
   for (let i=0;i<3;i++) {
@@ -1677,9 +1677,10 @@ test("a decisive contextual winner never caches an unscored tail",async t=>{
     await importTransfer(client,"brain_dev",packet,options);
   }
   const cache=new Map();
-  let calls=0;
+  let calls=0,rankings=0;
   const measured={query:async(...args)=>{
     const result=await client.query(...args);
+    if (result.rows[0]?.blend_score!=null) rankings++;
     result.rows.forEach((row,i)=>{
       if ("blend_score" in row) row.blend_score=i===0?10:0;
     });
@@ -1693,11 +1694,21 @@ test("a decisive contextual winner never caches an unscored tail",async t=>{
     const first=await run(1);
     assert.equal(first.next_offset,1);
     assert.equal(calls,0);
-    assert.equal(cache.size,0);
+    assert.deepEqual(await run(1),first);
+    assert.equal(rankings,1);
+    assert.equal(calls,0);
+    assert.equal(cache.size,1);
+    const [winner]=cache.values();
+    assert.equal(winner.ids.length,2);
+    winner.stamp="stale";
+    assert.deepEqual(await run(1),first);
+    assert.equal(rankings,2);
     const rest=await run(2,first.next_offset);
+    assert.equal(rankings,3);
     assert.equal(calls,1);
     assert.equal(cache.size,1);
     assert.deepEqual((await run(3)).hits,[...first.hits,...rest.hits]);
+    assert.equal(rankings,3);
     assert.equal(calls,1);
   } finally {await client.query("rollback");}
 });
@@ -1735,6 +1746,13 @@ test("deep blend expands after five and pages through twenty without replacing c
     assert.ok(!calls[4][8].includes("late"));
     assert.deepEqual(all.hits.slice(0,5),short.hits);
     assert.deepEqual(all.hits[5],blocked);
+    // A fresh cache containing only the deep order also covers its prefix.
+    cache.clear();
+    await run();
+    const deepCalls=calls.length;
+    assert.deepEqual(await run({limit:5}),short);
+    assert.deepEqual((await run({limit:2,offset:3})).hits,short.hits.slice(3));
+    assert.equal(calls.length,deepCalls);
     assert.deepEqual(new Set(all.hits.map(h=>h.id)),new Set(prior.hits.map(h=>h.id)));
     assert.deepEqual((await run({deep:false,contextual:true,rerank:true})).hits,prior.hits);
     const pages=[];
