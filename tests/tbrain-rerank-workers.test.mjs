@@ -92,3 +92,28 @@ test("worker startup and send failures retire that slot without dropping a batch
     assert.equal(terminated,Number(!beforeStart));
   }
 });
+
+test("contextual scoring groups long excerpts in pairs and restores every score to its citation",async()=>{
+  const lengths=[3,9,2,5,6,10,4,8,1,7];
+  const texts=lengths.map(n=>"x".repeat(n));
+  for (let lanes=0;lanes<=3;lanes++) {
+    const worker=async inputs=>inputs.input_ids.data.map(s=>s.length);
+    const model=fixture(Array(lanes).fill(worker));
+    model.network=async inputs=>({logits:{data:await worker(inputs)}});
+    assert.deepEqual(await scoreBatches(model,"q",texts,true),lengths);
+    assert.deepEqual(model.batches.map(batch=>batch.map(s=>s.length)),[[10,9],[8,7],[6,5,4],[3,2,1]]);
+    assert.deepEqual(model.disposed.sort(),texts.slice().sort());
+  }
+});
+
+test("contextual scoring restores ties and short prefixes after worker fallback",async()=>{
+  const texts=["a","bbb","ccc","d","ee","ff","g","hh"];
+  for (let n=2;n<=texts.length;n++) {
+    const model=fixture([async()=>null,async()=>null,async()=>null]);
+    const prefix=texts.slice(0,n);
+    const scores=batch=>batch.map(text=>text.charCodeAt(0));
+    model.network=async inputs=>({logits:{data:scores(inputs.input_ids.data)}});
+    assert.deepEqual(await scoreBatches(model,"q",prefix,true),scores(prefix));
+    assert.deepEqual(model.batches.flat(),prefix.slice().sort((a,b)=>b.length-a.length));
+  }
+});

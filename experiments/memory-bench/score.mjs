@@ -77,6 +77,11 @@ export function goals() {
   for (const row of load("studies")) {
     for (const [key,value] of Object.entries(row.scores)) record(row.group,key,row.name,value);
   }
+  // D-ACR evaluates dialogue evidence in variable-size results. Covered
+  // turn counts describe the retrieval scope, not quality percentages.
+  for (const row of load("dacr")) {
+    for (const [key,value] of Object.entries(row.scores)) record(row.dataset+" D-ACR",key,row.name,value);
+  }
   for (const row of load("cuemap")) {
     const group = "LongMemEval CueMap v0.7.5";
     for (const [key,value] of Object.entries(row.scores)) record(group,key,row.name,value);

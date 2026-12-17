@@ -449,6 +449,11 @@ With a role or date filter it scores only the citation.
 The citation has priority within a 700-character excerpt, with up to 240 characters from the end of the preceding message.
 The tokenizer can truncate the question and excerpt together at 192 tokens.
 
+The scorer groups the four longest excerpts in pairs and the rest in groups of three.
+Set `TBRAIN_RERANK_WORKERS=3` to run up to four batches concurrently on a local CPU.
+The default is serial and uses the same groups.
+Quantized scores depend on the other excerpts in each batch, so rankings can differ from v0.106.0.
+
 This option can replace the leading result and adds local inference time.
 It never changes the cited passage chosen for a conversation.
 An adjacent message can explain why the conversation ranked highly.
