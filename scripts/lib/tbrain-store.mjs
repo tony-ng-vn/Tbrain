@@ -17,7 +17,7 @@ export function archiveTables(schema) {
 }
 
 function unfilteredKeyword(s) {
-  return s.mode!=="exact" && !s.episode_id && !s.source_id && !s.role && !s.from && !s.until && !s.exclude_episode_ids && !s.keyword_filter;
+  return s.mode!=="exact" && !s.episode_id && !s.episode_ids && !s.source_id && !s.role && !s.from && !s.until && !s.exclude_episode_ids && !s.keyword_filter;
 }
 
 // A compact index needs a schema-local SQL function. Check once per
@@ -368,14 +368,15 @@ export const archiveSearchShape = {
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
+    episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Rank a single page across these prior conversations. Omit episode_id and exclude_episode_ids."),
     exclude_episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Omit previously seen episodes before ranking. Start at offset zero when changing this list. Omit episode_id."),
     episode_id: z.guid().optional().describe("Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
 
-export function archiveSearchOptions({mode,hints,keyword_filter,episode_id,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
-  if (episode_id && exclude_episode_ids) throw archiveError("invalid");
+export function archiveSearchOptions({mode,hints,keyword_filter,episode_id,episode_ids,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
+  if ([episode_id,episode_ids,exclude_episode_ids].filter(Boolean).length>1) throw archiveError("invalid");
   if (context_limit!==undefined && !context) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (role || from || until)) throw archiveError("invalid");
@@ -455,13 +456,14 @@ function citationContext(row,query,focus) {
 // Keep a broad follow-up term off the archive-wide text indexes. Only
 // project the columns needed for this search, excluding neighbors.
 // The placeholder number comes from params.push, never the supplied ID.
-function oneEpisode(t,slot,exact) {
+function selectedEpisodes(t,slot,exact) {
   const prefix=`episode_passages as materialized (
-    select id,episode_id,speaker,occurred_at,sender_deleted_at,redaction_reason,${exact ? "quote" : "fts"}
+    select id,episode_id,speaker,occurred_at,sender_deleted_at,redaction_reason${exact ? "" : ",fts"}
     from ${t.evidence}
-    where episode_id=$${slot}::uuid
-      and ($6::uuid is null or exists(
-        select 1 from ${t.episodes} where id=$${slot} and source_id=$6))
+    where episode_id=any($${slot}::uuid[])
+      ${exact ? "and strpos(quote,$1)>0" : ""}
+      and ($6::uuid is null or episode_id in (
+        select id from ${t.episodes} where id=any($${slot}::uuid[]) and source_id=$6))
   ), `;
   return {prefix,scan:read=>read("episode_passages","")};
 }
@@ -520,18 +522,20 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const params=[terms ? terms.join(" OR ") : query,from,until,take,offset-skip,source_id,role];
   // Keep filtered searches on the original pattern. For unscoped serial
   // IDs, also bind a suffix with both letter/digit boundary trigrams.
-  const serial=exact && !episode_id && !source_id && !role && !from && !until
+  const selected=episode_id ? [episode_id] : options.episode_ids
+    && [...new Set(options.episode_ids.map(id=>id.toLowerCase()))];
+  const serial=exact && !selected && !source_id && !role && !from && !until
     && /^([A-Za-z]{3,})([0-9]{6,})$/.exec(query);
-  if (exact && !episode_id) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
+  if (exact && !selected) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
   if (serial) params.push("%"+serial[1].slice(-2)+serial[2]+"%",serial[1]);
   if (ranking) params.push(...ranking);
   if (multiple) params.push(per_episode);
-  const episodeSlot=episode_id ? params.push(episode_id) : null;
+  const episodeSlot=selected ? params.push(selected) : null;
   // Exact search needs the original quote. Skip the small-source FTS
   // projection but keep its source predicate ($6) on the evidence table.
   const keyword=unfilteredKeyword(options)
     && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
-  const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
+  const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact)
     : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
   // Exclude before the 512-candidate cutoff. Filtering returned hits can
   // leave the entire shortlist occupied by one already explored episode.
@@ -548,9 +552,11 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   // byte length so every short quote fits and long matches (including
   // those straddling the boundary) are checked against the original.
   const eligible = exact ? scan((table,condition)=>{
+    // The scoped scan already tested the full quote before materialization.
+    const exactMatch=episodeSlot ? "" : "and strpos(e.quote,$1)>0";
     const branch=predicate=>`
       select e.id,0 as score from ${table} e
-      where ${predicate} and strpos(e.quote,$1)>0 ${filters} ${condition} and ${eligibleRole("e")}`;
+      where ${predicate} ${exactMatch} ${filters} ${condition} and ${eligibleRole("e")}`;
     if (episodeSlot) return `${branch("true")} order by e.id limit $4 offset $5`;
     const short="octet_length(e.quote)<=2000 and left(e.quote,2000) like ";
     const full=short+"$8 escape '!'";
@@ -580,7 +586,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
-  const page = terms ? episodePage(t,eligible,terms,options,includePriority)
+  const page = terms ? episodePage(t,eligible,terms,{mode,per_episode,single:selected?.length===1},includePriority)
     : `page as materialized (${eligible})`;
   return {params,prefix,page,block,skip,exact,terms};
 }
@@ -599,8 +605,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   // Neighbor selection never changes the ranked IDs. Always re-read
   // visible text and attribution in the same snapshot as the page.
   const freshRead=exclusive && client.getTransactionStatus?.()==="I";
-  // A filter can itself look like a UUID in the episode_id slot.
-  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,Boolean(options.keyword_filter),...params])).digest("hex");
+  // Only the query shape distinguishes an inclusion array from an exclusion array.
+  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,Boolean(options.exclude_episode_ids),...params])).digest("hex");
   const entry=cache?.get(key);
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.

@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.139.0
+
+2026-12-17
+
+**API**
+
+- Search up to 40 selected conversations with one shared ranking and one continuation offset.
+  Existing single-conversation searches still accept `episode_id`.
+
+**Tools**
+
+- Pass a comma-separated list to `--episode-ids` when following a set of leads.
+
 ## v0.138.0
 
 2026-12-17

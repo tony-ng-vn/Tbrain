@@ -123,6 +123,10 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.equal(skipTrace.disabled,true);
   assert.deepEqual(skipped.hits,[]);
   assert.deepEqual(skipped,portable(["search",query,"--mode","exact","--exclude-episode-ids",skip.join(",")]));
+  const {trace:selectionTrace,...selected}=await client.call("search_archive",{query,mode:"exact",episode_ids:skip});
+  assert.equal(selectionTrace.disabled,true);
+  assert.ok(selected.hits.some(h=>h.id===hit.id));
+  assert.deepEqual(selected,portable(["search",query,"--mode","exact","--episode-ids",skip.join(",")]));
   const refined={query:"ticket-42",source_id:hit.source.id,episode_id:hit.episode_id,role:"assistant"};
   assert.deepEqual(portable(["search",refined.query,"--episode-id",hit.episode_id]).hits.map(r=>r.id),[receipt.evidence_ids[1]]);
   assert.deepEqual(portable(["search",refined.query,"--episode-id","00000000-0000-0000-0000-000000000000"]).hits,[]);

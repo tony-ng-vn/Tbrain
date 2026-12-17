@@ -288,6 +288,10 @@ test("one episode uses passage rarity so a shared word cannot bury a rare identi
     {mode,episode_id,query:"project issue0",role:"user"},
   ]);
   const page=await explore({searches});
+  const same=await explore({searches:searches.map(({episode_id,...s})=>({
+    ...s,episode_ids:[episode_id.toUpperCase(),episode_id],
+  }))});
+  assert.deepEqual(same,page);
   for (const [i,s] of searches.entries()) {
     const found=page.passages[page.pages[i].matches[0]];
     if (s.role) assert.ok(found && found.id!==id);
@@ -365,4 +369,52 @@ test("keyword filters constrain ranked hits before the cutoff and stay out of ot
     select $1,'quartz quartz quartz','tony',10000+30*i,10020+30*i from generate_series(1,513) i`,[episode_id]);
   assert.ok(!(await find(unfiltered)).hits.some(h=>h.id===ids[0]));
   assert.deepEqual((await find(base)).hits.map(h=>h.id).sort(),[ids[0],ids[2]].sort());
+});
+
+test("one shared ranking can stay inside a shortlist of visible conversations",async t=>{
+  const {client,source_id,ids,explore}=await setup(t);
+  const first=(await readEvidence(client,"brain_dev",{id:ids[0]})).evidence.episode_id;
+  const other=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[other]);
+  const [second,foreign,noise]=[randomUUID(),randomUUID(),randomUUID()];
+  await client.query(`insert into brain_dev.episodes(id,source_id,raw)
+    values ($1,$4,'quartz'),($2,$5,'quartz'),($3,$4,'quartz quartz quartz')`,[second,foreign,noise,source_id,other]);
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+    select $1,'quartz quartz quartz','tony',21*i,21*i+20 from generate_series(1,513) i
+    union all select id,'quartz','tony',0,6 from unnest($2::uuid[]) e(id)`,[noise,[second,foreign]]);
+  const cache=new Map();
+  const find=s=>searchArchive(client,"brain_dev",s,{cache});
+  const query="quartz",episode_ids=[first,second.toUpperCase(),second,foreign,randomUUID()];
+  const searches=["exact","literal","messages","episodes"].map(mode=>({query,mode,source_id,episode_ids,limit:10}));
+  const page=await explore({searches,view:"cited",text_limit:256});
+  for (const [i,search] of searches.entries()) {
+    const hits=(await find(search)).hits;
+    assert.equal(hits.length,search.mode==="episodes"?2:6);
+    assert.deepEqual(new Set(hits.map(h=>h.episode_id)),new Set([first,second]));
+    assert.deepEqual(page.pages[i].matches.map(j=>page.passages[j].id),hits.map(h=>h.id));
+    const a=await find({...search,limit:1});
+    assert.equal(a.next_offset,1);
+    const b=await find({...search,offset:a.next_offset,episode_ids:[second,first]});
+    assert.deepEqual([...a.hits,...b.hits],hits);
+    assert.deepEqual((await find({...search,source_id:other})).hits.map(h=>h.episode_id),[foreign]);
+    assert.deepEqual((await find({...search,role:"assistant",episode_ids:[second]})).hits,[]);
+    const {episode_ids:excluded,...rest}=search;
+    assert.deepEqual(new Set((await find({...rest,exclude_episode_ids:excluded})).hits.map(h=>h.episode_id)),new Set([noise]));
+    assert.deepEqual((await find(search)).hits,hits);
+  }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  for (const search of searches) {
+    assert.ok((await find(search)).hits.every(h=>h.id!==ids[1]));
+    assert.deepEqual((await find({...search,from:"2099-01-01T00:00:00Z"})).hits,[]);
+  }
+  const refreshed=await explore({searches});
+  assert.ok(refreshed.passages.length && refreshed.passages.every(h=>h.id!==ids[1]));
+  const base={mode:"messages",query,episode_ids,keyword_filter:"correction"};
+  assert.deepEqual((await find(base)).hits.map(h=>h.id),[ids[2]]);
+  for (const patch of [{episode_ids:[]},{episode_ids:["bad"]},{episode_ids:Array(41).fill(first)},
+    {episode_id:first},{exclude_episode_ids:[second]}]) {
+    const search={...base,...patch};
+    await assert.rejects(find(search),{code:"invalid"});
+    await assert.rejects(explore({searches:[search]}),{code:"invalid"});
+  }
 });

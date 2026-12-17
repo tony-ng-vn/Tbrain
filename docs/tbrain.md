@@ -308,6 +308,20 @@ An overly narrow filter can hide corrections, so compare with a broad search and
 Start at offset zero when changing filters.
 Literal and exact modes reject this option.
 
+To follow several leads, copy up to 40 distinct `episode_id` values from earlier results into `episode_ids`.
+For example, run `search "shipping date" --mode messages --episode-ids "$first,$second" --role user`.
+The same array works in all four modes of `search_archive` and per search in `explore_archive`.
+Source, date, visibility, speaker and keyword restrictions still apply.
+Pass just one of `episode_id`, `episode_ids` and `exclude_episode_ids`.
+An empty list is invalid, repeated IDs count once in the search, and unknown IDs contribute no matches.
+A single distinct selection has the same scoring as `episode_id`.
+
+The whole list shares one page, one offset and, for question searches, one 512-passage candidate pool.
+Reset the offset if the list changes.
+For coverage of every conversation, keep separate searches or browse each original.
+If a lead was misleading, broaden the search again.
+Searching a list still scans the selected conversations, which can be expensive for long transcripts.
+
 To look for other conversations after reading a hit, pass its `episode_id` in the `exclude_episode_ids` array.
 For example, after reviewing three conversations, retry with `role: "user"` and exclude those three IDs.
 The filter works in every mode of `search_archive` and per search in `explore_archive`.

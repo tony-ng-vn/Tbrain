@@ -75,7 +75,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, terms, {mode,per_episode,episode_id}, includePriority=false) {
+export function episodePage(t, eligible, terms, {mode,per_episode,single}, includePriority=false) {
   const messages=mode==="messages";
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
@@ -95,7 +95,7 @@ export function episodePage(t, eligible, terms, {mode,per_episode,episode_id}, i
   // Within one episode all terms have identical episode frequency. For
   // identifiers, distinguish a specific code from words on every line.
   // Use the actual ranked terms so truncation and cache keys agree.
-  const identifier=episode_id && terms.some(w=>/\p{L}\p{N}/u.test(w));
+  const identifier=single && terms.some(w=>/\p{L}\p{N}/u.test(w));
   const unit=identifier ? "id" : "episode_id";
   const shared=`candidates as materialized (
       ${eligible}
