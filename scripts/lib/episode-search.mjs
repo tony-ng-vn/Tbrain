@@ -90,7 +90,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, widen = fal
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,widen) : ""}
+    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,widen,multiple) : ""}
     ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
@@ -141,9 +141,8 @@ function messagePage(t, ranking, citationScore) {
 // (costs are in half positions). Keep keyword ties ahead of vector hits.
 // Deduplicate before counting slots, including when both methods found one ID.
 const semanticChoices = `alternatives as (
-      select o.pos,n.id,row_number() over (partition by o.pos order by n.distance,n.id) as ordinal
+      select o.pos,n.id,n.ordinal
       from ordered o join neighbors n on n.episode_id=o.semantic_episode
-      where n.distance<=0.55
     ), merged as (
       select distinct on (pos,id) id,slot,pos,cost
       from (
@@ -175,25 +174,29 @@ export function episodeParams(terms,query) {
 // Only keywords supply an episode_id for choosing among lexical passages.
 // Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
 // This keeps the first eligible keyword result stable even if unindexed.
-function hybridRanks(scan, filters, widen) {
+function hybridRanks(scan, filters, widen, multiple) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
   const breadth = widen ? `and (select set_config('hnsw.ef_search',
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
+  // One long conversation can occupy every nearest slot. Consume up to
+  // the search breadth on indexed reads. The small source is already
+  // bounded, so let every eligible passage compete before deduplication.
   const neighbors = scan((table,condition,exact)=>`
       select e.id,e.episode_id,e.embedding <=> $11::vector as distance
       from ${table} e
       where e.embedding is not null ${exact ? "" : breadth} ${filters} ${condition}
-      order by e.embedding <=> $11::vector${exact ? ",e.id" : ""} limit 64`);
+      ${exact ? "" : "order by e.embedding <=> $11::vector limit 200"}`);
   return `
-    neighbors as materialized (
+    distances as materialized (
       ${neighbors}
-    ), closest as (
-      select distinct on (episode_id) episode_id,id,distance
-      from neighbors where distance <= 0.55
-      order by episode_id,distance,id
+    ), neighbors as materialized (
+      select * from (
+        select *,row_number() over (partition by episode_id order by distance,id) as ordinal
+        from distances where distance<=0.55
+      ) ranked_neighbors where ordinal<=${multiple ? "$12::int" : "1"}
     ), semantic as (
       select episode_id,id,row_number() over (order by distance,id) as pos
-      from closest order by distance,id limit 20
+      from neighbors where ordinal=1 order by distance,id limit 20
     ), keywords as (
       select episode_id,id,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 20

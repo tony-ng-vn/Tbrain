@@ -542,3 +542,41 @@ test("source search still reaches the last page beyond either small-source bound
     }
   }
 });
+
+test("repeated semantic matches from one conversation leave room for other episodes", async t=>{
+  const {db,packet,options}=await setup(t,1);
+  const {client}=db;
+  const vector=y=>JSON.stringify([1,y,...Array(766).fill(0)]);
+  packet.messages[0].text="The spare tube is in the garage";
+  const {evidence_ids:[id]}=await importTransfer(client,"brain_dev",packet,options);
+  await client.query("update brain_dev.evidence set embedding=$1::vector where id=$2",[vector(0.8),id]);
+  const {rows:[ep]}=await client.query(
+    "insert into brain_dev.episodes(source_id,raw) values($1,'sample') returning id",[packet.source_id]);
+  const add=async (start,end)=>client.query(`insert into brain_dev.evidence
+    (episode_id,quote,speaker,start_offset,end_offset,embedding)
+    select $1,'other','tony',i*10,i*10+5,$2::vector from generate_series($3::int,$4::int) i`,
+  [ep.id,vector(0),start,end]);
+  const search=extra=>searchArchive(client,"brain_dev",{query:"puncture",mode:"hybrid",...extra},
+    {embedQuery:async()=>JSON.parse(vector(0))});
+  // Test the SQL candidate limit independently of approximate graph traversal.
+  await client.query("begin");
+  try {
+    await client.query("set local enable_indexscan=off");
+    await add(1,96);
+    const global=await search({});
+    assert.equal(global.hits.length,2);
+    assert.equal(global.hits[1].id,id);
+    await add(97,300);
+    const scoped={source_id:packet.source_id};
+    const page=await search({...scoped,per_episode:3});
+    assert.equal(page.hits.length,4);
+    assert.equal(page.hits[1].id,id);
+    assert.equal(new Set(page.hits.map(h=>h.id)).size,4);
+    const first=await search({...scoped,per_episode:3,limit:1});
+    const rest=await search({...scoped,per_episode:3,offset:first.next_offset});
+    assert.deepEqual([...first.hits,...rest.hits],page.hits);
+    assert.equal((await readEvidence(client,"brain_dev",page.hits[1].read.arguments)).evidence.text,packet.messages[0].text);
+    await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[id]);
+    assert.deepEqual((await search(scoped)).hits.map(h=>h.episode_id),[ep.id]);
+  } finally { await client.query("rollback"); }
+});
