@@ -176,3 +176,45 @@ test("companion orders reasons by rank, date and id before looking up the eight 
   assert.ok(tables.includes("edges"));
   assert.ok(!tables.includes("nodes"), "look up endpoint titles after limiting links");
 });
+
+test("append only a verified snapshot suffix and reset on changes by another writer", async t => {
+  const { graphSnapshot } = await import("../lib/read-graph.ts");
+  const { fetchGraphData } = await import("../lib/graph-client.ts");
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  await client.query("set search_path to brain_dev, public");
+  let latest, delta;
+  const fetcher = async (_, { headers }) => {
+    latest = await readGraph(client, true);
+    const since = headers["X-Tbrain-Since"];
+    const response = graphSnapshot(latest, since);
+    delta = "from" in await response.clone().json();
+    return response;
+  };
+  const initial = await fetchGraphData(fetcher);
+  const insert = async title => (await client.query(
+    "insert into nodes(type,title,body,raw) values ('story',$1,$1,$1) returning id", [title])).rows[0].id;
+  const a = await insert('One ],"edges":[ \ud83d\ude80');
+  const first = await fetchGraphData(fetcher, initial);
+  assert.ok(delta);
+  assert.deepEqual(first, JSON.parse(latest));
+  const b = await insert("Two");
+  await client.query("insert into edges(source,target,why) values ($1,$2,'A link')", [a,b]);
+  // Drop the first reply and retry with the same base.
+  await fetchGraphData(fetcher, first);
+  const next = await fetchGraphData(fetcher, first);
+  assert.ok(delta);
+  assert.deepEqual(next, JSON.parse(latest));
+  assert.equal(next.nodes[0], first.nodes[0]);
+  await client.query("update nodes set body='Edited' where id=$1", [a]);
+  await insert("Three");
+  const edited = await fetchGraphData(fetcher, next);
+  assert.equal(delta, false);
+  assert.deepEqual(edited, JSON.parse(latest));
+  assert.equal(await graphSnapshot(latest, '"unknown"').text(), latest);
+  let calls = 0;
+  const recovered = await fetchGraphData(async (...args) => ++calls === 1 ?
+    Response.json({ from: "different", to: "next", nodes: [], edges: [] }) : fetcher(...args), edited);
+  assert.deepEqual(recovered, edited);
+  assert.equal(calls, 2);
+});

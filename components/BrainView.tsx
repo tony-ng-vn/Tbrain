@@ -31,6 +31,7 @@ export default function BrainView() {
   const [ingestResult, setIngestResult] = useState<string | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const lastRead = useRef<GraphData | undefined>(undefined);
+  const localChanges = useRef(false);
   const graphRequest = useRef<symbol | null>(null);
 
   const fetchGraph = useCallback(async () => {
@@ -41,7 +42,8 @@ export default function BrainView() {
       graphRequest.current = null;
       setError(null);
       setLoaded(true);
-      if (data === lastRead.current) return data.nodes;
+      if (data === lastRead.current && !localChanges.current) return data.nodes;
+      localChanges.current = false;
       lastRead.current = data;
       setGraph(previous => reuseGraph(previous, data));
       setSelectedNode(current => current ? data.nodes.find(n => n.id === current.id) ?? null : null);
@@ -91,7 +93,8 @@ export default function BrainView() {
   }, [fetchGraph]);
 
   const applySave = (saved: SavedNode) => {
-    lastRead.current = undefined;
+    // Keep the last server snapshot as the verified base, separate from local additions.
+    localChanges.current = true;
     setGraph(previous => addSavedNode(previous, saved));
     // Supersede an older read, or retry a failed or incomplete initial load.
     if (!loaded || graphRequest.current) void fetchGraph();
