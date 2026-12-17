@@ -1,0 +1,8 @@
+{"group":"LoCoMo MemPalace sessions","name":"BGE large with Haiku","scores":{"recall15":96.3}}
+{"group":"LoCoMo MemPalace sessions","name":"BGE large hybrid","scores":{"recall10":92.4}}
+{"group":"LoCoMo MemPalace sessions","name":"Hybrid v5","scores":{"recall5":83.7,"recall10":88.9}}
+{"group":"LoCoMo MemPalace sessions","name":"Raw","scores":{"recall10":60.3}}
+{"group":"LoCoMo MemPalace wings","name":"Wings v3","scores":{"recall10":85.7}}
+{"group":"LoCoMo MemPalace wings","name":"Wings v2","scores":{"recall10":75.6}}
+{"group":"LoCoMo MemPalace rooms","name":"Palace v2","scores":{"recall5":75.6,"recall10":84.8}}
+{"group":"LoCoMo MemPalace dialog","name":"Dialog","scores":{"recall10":48}}

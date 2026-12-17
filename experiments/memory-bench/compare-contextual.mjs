@@ -13,7 +13,7 @@ export function contextualOrder(before,positions) {
   return [...positions.map(i=>before[i]),...before.slice(10)];
 }
 
-function conversationRows(locomo) {
+export function conversationRows(locomo) {
   const prior=applyOrders(load("locomo"),load("adjacent-locomo"));
   assert.equal(locomo.length,prior.length);
   return prior.map((row,i)=>{

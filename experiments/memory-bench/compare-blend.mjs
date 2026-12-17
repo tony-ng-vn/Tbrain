@@ -21,7 +21,7 @@ export function locomoMetrics(gold,ranked) {
 }
 
 // Resample whole conversations because questions in a history share evidence.
-function interval(groups) {
+export function interval(groups) {
   let seed=917;
   const draw=()=>Math.floor(((seed=(1664525*seed+1013904223)>>>0)/4294967296)*groups.length);
   const diffs=Array.from({length:4000},()=>{

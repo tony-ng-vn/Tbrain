@@ -154,7 +154,10 @@ async function search(client,known,query,mode) {
   const ids=[];
   let offset=0;
   do {
-    const input={mode,wide:mode==="hybrid",query,contextual:["--contextual","--combined"].includes(flag) && mode==="blend",rerank:flag==="--combined" && mode==="blend"};
+    const deep=flag==="--deep-blend" && mode==="blend";
+    const rerank=deep || (flag==="--combined" && mode==="blend");
+    const contextual=rerank || (flag==="--contextual" && mode==="blend");
+    const input={mode,wide:mode==="hybrid",query,contextual,rerank,deep};
     const page=await searchArchive(client,"brain_dev",{...input,limit:20,offset});
     if (input.contextual && !offset) {
       const single=await searchArchive(client,"brain_dev",{...input,limit:1});
@@ -181,8 +184,8 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--combined","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual","--time-leader"].includes(flag)),
-  "Supply the LoCoMo file and optionally --contextual, --combined, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout], --time-leader <previous checkout> or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--combined","--deep-blend","--time-depth","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual","--time-leader"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --combined, --deep-blend, --time-depth, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout], --time-leader <previous checkout> or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
 const previous=(flag==="--time-contextual" || flag==="--time-leader") && control
   ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
@@ -193,7 +196,7 @@ assert.equal(WEIGHTS_DTYPE,"q8");
 const {client,close}=await createTbrainTestDatabase();
 let n=0,scorer;
 try {
-  if (flag==="--time-leader") {
+  if (flag==="--time-leader" || flag==="--time-depth") {
     const {loadReranker,scoreBatches}=await import("../../scripts/lib/archive-rerank.mjs");
     const model=await loadReranker();
     scorer={
@@ -228,6 +231,23 @@ try {
         }
         const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
         if (!refs.length) continue;
+        if (flag==="--time-depth") {
+          const position=n++;
+          if (position%9) continue;
+          const vector=await embedQueryCached(question.trim());
+          const ids=[],ms=[];
+          const deps={embedQuery:async()=>vector,scorePassages:scorer.score};
+          for (const j of position%2?[1,0]:[0,1]) {
+            const input={mode:"blend",query:question,contextual:true,rerank:true,deep:!!j,limit:10};
+            const start=performance.now();
+            const page=await searchArchive(client,"brain_dev",input,deps);
+            ms[j]=performance.now()-start;
+            ids[j]=page.hits.map(hit=>known.get(hit.id).i);
+          }
+          assert.deepEqual(ids[0].slice(0,5),ids[1].slice(0,5));
+          console.log(JSON.stringify({index,q,ms,ids}));
+          continue;
+        }
         if (flag==="--time-leader") {
           const position=n++;
           if (position%9) continue;
