@@ -637,6 +637,44 @@ test("overlapping citation windows never duplicate hits, neighbors or page offse
   }
 });
 
+test("a shared context limit spends slots on unique visible neighbors in hit order",async t=>{
+  const {db,packet,options}=await setup(t,9);
+  for (const i of [2,3,6]) packet.messages[i].text="quartz";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const cache=new Map();
+  const search=extra=>searchArchive(db.client,"brain_dev",{query:"quartz",limit:2,context:4,...extra},{cache});
+  const parts=h=>[...h.before,...h.after];
+  for (const mode of ["literal","episodes","exact"]) {
+    const base={mode,...(mode==="episodes"?{per_episode:5}:{})};
+    const control=await search(base);
+    const page=await search({...base,context_limit:3});
+    assert.equal(page.next_offset,2);
+    assert.deepEqual(page.hits.map(h=>h.id),control.hits.map(h=>h.id));
+    assert.match(page.coverage,/relative_position/);
+    const [first,next]=page.hits;
+    const anchor=ids.indexOf(first.id);
+    const available=parts(control.hits[0]).map(h=>ids.indexOf(h.id)).filter(i=>ids[i]!==next.id);
+    const chosen=available.sort((a,b)=>Math.abs(a-anchor)-Math.abs(b-anchor)||a-b).slice(0,3).sort((a,b)=>a-b);
+    assert.deepEqual(parts(first).map(n=>n.id),chosen.map(i=>ids[i]));
+    assert.deepEqual(parts(first).map(n=>n.relative_position),chosen.map(i=>i-anchor));
+    assert.equal(first.omitted_neighbors,parts(control.hits[0]).length-3);
+    assert.deepEqual(parts(next),[]);
+    assert.equal(next.omitted_neighbors,parts(control.hits[1]).length);
+    const wide=await search({...base,context_limit:24,view:"compact"});
+    const all=wide.hits.flatMap(h=>[h.id,...parts(h).map(n=>n.id)]);
+    assert.equal(all.length,new Set(all).size);
+    assert.deepEqual(new Set(all),new Set(control.hits.flatMap(h=>[h.id,...parts(h).map(n=>n.id)])));
+    assert.deepEqual(await search(base),control);
+  }
+  for (const extra of [{context:undefined},{context:0},{context:undefined,focus:2},{role:"user"},
+    {from:"2026-01-01T00:00:00Z"},{context_limit:0},{context_limit:1.5},{context_limit:101}]) {
+    await assert.rejects(search({context_limit:1,...extra}),{code:"invalid"});
+  }
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  const after=await search({mode:"exact",context_limit:24});
+  assert.ok(after.hits.every(h=>parts(h).every(n=>![ids[0],ids[1]].includes(n.id))));
+});
+
 test("compact search preserves visible citations, ranking, page boundaries and read offsets",async t=>{
   const {db,packet,options}=await setup(t,6);
   const needle="quartz";

@@ -32,3 +32,27 @@ export function focusNeighbors(query,anchor,{before,after},limit) {
   }
   return result;
 }
+
+// Ranked hits own their slots. Spend the page allowance on the nearest
+// non-repeating neighbors of each hit, preserving original positions.
+export function limitContext(hits, remaining) {
+  const seen=new Set(hits.map(h=>h.id));
+  for (const hit of hits) {
+    const {before,after}=hit;
+    hit.before=[];
+    hit.after=[];
+    const take=(message,position)=>{
+      if (!remaining || !message || seen.has(message.id)) return;
+      seen.add(message.id);
+      remaining--;
+      const item={...message,relative_position:position};
+      if (position<0) hit.before.unshift(item);
+      else hit.after.push(item);
+    };
+    for (let i=0;remaining && i<Math.max(before.length,after.length);i++) {
+      take(before.at(-1-i),-1-i);
+      take(after[i],i+1);
+    }
+    hit.omitted_neighbors=before.length+after.length-hit.before.length-hit.after.length;
+  }
+}
