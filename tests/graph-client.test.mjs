@@ -9,7 +9,7 @@ test("graph reads bypass the browser cache and return backend data", async () =>
     request = args;
     return { ok: true, json: async () => graph };
   });
-  assert.deepEqual(request, ["/api/graph", { cache: "no-store" }]);
+  assert.deepEqual(request, ["/api/graph", { cache: "no-store", headers: { "X-Tbrain-View": "preview" } }]);
   assert.equal(result, graph);
 });
 
@@ -146,4 +146,49 @@ test("conditional refresh reuses only the supplied snapshot and full reads repla
   const changed = await fetchGraphData(async () => Response.json({ nodes: [{ id: "b" }], edges: [] }), same);
   assert.equal(changed.nodes[0].id, "b");
   await assert.rejects(fetchGraphData(async () => new Response(null, { status: 304 }), changed));
+});
+
+test("a preview is invalidated by hidden edits and never accepts mismatched details", async () => {
+  const { fetchGraphDetail, reuseGraph } = await import("../lib/graph-client.ts");
+  const item = { id: "a", revision: "one", body: "preview" };
+  const before = { nodes: [item], edges: [] };
+  const after = { nodes: [{ ...item, revision: "two" }], edges: [] };
+  assert.equal(reuseGraph(before, after).nodes, after.nodes);
+  const node = { ...item, body: "preview and more", raw: "  unchanged  " };
+  const signal = new AbortController().signal;
+  const load = data => fetchGraphDetail("node", item.id, item.revision, signal, async (url, init) => {
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.signal, signal);
+    assert.equal(url, "/api/graph?node=a");
+    return Response.json(data);
+  });
+  assert.deepEqual(await load(node), node);
+  for (const invalid of [{ ...node, revision: "two" }, { ...node, id: "b" }, item, null]) {
+    await assert.rejects(load(invalid));
+  }
+});
+
+test("a missing detail version triggers a fresh full read without a validator", async () => {
+  const requests = [];
+  const recovered = await fetchGraphData(async (_, init) => {
+    requests.push(init.headers);
+    if (requests.length === 1) return Response.json({ nodes: [{ id: "a" }], edges: [] },
+      { headers: { "X-Tbrain-View": "preview", ETag: '"bad"' } });
+    return Response.json({ nodes: [{ id: "a", raw: "original" }], edges: [] });
+  });
+  assert.deepEqual(requests, [{ "X-Tbrain-View": "preview" }, {}]);
+  assert.equal(recovered.nodes[0].raw, "original");
+});
+
+test("changed hidden reasons invalidate an edge page and reject stale requests", async () => {
+  const { fetchGraphDetail, reuseGraph } = await import("../lib/graph-client.ts");
+  const item = { id: "a", revision: "one", why: "preview" };
+  const before = { edges: [item], nodes: [] };
+  const after = { edges: [{ ...item, revision: "two" }], nodes: [] };
+  assert.equal(reuseGraph(before, after).edges, after.edges);
+  const response = async () => Response.json({ ...item, why: "full reason" });
+  const signal = new AbortController().signal;
+  const row = await fetchGraphDetail("edge", "a", "one", signal, response);
+  assert.equal(row.why, "full reason");
+  await assert.rejects(fetchGraphDetail("edge", "a", "two", signal, response));
 });

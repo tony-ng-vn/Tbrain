@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import FaceView from "@/components/FaceView";
 import AddNodePanel from "@/components/AddNodePanel";
 import CompanionPanel from "@/components/CompanionPanel";
+import { FullReason } from "@/components/GraphDetail";
 import NodeDetailPanel from "@/components/NodeDetailPanel";
 import type { BrainEdge, BrainNode } from "@/components/types";
 import { addSavedNode, fetchGraphData, reuseGraph, type GraphData, type SavedNode } from "@/lib/graph-client";
@@ -256,7 +257,7 @@ export default function BrainView() {
       )}
 
       {!showAdd && !showTalk && selectedNode && (
-        <NodeDetailPanel node={selectedNode} edges={edges} nodes={nodes} />
+        <NodeDetailPanel key={selectedNode.id} node={selectedNode} edges={edges} nodes={nodes} />
       )}
 
       {!showAdd && !showTalk && !selectedNode && !selectedEdge && (ingestResult || ingestError) && (
@@ -298,7 +299,7 @@ export default function BrainView() {
             <span style={{ opacity: 0.4 }}> to </span>
             {typeof selectedEdge.target === "object" ? selectedEdge.target.title : ""}
           </h2>
-          <p style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85 }}>{selectedEdge.why}</p>
+          <p style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85 }}><FullReason edge={selectedEdge} /></p>
         </aside>
       )}
     </div>

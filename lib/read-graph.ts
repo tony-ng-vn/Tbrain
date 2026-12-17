@@ -1,10 +1,50 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Pool } from "pg";
 
-const sql = readFileSync(join(process.cwd(), "lib/read-graph.sql"), "utf8");
+// Separate the two UTF-8 strings with a byte PostgreSQL text cannot contain.
+// This version changes on a hidden edit through any writer, even at equal timestamps.
+const nodeVersion = "encode(sha256(convert_to(body, 'UTF8') || decode('00', 'hex') || convert_to(raw, 'UTF8')), 'base64')";
 
-export async function readGraph(db: Pick<Pool, "query">): Promise<string> {
-  const { rows } = await db.query(sql);
+const edgeVersion = "encode(sha256(convert_to(why, 'UTF8')), 'base64')";
+
+// Use the same whitespace as the browser's /^\s*contradicts\s*:\s*\S/i,
+// independent of database locale, even if the prefix extends beyond the preview.
+const spaces = "\u0009-\u000d \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const conflictPattern = `^[${spaces}]*contradicts[${spaces}]*:[${spaces}]*[^${spaces}]`;
+
+export async function readGraphDetail(db: Pick<Pool, "query">, kind: "node" | "edge", id: string) {
+  const sql = kind === "node"
+    ? `select id, body, raw, ${nodeVersion} as revision from nodes where id = $1`
+    : `select id, why, ${edgeVersion} as revision from edges where id = $1`;
+  const { rows } = await db.query(sql, [id]);
+  return rows[0] ?? null;
+}
+
+export async function readGraph(db: Pick<Pool, "query">, preview = false): Promise<string> {
+  // One extra character lets the tooltip distinguish a complete body from a preview.
+  const nodeFields = preview ? `left(body, 121) as body, ${nodeVersion} as revision` : "body, raw";
+  const edgeFields = preview ? `
+        left(why, 240) as why,
+        case when length(why) > 240 then ${edgeVersion} end as revision,
+        case when length(why) > 240 then why collate "C" ~* $1 end as conflict` : "why";
+  const { rows } = await db.query(`
+-- One snapshot prevents a concurrent save from returning a link without its node.
+-- Keep the browser's UTC millisecond dates, including for sessions in other zones.
+select row_to_json(graph)::text as graph
+from (
+  select array(
+    select row_to_json(n) from (
+      select id, type, title, ${nodeFields},
+        to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
+      from nodes order by nodes.created_at, id
+    ) n
+  ) as nodes, array(
+    select row_to_json(e) from (
+      select id, source, target, ${edgeFields},
+        to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
+      from edges order by edges.created_at, id
+    ) e
+  ) as edges
+) graph
+  `, preview ? [conflictPattern] : []);
   return rows[0].graph;
 }
