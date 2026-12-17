@@ -17,6 +17,8 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
+const direct = process.argv.includes("--passages");
+if (direct) assert.deepEqual(process.argv.slice(3),["--all-users","--passages"]);
 const allUsers = process.argv.includes("--all-users");
 const sessionsOnly = process.argv.includes("--rerank-sessions");
 const rerank = sessionsOnly || allUsers || process.argv.includes("--rerank");
@@ -32,8 +34,8 @@ const wide = blend || process.argv.includes("--wide");
 if (wide) assert.ok(process.argv.slice(3).every(s=>s===(blend?"--blend":"--wide") || s==="--all-users"));
 const hybrid = wide || stdio || turnsOnly || process.argv.includes("--hybrid");
 const modes = hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
-const runs = turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
-if (turnsOnly) runs.push({mode:"hybrid",messages:true,ranked:sessionsOnly || multiple});
+const runs = direct ? [{mode:"passages",messages:true}] : turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
+if (turnsOnly && !direct) runs.push({mode:"hybrid",messages:true,ranked:sessionsOnly || multiple});
 const vectors = hybrid ? await (await import("./hybrid-fixture.mjs")).prepare(cases,allUsers) : null;
 const bench = stdio ? await (await import("./stdio-search.mjs")).stdioSearch(cases) : null;
 const { client, close } = bench ?? await createTbrainTestDatabase();
@@ -89,7 +91,7 @@ try {
       const citations = [];
       for (const {mode,messages,ranked} of runs) {
         const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
-        const depth = ranked && multiple ? 50 : mode==="literal" ? 10 : 20;
+        const depth = direct ? 10 : ranked && multiple ? 50 : mode==="literal" ? 10 : 20;
         const order = [];
         let offset = 0;
         do {
@@ -115,7 +117,7 @@ try {
             order.push(passage.i);
           }
           offset = page.next_offset;
-        } while (offset!==null && (ranked ? order.length : new Set(order).size)<depth);
+        } while (offset!==null && (ranked || direct ? order.length : new Set(order).size)<depth);
         if (!messages) result[mode] = order.slice(0,depth);
         if (mode==="literal") result.distinct = [...new Set(order)].slice(0,10);
       }
@@ -124,7 +126,7 @@ try {
       if (turnsOnly) {
         const supporting = sessions.flatMap((turns,i)=>turns.flatMap((turn,j)=>turn.has_answer===true?[[i,j]]:[]));
         assert.ok(supporting.length);
-        if (sessionsOnly || !allUsers) {
+        if (direct || sessionsOnly || !allUsers) {
           console.log(JSON.stringify({id,supporting,citations}));
           continue;
         }

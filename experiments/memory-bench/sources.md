@@ -1,6 +1,6 @@
 # Source map and scoring boundaries
 
-Snapshot date is 2026-12-16.
+The snapshot started on 2026-12-16 and includes additions on 2026-12-17.
 Each line of the data files is one result row.
 Benchmark rows include multiple versions, controls and anonymous entries.
 Counts of rows are not counts of products.
@@ -75,6 +75,10 @@ Coding resource tiers are ordinal and cannot support a numeric speedup claim.
   Build and query are USD excluding the judge, and the five accuracy fields are percentages.
   Missing build cost is left null, never treated as a measured zero.
   The individual category denominators are 70, 32, 37 and 13.
+- The [ConvoMem report](https://github.com/Markgatcha/memos/blob/a2e30a68004fa5746297387bbee82e3f1966f558/docs/artifacts/convomem-525-retrieval.json) from Markgatcha/memos contributes 16 overall and 36 category percentages to studies.jsonl.
+  The [message rankings](convomem.md) reproduce the reported scores using the matched evidence in 387 of 525 questions.
+  The name identifies this repository only.
+  The raw report records local changes at run time and no immutable model revision.
 - [studies.jsonl](data/studies.jsonl) includes [Memora Table 3](https://arxiv.org/html/2604.20006v1) on obsolete memories across three durations, [MemoryArena Table 3](https://arxiv.org/html/2608.13883v1) on multi-session task success and partial progress, and [lexical-dense fusion Tables 2 and 4](https://arxiv.org/html/2606.04194v1) on LoCoMo retrieval.
   All scores are on a 100-point scale, including fusion fractions multiplied by 100.
   Treat Mem0 progressive retrieval as qualified by the paper's footnote.

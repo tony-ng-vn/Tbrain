@@ -913,6 +913,79 @@ test("fifty-citation quantities check every cutoff and both indexing budgets",as
     assert.ok(details.every(r=>r.worseCutoffs===0 && r.supportingOut===0));
     assert.ok(coverage.every(r=>r.ndcgAfter>=r.ndcgBefore));
   }
+  // The same questions and user-only embeddings expose a transfer loss.
+  const control=results[1].rankings.get("expanded");
+  const direct=load("longmemeval-passages");
+  assert.equal(direct.length,470);
+  assert.equal(new Set(direct.map(r=>r.id)).size,470);
+  for (const [k,gains,losses] of [[5,6,112],[10,7,62]]) {
+    let won=0,lost=0;
+    for (const row of direct) {
+      const prior=control.get(row.id);
+      assert.deepEqual(row.supporting,prior.supporting);
+      assert.equal(new Set(row.citations.map(String)).size,10);
+      const complete=r=>metrics(r.supporting.map(String),r.citations.map(String),k).all;
+      const change=complete(row)-complete(prior);
+      won+=Number(change>0);
+      lost+=Number(change<0);
+    }
+    assert.deepEqual([won,lost],[gains,losses]);
+  }
   assert.throws(()=>compareQuantities(changes,[]));
   assert.throws(()=>compareQuantities([{...changes[0],cap:7}]));
+});
+
+test("ConvoMem distinguishes a partial match, an empty page and a short page",async()=>{
+  const {scoreMessages}=await import("../experiments/memory-bench/compare-convomem.mjs");
+  const cases=[
+    {index:1,size:3,gold:[0,2],hits:[1,2]},
+    {index:2,size:2,gold:[1],hits:[]},
+  ];
+  const result=scoreMessages(cases,"hits",10);
+  assert.equal(result.hitRate,0.5);
+  assert.equal(result.allEvidenceRecall,0);
+  assert.equal(result.mrr,0.25);
+  assert.equal(result.evidenceRecall,0.25);
+  assert.equal(result.evidenceRecallMicro,1/3);
+  assert.equal(result.precision,0.25);
+  assert.equal(result.precisionMicro,0.5);
+  assert.ok(Math.abs(result.ndcg-0.1934264)<1e-6);
+  assert.equal(scoreMessages(cases,"hits",1).hitRate,0);
+  for (const bad of [{gold:[]},{hits:[2,2]},{hits:[3]},{gold:[1,1]}]) {
+    assert.throws(()=>scoreMessages([{...cases[0],...bad}],"hits",10));
+  }
+});
+
+test("published ConvoMem message rankings reproduce every recorded score",async()=>{
+  const {publishedMetrics,compareTargets}=await import("../experiments/memory-bench/compare-convomem.mjs");
+  const rows=load("convomem-published");
+  const scores=publishedMetrics(rows,"reported");
+  const results=compareTargets(rows);
+  assert.equal(results.filter(r=>r.met).length,38);
+  assert.equal(results.filter(r=>r.met && r.best===100).length,6);
+  const group="ConvoMem 525 retrieval";
+  const reference=load("studies").find(r=>r.group===group);
+  assert.deepEqual(scores,reference.scores);
+  assert.equal(goals().filter(r=>r.group===group).length,52);
+});
+
+test("passage retrieval preserves both ConvoMem denominators and paired changes",async()=>{
+  const {scoreMessages}=await import("../experiments/memory-bench/compare-convomem.mjs");
+  for (const [sample,n,count,gains,losses] of [
+    ["published",387,440,[17,8],[5,0]],["second",378,436,[22,9],[6,2]],
+  ]) {
+    const rows=load("convomem-"+sample);
+    assert.equal(rows.length,n);
+    assert.equal(rows.reduce((s,r)=>s+r.gold.length,0),count);
+    assert.equal(rows.filter(r=>r.reported).length,sample==="published"?n:0);
+    for (const key of ["hybrid","reranked","direct"]) {
+      assert.ok(rows.every(r=>r[key].length<=10));
+      scoreMessages(rows,key,10);
+    }
+    for (const [i,k] of [5,10].entries()) {
+      const delta=rows.map(r=>metrics(r.gold,r.direct,k).all-metrics(r.gold,r.reranked,k).all);
+      assert.equal(delta.filter(d=>d===1).length,gains[i]);
+      assert.equal(delta.filter(d=>d===-1).length,losses[i]);
+    }
+  }
 });
