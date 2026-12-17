@@ -8,8 +8,9 @@ import { embedDocuments, WEIGHTS_DTYPE } from "../../scripts/lib/embeddings.mjs"
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
-const [dir,sample]=process.argv.slice(2);
-const part=["published","second","third"].indexOf(sample);
+const [dir,sample,flag]=process.argv.slice(2);
+assert.ok(!flag || flag==="--brief");
+const part=["published","second","third","fourth"].indexOf(sample);
 assert.ok(dir && part>=0);
 assert.equal(WEIGHTS_DTYPE,"q8");
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -45,8 +46,8 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522,515][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414][part]);
+assert.equal(cases.length,[525,522,515,514][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390][part]);
 
 // Fixed batch membership matters for quantized inference.
 const docs=[...distinct].sort((a,b)=>a.length-b.length);
@@ -97,7 +98,8 @@ async function search(client,passages,query,options) {
     assert.equal(evidence.text,hit.text);
     ranks.push(i);
   }
-  return ranks;
+  if (result.next_offset!==null) assert.equal(result.next_offset,(options.offset??0)+ranks.length);
+  return {ranks,next:result.next_offset};
 }
 
 const {client,close}=await createTbrainTestDatabase();
@@ -110,10 +112,26 @@ try {
     await client.query("begin");
     try {
       const passages=await seed(client,conversations);
-      const hybrid=await search(client,passages,question,{mode:"hybrid",per_episode:12});
-      const reranked=await search(client,passages,question,{mode:"hybrid",per_episode:12,rerank:true});
-      const direct=await search(client,passages,question,{mode:"passages"});
-      console.log(JSON.stringify({index,category,size,gold,reported,hybrid,reranked,direct}));
+      const {ranks:hybrid}=await search(client,passages,question,{mode:"hybrid",per_episode:12});
+      const {ranks:reranked}=await search(client,passages,question,{mode:"hybrid",per_episode:12,rerank:true});
+      const {ranks:direct}=await search(client,passages,question,{mode:"passages"});
+      const row={index,category,size,gold,reported,hybrid,reranked,direct};
+      if (flag==="--brief") {
+        const options={mode:"passages",brief:true};
+        const {ranks,next}=await search(client,passages,question,options);
+        const five=await search(client,passages,question,{...options,limit:5});
+        assert.deepEqual(five.ranks,ranks.slice(0,5));
+        const continued=[...ranks];
+        if (next!==null && ranks.length<10) {
+          assert.ok(next>0);
+          const more=await search(client,passages,question,{...options,offset:next,limit:10-next});
+          continued.push(...more.ranks);
+        }
+        assert.equal(continued.length,direct.length);
+        assert.deepEqual(new Set(continued),new Set(direct));
+        Object.assign(row,{brief:ranks,continued});
+      }
+      console.log(JSON.stringify(row));
     } finally { await client.query("rollback"); }
   }
 } finally { await close(); }

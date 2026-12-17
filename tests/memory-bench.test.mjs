@@ -1012,3 +1012,32 @@ test("passage ranking reports gains, losses and the shortest label-preserving pr
   const [sample,index,order]=updates[0];
   assert.throws(()=>compareRanking(updates.with(0,[sample,index,order.with(1,order[0])])));
 });
+
+test("brief passage results separate short page precision from coverage at the same depth",async()=>{
+  const {compareBrief}=await import("../experiments/memory-bench/compare-brief.mjs");
+  const updates=load("brief");
+  const rows=compareBrief(updates);
+  assert.deepEqual(rows.map(r=>r.n),[387,378,414,390]);
+  assert.deepEqual(rows[0].targets.map(t=>t.results.filter(x=>x.met).length),[42,49,42]);
+  const categories=rows.flatMap(r=>r.categories);
+  const total=(key,group=categories)=>group.reduce((sum,r)=>sum+r[key],0);
+  assert.deepEqual([total("gainedFirst"),total("lostFirst"),total("deferred")],[74,20,45]);
+  assert.equal(total("deferred",categories.filter(r=>r.category==="changing")),36);
+  const scores=(r,key,k)=>r.counts.find(s=>s.key===key && s.k===k);
+  assert.deepEqual(rows.map(r=>["direct","brief"].map(key=>scores(r,key,1).hits)),
+    [[333,346],[325,341],[355,370],[333,343]]);
+  assert.deepEqual(rows.map(r=>{
+    const first=scores(r,"brief",10);
+    const full=scores(r,"continued",10);
+    assert.equal(full.losses+full.gains,0);
+    assert.equal(full.returned,scores(r,"direct",10).returned);
+    assert.ok(first.precisionMicro>full.precisionMicro);
+    return [first.returned,first.complete,first.losses,full.complete];
+  }),[[1030,379,7,386],[1171,365,12,377],[1136,400,12,412],[1133,370,14,384]]);
+  const [name,id,n,ids]=updates[0];
+  for (const bad of [[name,id,0,ids],[name,id,ids.length+1,ids],[name,id,n,ids.with(0,ids[1])]]) {
+    assert.throws(()=>compareBrief(updates.with(0,bad)));
+  }
+  assert.throws(()=>compareBrief(updates.slice(1)));
+  assert.throws(()=>compareBrief(updates,[[]]));
+});

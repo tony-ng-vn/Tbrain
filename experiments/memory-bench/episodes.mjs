@@ -18,7 +18,9 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
 const direct = process.argv.includes("--passages");
-if (direct) assert.deepEqual(process.argv.slice(3),["--all-users","--passages"]);
+const brief = process.argv.includes("--brief");
+if (brief) assert.deepEqual(process.argv.slice(3),["--all-users","--passages","--brief"]);
+else if (direct) assert.deepEqual(process.argv.slice(3),["--all-users","--passages"]);
 const allUsers = process.argv.includes("--all-users");
 const sessionsOnly = process.argv.includes("--rerank-sessions");
 const rerank = sessionsOnly || allUsers || process.argv.includes("--rerank");
@@ -97,7 +99,9 @@ try {
         do {
           const limit = Math.min(20,depth-order.length);
           const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset,
+            ...(brief ? {brief} : {}),
             ...(ranked ? {per_episode,rerank} : {})});
+          if (brief) assert.equal(page.hits.length,depth);
           if (ranked && offset===0) {
             const five = await searchArchive(client,"brain_dev",{query,mode,limit:5,per_episode,rerank});
             assert.deepEqual(five.hits,page.hits.slice(0,5));

@@ -9,6 +9,8 @@ All ten remaining targets concern precision.
 These results describe citation retrieval on short synthetic histories.
 They cannot establish answer quality, abstention behavior or an overall competitive lead.
 
+See [brief passage search](brief.md) for the optional shorter page and a fourth persona.
+
 ## Paired replays
 
 The table compares v0.102.0 and v0.103.0 at the same result limits.

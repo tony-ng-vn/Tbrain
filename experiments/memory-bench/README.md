@@ -6,6 +6,7 @@ There are 511 external result rows, including variants and controls, with 8,941 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [brief passage search](brief.md) for first-page precision and coverage after continuing on four ConvoMem personas.
 See [passage ranking](passage-ranking.md) for complete message coverage on three ConvoMem personas and LongMemEval-S, including the remaining precision gaps.
 See [individual passages](convomem.md) for a matched ConvoMem comparison, a second persona and a LongMemEval transfer check.
 

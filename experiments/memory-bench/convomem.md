@@ -128,7 +128,7 @@ These measurements cannot establish end-to-end speed or retrieval quality at tha
 
 ## Reproduction
 
-The [manifest](data/convomem-files.json) now pins three personas, eighteen original file hashes and the reference report.
+The [manifest](data/convomem-files.json) now pins four personas, twenty-four original file hashes and the reference report.
 For offline scoring use the checked-in positions without any downloads.
 
 ```sh
