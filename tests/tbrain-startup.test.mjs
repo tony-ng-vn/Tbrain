@@ -66,6 +66,17 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.equal(hit.id,receipt.evidence_ids[0]);
   const {after}=await client.call("read_evidence",{...hit.read.arguments,context:1});
   assert.equal(after[0].text,"See ticket-42.");
+  const plan={searches:[{query,mode:"exact"},{query:"ticket-42",mode:"messages"}]};
+  const {trace:scanTrace,...scan}=await client.call("explore_archive",plan);
+  assert.equal(scanTrace.disabled,true);
+  const fromCli=JSON.parse(execFileSync(process.execPath,["scripts/tbrain.mjs","explore","-"],
+    {env,input:JSON.stringify(plan),encoding:"utf8",timeout:10000}));
+  assert.deepEqual(fromCli,scan);
+  const reads=scan.pages.map(p=>({id:scan.passages[p.matches[0]].id}));
+  assert.deepEqual(reads.map(r=>r.id),receipt.evidence_ids);
+  const verified=await client.call("explore_archive",{reads,context:1});
+  assert.deepEqual(verified.reads[0].after,after);
+  assert.equal(verified.reads[1].evidence.text,"See ticket-42.");
   const question="Which ticket should I see for this reference?";
   const empty=await client.call("search_archive",{query:question});
   assert.equal(empty.state,"no_matches");

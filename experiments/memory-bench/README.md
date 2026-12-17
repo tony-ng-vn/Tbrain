@@ -6,6 +6,7 @@ There are 606 external result rows, including variants and controls, with 9,440 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [multi-query exploration](explore.md) for the cost of finding and checking citations through the MCP handler.
 See [message score ties](message-ties.md) for the v0.130.0 comparison across eight public samples.
 See [individual messages](messages.md) for the 52 ConvoMem comparisons and [filling short pages](remaining.md) for coverage, precision and six additional samples.
 See [continuing a search](continuation.md) for the cost of requesting two hits and then eight more.

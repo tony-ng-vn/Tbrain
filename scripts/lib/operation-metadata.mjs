@@ -7,7 +7,7 @@ const roles = new Set(["user", "assistant", "system", "tool", "other", "unknown"
 export const operationNames = Object.freeze([
   "initialize", "tools/list", "ping", "recall", "remember", "mark_complete", "get_node", "list_reminders", "index_status", "sync", "sync_install", "sync_config", "session_capture", "list-session-checkpoints",
   "read_write_receipt", "status", "transfer_format", "prepare_capture", "validate_transfer", "archive_day",
-  "read_receipt", "read_archive", "read_source", "read_evidence", "search_archive", "trace_status", "read_trace",
+  "read_receipt", "read_archive", "read_source", "read_evidence", "search_archive", "explore_archive", "explore", "trace_status", "read_trace",
   "list_traces", "report_outcome", "trace_summary", "validate", "import", "receipt", "verify", "export", "search",
   "read", "source", "evidence", "add-node", "add-edge", "add-source", "add-episode", "add-evidence", "import-transfer",
   "show", "index", "dump", "list-sources", "list-episodes", "lookup-episodes", "show-evidence", "set-readable", "add-talk",

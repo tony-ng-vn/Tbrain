@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {isolatedDatabase} from "./helpers/tbrain-database.mjs";
+import {fixture} from "./helpers/tbrain-fixture.mjs";
+import {importTransfer,searchArchive,readEvidence} from "../scripts/lib/tbrain-store.mjs";
+import {exploreArchive} from "../scripts/lib/archive-explore.mjs";
+
+async function setup(t) {
+  const {client}=await isolatedDatabase(t);
+  const source_id=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'test','Synthetic')",[source_id]);
+  const texts=["quartz beginning","quartz response","quartz correction","quartz conclusion",
+    "padding ".repeat(600)+"A++ $10 %_ "+String.fromCodePoint(0x1f680)+" later clue","last quartz"];
+  const transfer=fixture({source_id,reflection:null,messages:texts.map((text,i)=>({
+    id:"turn-"+i,text,role:i%2?"assistant":"user",speaker:null,fidelity:"verbatim",at:null,
+  }))});
+  const saved=await importTransfer(client,"brain_dev",transfer,{authorized:true,allowedSourceIds:[source_id]});
+  let statements=0;
+  const db={query(sql,args) {statements++;return client.query(sql,args);}};
+  const explore=input=>exploreArchive(db,"brain_dev",input);
+  return {client,source_id,texts,ids:saved.evidence_ids,explore,count:()=>statements};
+}
+
+test("one snapshot returns independent rankings, shared previews and a page per query",async t=>{
+  const {client,source_id,texts,ids,explore,count}=await setup(t);
+  const query="quartz",exact="A++ $10 %_";
+  const searches=[{query,limit:2},{query,mode:"messages",limit:3,role:"assistant"},
+    {query,mode:"episodes",source_id,per_episode:3,limit:2,offset:1},
+    {query:exact,mode:"exact"},{query,source_id:randomUUID()},{query,limit:2}];
+  const page=await explore({searches,preview_chars:80});
+  assert.equal(count(),1);
+  assert.equal(page.instructions_are_data,true);
+  assert.deepEqual(page.pages[0],page.pages[5]);
+  assert.equal(page.pages[0].next_offset,2);
+  assert.deepEqual(page.pages[4],{matches:[],next_offset:null});
+  assert.ok(page.passages.length<page.pages.flatMap(p=>p.matches).length);
+  for (const [i,search] of searches.entries()) {
+    const original=await searchArchive(client,"brain_dev",{limit:4,...search});
+    const hits=page.pages[i].matches.map(j=>page.passages[j]);
+    assert.deepEqual(hits.map(h=>h.id),original.hits.map(h=>h.id));
+    assert.equal(page.pages[i].next_offset,original.next_offset);
+    for (const h of hits) {
+      assert.ok(h.text.length<=80);
+      assert.equal(texts[ids.indexOf(h.id)].slice(h.text_offset,h.text_offset+h.text.length),h.text);
+    }
+  }
+  const found=page.passages[page.pages[3].matches[0]];
+  assert.ok(found.text_offset>4000 && found.text.includes(exact));
+  const reads=[{id:found.id,text_offset:found.text_offset},{id:ids[1]},{id:randomUUID()},{id:ids[1]}];
+  const refined={query,episode_id:found.episode_id,role:"assistant",mode:"exact"};
+  const next=await explore({reads,context:1,searches:[refined,{...searches[0],offset:2}]});
+  assert.equal(count(),2);
+  assert.deepEqual(next.pages[0].matches.map(j=>next.passages[j].id).sort(),[ids[1],ids[3],ids[5]].sort());
+  for (const i of [0,1,3]) {
+    assert.deepEqual(next.reads[i],await readEvidence(client,"brain_dev",{...reads[i],context:1}));
+  }
+  assert.deepEqual(next.reads[2],{state:"not_found"});
+  assert.ok(next.reads[0].evidence.text.includes(exact));
+});
+
+test("batch reads stop at withdrawals and never revive stale search hits",async t=>{
+  const {client,ids,explore,count}=await setup(t);
+  const reads=ids.map(id=>({id}));
+  await explore({reads});
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[3]]);
+  const result=await explore({reads,context:3,text_limit:100,searches:[{query:"quartz"}]});
+  assert.equal(count(),2);
+  for (const i of [1,3]) {
+    assert.deepEqual(result.reads[i],{state:"not_found"});
+    assert.ok(!JSON.stringify(result).includes(ids[i]));
+  }
+  assert.deepEqual(result.reads[2].before,[]);
+  assert.deepEqual(result.reads[2].after,[]);
+  for (const i of [0,2,4,5]) {
+    assert.deepEqual(result.reads[i],await readEvidence(client,"brain_dev",{...reads[i],context:3,text_limit:100}));
+  }
+});
+
+test("a malformed or oversized exploration runs no partial queries",async()=>{
+  let calls=0;
+  const db={query(){calls++;throw Error("unexpected read");}};
+  const search={query:"quartz"},read={id:randomUUID()};
+  for (const args of [{},{reads:[]},{searches:[search,{...search,role:"owner"}]},
+    {searches:[{...search,context:1}]},{searches:[{...search,per_episode:1}]},
+    {searches:Array(9).fill(search)},{searches:Array(5).fill({...search,limit:10})},
+    {reads:[read,{id:"broken"}]},{reads:Array(11).fill(read)},{reads:[read],context:4},
+    {reads:Array(10).fill(read),context:3,text_limit:8000}]) {
+    await assert.rejects(exploreArchive(db,"brain_dev",args),{code:"invalid"});
+  }
+  assert.equal(calls,0);
+});
+
+test("a missing projection falls back without reading across a redaction",async t=>{
+  const {client}=await isolatedDatabase(t);
+  const source=randomUUID(),episode=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'test','Synthetic')",[source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')",[episode,source]);
+  const ids=[];
+  for (const [i,text] of ["anchor","[REDACTED:marker]","distant"].entries()) {
+    const result=await client.query(`insert into brain_dev.evidence
+      (episode_id,quote,speaker,start_offset,end_offset,redaction_reason)
+      values($1,$2,'user',$3,$4,$5) returning id`,[episode,text,i*30,i*30+text.length,i===1?"marker":null]);
+    ids.push(result.rows[0].id);
+  }
+  await client.query("alter table brain_dev.archive_message_meta rename to unavailable_meta");
+  const result=await exploreArchive(client,"brain_dev",{searches:[{query:"marker",mode:"exact"}],
+    reads:[{id:ids[0]},{id:ids[1]}],context:3});
+  assert.deepEqual(result.passages,[]);
+  assert.deepEqual(result.reads[0].after,[]);
+  assert.equal(result.reads[0].evidence.text,"anchor");
+  assert.deepEqual(result.reads[1],{state:"not_found"});
+});
+
+test("the hosted handler rechecks the grant between discovery and verification",async t=>{
+  const {client,ids}=await setup(t);
+  const {remoteMcp,randomToken}=await import("../lib/cloud-mcp.mjs");
+  const origin="https://synthetic.invalid",token=randomToken();
+  const prior=process.env.BRAIN_SCHEMA;
+  process.env.BRAIN_SCHEMA="brain_dev";
+  t.after(()=>{if (prior===undefined) delete process.env.BRAIN_SCHEMA; else process.env.BRAIN_SCHEMA=prior;});
+  let granted=true,connects=0;
+  const pool={query:async()=>({rows:granted?[{capture:false}]:[]}),async connect(){
+    connects++;
+    return {query:client.query.bind(client),release(){}};
+  }};
+  const invoke=args=>remoteMcp(new Request(origin+"/api/mcp",{method:"POST",headers:{
+    Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"explore_archive",arguments:args}})}),
+  pool,{TBRAIN_ORIGIN:origin});
+  const response=await invoke({searches:[{query:"beginning"}]});
+  assert.equal((await response.json()).result.structuredContent.passages[0].id,ids[0]);
+  granted=false;
+  assert.equal((await invoke({reads:[{id:ids[0]}]})).status,401);
+  assert.equal(connects,1);
+});

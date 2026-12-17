@@ -22,7 +22,7 @@ const manifest={
 // New repository files stay out of the distribution unless explicitly needed.
 const files=["brain","recall","fuzzy-brain-mcp","tbrain","tbrain-mcp"].map(name=>"scripts/"+name+".mjs");
 for (const name of [
-  "citation-focus","episode-search","evidence-provenance","index-status",
+  "archive-explore","citation-focus","episode-search","evidence-provenance","index-status",
   "memory-writes","observation-envelope","operation-cli","operation-context","operation-feedback",
   "operation-journal","operation-metadata","operation-safety","operation-sqlite","operation-tools",
   "operation-transport","read-projection","recall-scope","retrieval/config","retrieval/dates",
