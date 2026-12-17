@@ -559,3 +559,26 @@ test("wide brief scoring protects both leaders, checks both batches and only pro
     assert.deepEqual(plain.rows,input);
   }
 });
+
+test("wide continuations favor nearby evidence only beyond the natural page",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:13},(_,id)=>({id,quote:String(id),speaker:"user",
+    source_locator:"tbrain:one",message:{speaker:"Lin"},gap:0,episode_id:"same",
+    start_offset:2000+100*id,end_offset:2010+100*id}));
+  Object.assign(rows[0],{start_offset:500,end_offset:510});
+  Object.assign(rows[10],{start_offset:810,end_offset:820});
+  Object.assign(rows[11],{start_offset:511,end_offset:521,episode_id:"other"});
+  Object.assign(rows[12],{start_offset:189,end_offset:199});
+  const run=async(input,offset,limit)=>rerankBrief({rows:input,firstPageSize:3},"What did Lin say?",
+    async(_,texts)=>texts.map(t=>[9,8,7,6,5,4,3,2,1,0,6,10,7,12][Number(t)]),{wide:true,offset,limit});
+  const page=await run(rows,0,10);
+  assert.equal(page.firstPageSize,3);
+  assert.deepEqual(page.rows.slice(0,6).map(r=>r.id),[0,1,2,10,3,4]);
+  assert.deepEqual((await run(rows,3,2)).rows,page.rows);
+  const earlier=rows.with(10,{...rows[10],start_offset:190,end_offset:200});
+  assert.equal((await run(earlier,3,10)).rows[3].id,10);
+  const reply=rows.with(10,{...rows[10],quote:"13",message:{speaker:"Pat"}});
+  assert.equal((await run(reply,3,10)).rows[3].id,10);
+  const missing=rows.with(10,{...rows[10],start_offset:null,end_offset:null});
+  assert.equal((await run(missing,3,10)).rows[3].id,3);
+});

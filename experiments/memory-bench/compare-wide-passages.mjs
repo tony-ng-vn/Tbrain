@@ -33,6 +33,25 @@ function wideRows(changes) {
 export function widePassages(changes=load("wide-passages"),probes=load("wide-passage-probes"),replies=false) {
   const rows=wideRows(changes);
   const previous=replies ? wideRows(load("wide-passages")) : null;
+  return compare(rows,probes,previous);
+}
+
+export function followups(changes=load("followups"),probes=load("followup-probes")) {
+  const previous=wideRows(load("reply-orders"));
+  assert.equal(changes.length,previous.length);
+  const positions=Array.from({length:20},(_,i)=>i);
+  const rows=previous.map((row,i)=>{
+    const [index,q,permutation]=changes[i];
+    const [count,order]=row.current;
+    assert.deepEqual([index,q],[row.index,row.q]);
+    assert.deepEqual(permutation.toSorted((a,b)=>a-b),positions);
+    assert.deepEqual(permutation.slice(0,count),positions.slice(0,count));
+    return {...row,current:[count,permutation.map(j=>order[j])]};
+  });
+  return compare(rows,probes,previous);
+}
+
+function compare(rows,probes,previous) {
   const summary=namedSummary(rows,[
     ["first",r=>r.index===0],["development",r=>r.index>0 && r.index<6],["last four",r=>r.index>=6],
   ],20,previous);
@@ -43,10 +62,11 @@ export function widePassages(changes=load("wide-passages"),probes=load("wide-pas
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const files=process.argv.slice(2);
   const replies=files[0]==="--replies";
-  if (replies) files.shift();
+  const continuation=files[0]==="--followups";
+  if (replies || continuation) files.shift();
   assert.ok(!files.length || files.length===2);
   const [orders,probes]=files.map(f=>readFileSync(f,"utf8").trim().split("\n").map(JSON.parse));
-  const {summary,costs}=widePassages(orders??load(replies?"reply-orders":"wide-passages"),
+  const {summary,costs}=continuation ? followups(orders,probes) : widePassages(orders??load(replies?"reply-orders":"wide-passages"),
     probes??load(replies?"reply-probes":"wide-passage-probes"),replies);
   console.table(summary);
   console.table(costs);

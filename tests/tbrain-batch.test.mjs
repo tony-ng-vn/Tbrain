@@ -2133,3 +2133,37 @@ test("wide passage search can recover a short reply outside twenty without repea
   await read(2,18);
   assert.ok(batches.length>0 && !batches.flat().includes(reply));
 });
+
+test("wide continuations rank the adjacent reply equally on a cold and resumed read",async t=>{
+  const {db:{client},packet,options}=await setup(t,13);
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  for (const [i,m] of packet.messages.entries()) {
+    m.role="other";
+    m.speaker="Lin";
+    m.text="Lin packed quartz "+i+" "+("x".repeat(320));
+  }
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  for (const [i,id] of ids.entries()) {
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+      [JSON.stringify(vector(i===1?0.4:i>3?0.2:0)),id]);
+  }
+  const cache=new Map(),batches=[];
+  const read=(offset,cached)=>searchArchive(client,"brain_dev",{
+    mode:"passages",query:"What did Lin pack with quartz?",source_id:packet.source_id,
+    brief:true,rerank:true,wide:true,offset,limit:13,
+  },{cache:cached?cache:null,embedQuery:async()=>vector(0),scorePassages:async(_,texts)=>{
+    batches.push(texts);
+    return texts.map(text=>[12,6,9,7][Number(text.split(" ")[3])]??0);
+  }});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const first=await read(0,true);
+    assert.equal(first.next_offset,2);
+    assert.equal(batches.length,1);
+    const rest=await read(2,true);
+    assert.ok(batches[2].includes(packet.messages[1].text));
+    assert.equal(rest.hits[0].id,ids[1]);
+    assert.deepEqual(await read(2,false),rest);
+    assert.deepEqual(new Set([...first.hits,...rest.hits].map(h=>h.id)),new Set(ids));
+  } finally {await client.query("rollback");}
+});

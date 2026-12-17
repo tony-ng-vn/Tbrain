@@ -642,6 +642,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${contextual && reorder && !warm ? "p.blend_score," : ""}
       ${useContext && !warm ? contextText(t,true,extended,depth)+" as preceding,"+contextText(t,false,extended,depth)+" as following," : ""}
+      ${brief && wide && reorder && (!warm || resume) ? "e.start_offset,e.end_offset," : ""}
       ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       ${needOpeningFlag && !warm ? "e.start_offset=0 as is_opening," : ""}
