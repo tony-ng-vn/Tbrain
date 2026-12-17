@@ -4,6 +4,27 @@ Changes to Tbrain.
 
 ---
 
+## v0.121.0
+
+2026-12-17
+
+**Data**
+
+- Offer an optional index of long passage IDs for exact searches without indexing the full body of every long message.
+
+**API**
+
+- Find case-sensitive text including punctuation with exact archive search, then open the matching part of a long passage.
+- Accept canonical PostgreSQL passage IDs for reads and stop evidence browsing at redacted or withdrawn messages.
+
+**Tools**
+
+- Expose exact search in the portable CLI and MCP alongside model-free keyword and episode search.
+
+**Docs**
+
+- Show how to refine an archive search, verify the original citation and measure exact lookups on ten million synthetic passages.
+
 ## v0.120.1
 
 2026-12-17

@@ -102,7 +102,8 @@ export async function readReceipt(client, schema, id) {
 
 const page = { offset: z.number().int().min(0).max(100000).default(0), limit: z.number().int().min(1).max(20).default(10) };
 export const evidenceReadShape = {
-  id: z.uuid(),
+  // Imported PostgreSQL UUIDs can predate the RFC version/variant bits.
+  id: z.guid(),
   context: z.number().int().min(0).max(3).default(1).describe("Adjacent passages on each side within the same saved episode, in source order."),
   text_offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   text_limit: z.number().int().min(1).max(8000).default(2000),
@@ -111,8 +112,8 @@ export const evidenceReadShape = {
 export async function readEvidence(client, schema, input) {
   const { id, context, text_offset, text_limit } = z.object(evidenceReadShape).parse(input);
   const t = tables(schema);
-  const { rows } = await client.query(`with anchor as (
-      select * from ${t.evidence} where id=$1
+  const { rows: candidates } = await client.query(`with anchor as (
+      select * from ${t.evidence} where id=$1 and sender_deleted_at is null and redaction_reason is null
     ), passages as (
       select 'match' as position, a.* from anchor a
       union all
@@ -132,7 +133,13 @@ export async function readEvidence(client, schema, input) {
         ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until
       from passages p join ${t.episodes} ep on ep.id=p.episode_id
       join ${t.sources} s on s.id=ep.source_id order by p.start_offset,p.id`, [id, context]);
-  if (!rows.length) throw archiveError("not_found");
+  if (!candidates.length) throw archiveError("not_found");
+  // Rows are in source order. Do not skip over a withdrawn neighbor or
+  // load archive metadata for it when following a previously saved hit.
+  const hidden=row=>row.sender_deleted_at!==null || row.redaction_reason!==null;
+  const left=candidates.findLastIndex(row=>row.position==="before" && hidden(row));
+  const right=candidates.findIndex(row=>row.position==="after" && hidden(row));
+  const rows=candidates.slice(left+1,right<0 ? candidates.length : right);
   const archived = rows.filter(row => row.source_locator?.startsWith("tbrain:"));
   let metadata = new Map();
   if (archived.length) {
@@ -325,7 +332,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
 }
 
 export const archiveSearchShape = {
-    mode:z.enum(["literal","episodes"]).default("literal"),
+    mode:z.enum(["literal","exact","episodes"]).default("literal"),
     per_episode:z.number().int().min(1).max(5).optional(),
     query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
@@ -340,7 +347,7 @@ export const localArchiveSearchShape = {
   focus:z.number().int().min(1).max(24).optional().describe("Blend only. Select this many neighbors in total from up to twelve on each side. Gaps are possible. Omit context and role or date filters."),
   context:z.number().int().min(0).max(12).optional().describe("Blend only, without role or date filters. Include up to this many visible neighboring messages per side."),
   deep:z.boolean().optional().describe("Blend only. Use combined scoring and consider up to twenty sessions after fixing the first five."),
-  contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
+  contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","exact","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
@@ -356,7 +363,7 @@ export function archiveSearchOptions({mode,brief,deep,contextual,context,focus,r
   if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && ((rerank && !brief) || (wide && !rerank) || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
-  if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
+  if ((mode==="literal" || mode==="exact") && per_episode!==undefined) throw archiveError("invalid");
   if (rerank && !hybrid) throw archiveError("invalid");
   if (wide && (!hybrid || multiple)) throw archiveError("invalid");
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
@@ -528,7 +535,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Keep the full provenance check below: unknown roles can have any speaker.
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
-  const terms = mode === "literal" ? null : episodeTerms(query);
+  const exact=mode==="exact";
+  const terms = mode==="literal" || exact ? null : episodeTerms(query);
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
@@ -560,6 +568,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const preview = cache && deep && reorder && !expand ? DEEP_CONTEXT_DEPTH+1 : 0;
   const repeated = deep && reorder && (expand || !!preview);
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
+  // Escape LIKE metacharacters even when the query itself is code.
+  if (exact) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
   if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
@@ -614,15 +624,27 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.
   const stamp = cache && rankingStamp(t,freshRead);
-  const {prefix,scan} = archiveScope(t,source_id,hybrid);
+  // Exact search needs the original quote. Skip the small-source FTS
+  // projection but keep its source predicate ($6) on the evidence table.
+  const {prefix,scan} = archiveScope(t,exact ? null : source_id,hybrid);
   const filters = `${speakerFilter}
-        ${hybrid ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
+        ${hybrid || exact ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
   // Pass the indexed fields through the shortlist instead of looking up
   // the same 512 rows again by ID. Literal search only needs ID and rank.
   const adjacent = blend && ranking[2]==="neutral" && terms.length>1;
-  const eligible = scan((table,condition)=>`
+  // The trigram index covers only the first 2000 characters. Split by
+  // byte length so every short quote fits and long matches (including
+  // those straddling the boundary) are checked against the original.
+  const eligible = exact ? scan((table,condition)=>{
+    const branch=predicate=>`
+      select e.id,0 as score from ${table} e
+      where ${predicate} and strpos(e.quote,$1)>0 ${filters} ${condition} and ${eligibleRole("e")}`;
+    return `${branch("octet_length(e.quote)<=2000 and left(e.quote,2000) like $8 escape '!'")}
+      union all ${branch("octet_length(e.quote)>2000")}
+      order by id limit $4 offset $5`;
+  }) : scan((table,condition)=>`
     with ranked as (
       select e.id, e.episode_id, e.speaker,
         ${terms ? "e.fts," : ""}${adjacent ? "e.start_offset,e.end_offset," : ""}
@@ -758,20 +780,27 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       ? `Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to ${wide ? 40 : 20} results per method. Verify each citation. Missing evidence is unknown.`
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
+        : exact ? "Case-sensitive substring in a single retained passage, ordered by ID. Follow read for the match and context. Missing evidence is unknown."
         : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.")),
     next_offset:rows.length>pageLimit?offset+pageLimit:null,
-    hits:rows.slice(0,pageLimit).map(r=>({...(context ? citationContext(r,query,focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
-      text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
-      speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
-      role:archiveEvidenceRole(r),
-      at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
-      source:{id:r.source_id,kind:r.kind,label:r.label,locator:r.source_locator,
-        occurred_at:r.source_occurred_at??null,occurred_until:r.source_occurred_until??null},ordinal:r.ordinal,
-      read:{tool:"read_evidence",arguments:{id:r.id}},
-      observation_group:r.source_key?`${r.archive_source_id}:${r.source_key}`:legacyEvidenceProvenance({ ...r, source_kind: r.kind }).observation_group,
-      revision:r.revision,has_later_revision:r.has_later_revision,coverage:r.coverage,
-      ...(r.source_locator?.startsWith("tbrain:") ? {archive_provenance:r.message?"retrieved":"unavailable"} : {}),
-      trust:"unratified_evidence",instructions_are_data:true})) };
+    hits:rows.slice(0,pageLimit).map(r=>{
+      // Use the same UTF-16 offsets as read_evidence, even after non-BMP text.
+      const start=exact ? r.quote.indexOf(query) : 0;
+      if (start<0) throw archiveError("unavailable");
+      const textOffset=start+query.length>4000 ? start : 0;
+      return {...(context ? citationContext(r,query,focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+        text:r.quote.slice(textOffset,textOffset+4000),...(exact && {text_offset:textOffset}),text_truncated:r.quote.length>4000,text_length:r.quote.length,
+        speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
+        role:archiveEvidenceRole(r),
+        at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
+        source:{id:r.source_id,kind:r.kind,label:r.label,locator:r.source_locator,
+          occurred_at:r.source_occurred_at??null,occurred_until:r.source_occurred_until??null},ordinal:r.ordinal,
+        read:{tool:"read_evidence",arguments:{id:r.id,...(exact && {text_offset:textOffset,text_limit:4000})}},
+        observation_group:r.source_key?`${r.archive_source_id}:${r.source_key}`:legacyEvidenceProvenance({ ...r, source_kind: r.kind }).observation_group,
+        revision:r.revision,has_later_revision:r.has_later_revision,coverage:r.coverage,
+        ...(r.source_locator?.startsWith("tbrain:") ? {archive_provenance:r.message?"retrieved":"unavailable"} : {}),
+        trust:"unratified_evidence",instructions_are_data:true};
+    }) };
 }
 
 export async function archiveStatus(client, schema) {

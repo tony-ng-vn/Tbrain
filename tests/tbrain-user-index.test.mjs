@@ -49,3 +49,35 @@ test("the optional user index preserves portable and legacy attribution across n
     }
   }
 });
+
+test("the optional exact index preserves matches crossing the trigram prefix",async t=>{
+  const {client,url}=await isolatedDatabase(t);
+  const install=schema=>execFileSync(process.execPath,["scripts/exact-search-migrate.mjs"],{
+    env:{...process.env,DATABASE_URL:url,BRAIN_SCHEMA:schema},encoding:"utf8",stdio:"pipe",
+  });
+  assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));
+  const source=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  const query="A_!%\\alpha";
+  const texts=[query,"x".repeat(1999)+query,"x".repeat(3000)+query,"A0!ok\\alpha"];
+  const ids=[];
+  for (const [i,raw] of texts.entries()) {
+    const episode=randomUUID();
+    await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,$3)",[episode,source,raw]);
+    const {rows:[row]}=await client.query(`insert into brain_dev.evidence(id,episode_id,speaker,quote,start_offset,end_offset)
+      values(md5($1)::uuid,$2,'assistant',$3,0,$4) returning id`,[String(i),episode,raw,raw.length]);
+    ids.push(row.id);
+  }
+  const search=()=>searchArchive(client,"brain_dev",{mode:"exact",query});
+  const before=await search();
+  assert.deepEqual(before.hits.map(h=>h.id),ids.slice(0,3).sort());
+  for (let i=0;i<2;i++) assert.equal(JSON.parse(install("brain_dev")).state,"migrated");
+  const {rows}=await client.query("select indexdef from pg_indexes where schemaname='brain_dev' and indexname='evidence_long_quote_idx'");
+  assert.match(rows[0].indexdef,/octet_length\(quote\) > 2000/);
+  assert.deepEqual(await search(),before);
+  const {readEvidence}=await import("../scripts/lib/tbrain-store.mjs");
+  for (const hit of before.hits) {
+    assert.equal((await readEvidence(client,"brain_dev",hit.read.arguments)).evidence.text,hit.text);
+  }
+  await assert.rejects(readEvidence(client,"brain_dev",{id:"bad-id"}));
+});
