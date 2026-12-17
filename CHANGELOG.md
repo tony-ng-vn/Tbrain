@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.5
+
+2026-12-16
+
+**API**
+
+- Configure trusted OAuth clients and exact HTTPS callbacks outside source control. Invalid or missing configuration disables registration.
+
 ## v0.70.4
 
 2026-12-16
