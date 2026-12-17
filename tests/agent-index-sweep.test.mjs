@@ -26,7 +26,7 @@ test("global index repair shares its row budget between nodes and archived passa
       await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Budget test')", [source]);
       await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic passage')", [episode, source]);
       await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset)
-        select $1, 'Synthetic passage', i * 20, i * 20 + 17 from generate_series(0, $2::int - 1) i`, [episode, scenario.evidence]);
+        select $1, 'Synthetic text ' || i, i * 20, i * 20 + 16 from generate_series(0, $2::int - 1) i`, [episode, scenario.evidence]);
       await client.query(`insert into brain_dev.nodes(type,title,raw,body)
         select 'note', 'Saved node', 'Original words', 'Original words' from generate_series(1, $1::int)`, [scenario.nodes]);
       let embedded = 0;
@@ -163,4 +163,33 @@ test("short passages batch within an episode and resume without stale writes", a
   assert.equal((await sweep.runEmbeddingSweep(client, options)).evidence, single ? 9 : 6);
   assert.deepEqual(calls.slice(1), single ? [2, 3, 4, 5, 6, 7, 8, 129, 400].map(n => [n]) : [[2, 6], [7, 8], [129], [400]]);
   assert.equal((await client.query("select * from brain_dev.evidence where (embedding::real[])[1] is distinct from length(quote)")).rowCount, 0);
+});
+
+test("only identical passages in one episode and sweep page reuse inference", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  const source = randomUUID(), other = randomUUID();
+  const copies = async (id, key) => {
+    const messages = [...Array(8).fill("Repeat me"), "Repeat Me", "Repeat me "].map((text, i) =>
+      ({ id: String(i), role: "user", speaker: null, text, at: null, fidelity: "verbatim" }));
+    return importTransfer(client, "brain_dev", fixture({ source_id: id, source_key: key, messages }),
+      { authorized: true, allowedSourceIds: [id] });
+  };
+  for (const id of [source, other]) {
+    await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test',$2)", [id, id]);
+  }
+  await copies(source, "one");
+  await copies(source, "two");
+  await copies(other, "other");
+  const calls = [];
+  const embed = async texts => texts.map(text => [calls.push(text), ...Array(767).fill(0)]);
+  const repair = source_id => sweep.runEmbeddingSweep(client, { schema: "brain_dev", scope: { source_id }, embed });
+  assert.deepEqual(await repair(source), { evidence: 20, nodes: 0 });
+  assert.deepEqual(calls.sort(), ["Repeat Me", "Repeat Me", "Repeat me", "Repeat me", "Repeat me ", "Repeat me "]);
+  assert.deepEqual(await repair(other), { evidence: 10, nodes: 0 });
+  assert.equal(calls.length, 9);
+  const { rows } = await client.query(`select quote, count(distinct (embedding::real[])[1])::int as variants
+    from brain_dev.evidence group by quote`);
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.equal(row.variants, 3, row.quote);
 });
