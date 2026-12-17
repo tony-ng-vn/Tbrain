@@ -1,7 +1,7 @@
 import { pool } from "@/lib/db";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import { privateHeaders } from "@/lib/cloud-mcp.mjs";
-import { approve, exchange, invalid, registration, validRequest } from "@/lib/cloud-oauth.mjs";
+import { approve, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
 
 export async function GET(request: Request) {
   const origin = process.env.TBRAIN_ORIGIN;
@@ -15,9 +15,10 @@ export async function GET(request: Request) {
       "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
     return response;
   }
+  const {label} = oauthClient(url.searchParams);
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <title>Connect ChatGPT to Tbrain</title><main style="max-width:34rem;margin:15vh auto;font:18px/1.5 system-ui;padding:1rem">
-    <h1>Connect ChatGPT?</h1><p>ChatGPT will be able to read your private stories, reminders and archive.
+    <title>Connect ${label} to Tbrain</title><main style="max-width:34rem;margin:15vh auto;font:18px/1.5 system-ui;padding:1rem">
+    <h1>Connect ${label}?</h1><p>${label} will be able to read your private stories, reminders and archive.
     It cannot save or edit them. You can revoke access under Agents.</p>
     <form method="post"><button style="padding:12px">Allow read access</button> <a href="/">Cancel</a></form></main></html>`,
   { headers: { ...privateHeaders, "Content-Type":"text/html; charset=utf-8",

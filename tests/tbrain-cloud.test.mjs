@@ -59,7 +59,14 @@ test("remote MCP checks the hashed key before discovery and isolates capture gra
 });
 
 test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse, and rotates refresh tokens", async t => {
-  const { callback, registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
+  const callback = "https://client.example.test/return";
+  const original = process.env.TBRAIN_OAUTH_CLIENTS;
+  t.after(() => {
+    if (original === undefined) delete process.env.TBRAIN_OAUTH_CLIENTS;
+    else process.env.TBRAIN_OAUTH_CLIENTS = original;
+  });
+  process.env.TBRAIN_OAUTH_CLIENTS = JSON.stringify([{id:"test",label:"Client",callback}]);
+  const { registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
   const { randomToken } = await import("../lib/cloud-mcp.mjs");
   const { createHash } = await import("node:crypto");
   const { createTbrainTestDatabase } = await import("./helpers/tbrain-database.mjs");
@@ -158,4 +165,15 @@ test("a signed cookie also needs a live session, and logout revokes its copy", a
   assert.equal(await auth.authorize(read,client),null);
   await auth.logout(request("/api/auth/logout",{cookie,origin:env.TBRAIN_ORIGIN},"POST"),client);
   assert.equal((await auth.authorize(read,client)).status,401);
+});
+
+test("redirects must match one configured HTTPS client exactly", async () => {
+  const { oauthClients } = await import("../lib/cloud-oauth.mjs");
+  assert.deepEqual(oauthClients({}),[]);
+  for (const callback of ["http://example.test/cb","https://example.test/*","https://a@example.test/cb","https://:test@example.test/cb","https://example.test/cb#bad"]) {
+    assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([{id:"one",label:"Test",callback}])}),[]);
+  }
+  const good = {id:"one",label:"Test",callback:"https://app.example.test/auth"};
+  assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good])}),[good]);
+  assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good,good])}),[]);
 });
