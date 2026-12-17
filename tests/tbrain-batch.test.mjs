@@ -580,3 +580,23 @@ test("repeated semantic matches from one conversation leave room for other episo
     assert.deepEqual((await search(scoped)).hits.map(h=>h.episode_id),[ep.id]);
   } finally { await client.query("rollback"); }
 });
+
+test("event reranking compares eligible vectors without exposing scores or replaying a stale page", async t=>{
+  const {db,packet,options}=await setup(t,5);
+  for (const [i,n] of [[0,3],[2,2],[4,1]]) packet.messages[i].text="quartz ".repeat(n).trim();
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const query=[1,...Array(767).fill(0)];
+  await db.client.query("update brain_dev.evidence set embedding=$1::vector where id=$2",[JSON.stringify(query),ids[4]]);
+  const cache=new Map();
+  const run=extra=>searchArchive(db.client,"brain_dev",{
+    query:"How many quartz samples?",mode:"hybrid",per_episode:5,role:"user",rerank:true,...extra,
+  },{cache,embedQuery:async()=>query,scorePassages:async (_,texts)=>texts.map(()=>0)});
+  const raw=await run({rerank:false});
+  assert.deepEqual(raw.hits.map(h=>h.id),[ids[0],ids[2],ids[4]]);
+  const ranked=await run({});
+  assert.deepEqual(ranked.hits,[raw.hits[0],raw.hits[2],raw.hits[1]]);
+  assert.ok(ranked.hits.every(hit=>!("distance" in hit)));
+  assert.deepEqual(await run({}),ranked);
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[4]]);
+  assert.deepEqual((await run({})).hits,raw.hits.slice(0,2));
+});

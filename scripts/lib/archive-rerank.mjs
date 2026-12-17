@@ -83,6 +83,12 @@ export function cachedScorer(score,capacity=32) {
 
 const local = cachedScorer(scoreLocalPassages);
 
+// Counts and timelines often need several indirect mentions of one event.
+// Explicit questions about a previous reply keep the advice ranking.
+export function eventQuestion(query,intent) {
+  return intent!=="assistant" && /\b(how many|total|first|last|when|before|after|order|ago|earlier|later|since)\b/i.test(query);
+}
+
 export async function rerankArchive(rows,query,intent,scorePassages=local) {
   if (rows.length<3) return rows;
   const head = rows.slice(0,RERANK_DEPTH);
@@ -90,10 +96,19 @@ export async function rerankArchive(rows,query,intent,scorePassages=local) {
   checkScores(logits,head.length);
   // Keep the original first hit. Blend question/passage relevance with the
   // original reciprocal rank and a preference for the requested speaker.
+  const events = eventQuestion(query,intent);
   const ranked = head.map((row,i)=>{
-    const preferred = intent==="assistant" ? row.speaker==="assistant"
-      : intent==="personal" && (row.speaker==="tony" || row.speaker==="user");
-    return {row,score:i===0 ? Infinity : logits[i]/4 - Math.log(i+1) + (preferred ? 2 : 0)};
+    if (i===0) return {row,score:Infinity};
+    const user = row.speaker==="tony" || row.speaker==="user";
+    const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
+    let score = logits[i]/4 - Math.log(i+1) + (preferred ? 2 : 0);
+    if (events) {
+      // Reward similarity above the hybrid cutoff. Missing and zero vectors
+      // have no usable distance and must never receive a perfect score.
+      if (Number.isFinite(row.distance)) score += 12*Math.max(0,0.55-row.distance);
+      if (user && pastEvent.test(row.quote.slice(0,700))) score += 0.75;
+    }
+    return {row,score};
   });
   ranked.sort((a,b)=>b.score-a.score);
   const ordered = [...ranked.map(entry=>entry.row),...rows.slice(RERANK_DEPTH)];

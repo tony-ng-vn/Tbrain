@@ -49,3 +49,20 @@ test("deeper personal pages promote event accounts without changing the first te
   assert.deepEqual(await rerankArchive(rows,"Which did you suggest first?","assistant",scores),rows);
   assert.deepEqual(await rerankArchive(rows,"What happened first?","neutral",scores),rows);
 });
+
+test("counts and timelines use vector similarity and user reports after the first hit", async ()=>{
+  const rows = [
+    {speaker:"user",quote:"The order"},
+    {speaker:"user",quote:"Arrival times",distance:null},
+    {speaker:"tony",quote:"I went yesterday",distance:0.55},
+    {speaker:"user",quote:"Morning delivery",distance:0.40},
+    {speaker:"user",quote:"Parking",distance:0.9},
+  ];
+  const tied = async (_,texts)=>texts.map(()=>0);
+  for (const query of ["How many deliveries did I get?","Which arrived first?"]) {
+    const ranked = await rerankArchive(rows,query,"personal",tied);
+    assert.deepEqual(ranked,[rows[0],rows[3],rows[2],rows[1],rows[4]]);
+  }
+  assert.deepEqual(await rerankArchive(rows,"Where did I park?","personal",tied),rows);
+  assert.deepEqual(await rerankArchive(rows,"What did you suggest first?","assistant",tied),rows);
+});

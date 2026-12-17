@@ -43,6 +43,11 @@ test("the published snapshot preserves all six boards and selects per-metric lea
   const list = goals();
   assert.equal(list.find(g=>g.group==="AML2 textual" && g.metric==="D").goal,84.63);
   assert.equal(list.find(g=>g.group==="Mem0 LoCoMo" && g.metric==="searchP95").goal,0.1);
+  const cue = list.filter(g=>g.group==="LongMemEval CueMap v0.7.5");
+  assert.equal(cue.length,36);
+  assert.equal(cue.find(g=>g.metric==="all5").goal,87.35);
+  assert.equal(cue.find(g=>g.metric==="tokensP95").goal,3060);
+  assert.equal(cue.find(g=>g.metric==="hit5").best,92.1);
 });
 
 test("episode results preserve paired labels, ranking order and strict coverage", () => {
@@ -190,4 +195,52 @@ test("deeper ranking preserves its first ten hits and the candidate set through 
   assert.doesNotThrow(()=>compareDeeper(rows));
   swap(10,40);
   assert.throws(()=>compareDeeper(rows));
+});
+
+test("expanding the user index preserves opening batches and excludes blanks and replies", async ()=>{
+  const { documentBatches } = await import("../experiments/memory-bench/hybrid-fixture.mjs");
+  const turn=(content,role="user")=>({role,content});
+  const cases=["51a45a95","118b2229"].map((question_id,i)=>({question_id,haystack_sessions:[
+    [turn("   "),turn("reply","assistant"),turn("open"+i),turn("extra"+i),turn("open"+(1-i))],
+    [turn("skip","assistant")],[turn("z".repeat(257)),turn("z".repeat(256)+"x")],
+  ]}));
+  const opening=[...documentBatches(cases,false)];
+  assert.deepEqual(opening,[["open0","z".repeat(256)],["open1"]]);
+  assert.deepEqual([...documentBatches(cases,true)],[...opening,["extra0"],["extra1"]]);
+  const messages=Array.from({length:10},(_,i)=>turn(String(i)));
+  const batches=[...documentBatches([{question_id:"51a45a95",haystack_sessions:[messages]}],true)];
+  assert.deepEqual(batches.map(batch=>batch.length),[1,8,1]);
+});
+
+test("paired indexing results distinguish conversation recall from message recall", async ()=>{
+  const { compareIndexing } = await import("../experiments/memory-bench/compare-indexing.mjs");
+  const users = load("users");
+  const before = load("users-control");
+  const opening = load("events");
+  const result = compareIndexing(before,opening,users);
+  const five = result.filter(x=>x.group==="overall" && x.k===5);
+  assert.deepEqual(five.map(r=>[r.before,r.after,r.gains,r.losses]),[
+    [436,437,6,5],[365,361,4,8],[365,375,13,3],[361,367,9,3],
+  ]);
+  assert.deepEqual(result.filter(r=>r.group==="reserved" && r.k===5).map(r=>r.after),[218,178,187,178]);
+  for (const r of result) {
+    assert.equal(r.gains-r.losses,r.after-r.before);
+    assert.ok(r.after<=r.anyAfter && r.anyAfter<=r.n);
+  }
+  const subset = [...users];
+  const i = users.findIndex(r=>r.citations.length>40);
+  for (const change of [
+    r=>r.indexed--,
+    r=>r.episodes.reverse(),
+    r=>r.hybrid.reverse(),
+    r=>r.supporting.pop(),
+    r=>r.citations[1]=r.citations[0],
+    r=>[r.citations[0],r.citations[1]]=[r.citations[1],r.citations[0]],
+    r=>[r.citations[39],r.citations[40]]=[r.citations[40],r.citations[39]],
+  ]) {
+    subset[i]=structuredClone(users[i]);
+    change(subset[i]);
+    assert.throws(()=>compareIndexing(before,opening,subset));
+  }
+  assert.throws(()=>compareIndexing(before,opening,users.slice(1)));
 });

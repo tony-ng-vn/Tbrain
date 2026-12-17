@@ -1,8 +1,8 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16.
+Snapshot taken on 2026-12-16, with CueMap added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 503 external result rows, including variants and controls, with 8,829 scored values across 167 target groups.
+There are 506 external result rows, including variants and controls, with 8,883 scored values across 203 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
@@ -16,6 +16,7 @@ See [local reranking](rerank.md) for the cost and coverage of scoring twenty eli
 See [deeper personal evidence](deeper.md) for coverage at twenty, a rejected trial and warm page costs.
 See [source filtering](source-scope.md) for uncached keyword timings and a local paraphrase missed by global nearest-neighbor search.
 See [repeated neighbors](repeated-neighbors.md) for the effects of many similar passages in one conversation.
+See [counts and timelines](events.md) for the effect of indexing later user messages and reranking event questions.
 
 ## The first measurable gap
 

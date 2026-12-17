@@ -77,6 +77,11 @@ export function goals() {
   for (const row of load("studies")) {
     for (const [key,value] of Object.entries(row.scores)) record(row.group,key,row.name,value);
   }
+  for (const row of load("cuemap")) {
+    const group = "LongMemEval CueMap v0.7.5";
+    for (const [key,value] of Object.entries(row.scores)) record(group,key,row.name,value);
+    for (const [key,value] of Object.entries(row.tokens)) record(group,key,row.name,value,"lower");
+  }
   for (const row of load("claims")) {
     for (const [key,value] of Object.entries(row.scores)) {
       if (["ndcg10","all5Rate","turnAll5","turnAll50"].includes(key)) {

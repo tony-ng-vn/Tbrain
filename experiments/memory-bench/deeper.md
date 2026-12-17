@@ -59,7 +59,7 @@ Four repeated queries cannot predict performance under writes, cold inference or
 ## Reproduce
 
 Run the first command offline.
-For the next two, use the [pinned input and isolated database setup](README.md#how-to-run-it).
+For the next two, use v0.79.0 and the [pinned input and isolated database setup](README.md#how-to-run-it).
 
 ```sh
 node experiments/memory-bench/compare-rerank.mjs --deeper
