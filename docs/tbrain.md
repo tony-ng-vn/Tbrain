@@ -729,6 +729,10 @@ Use the role filter when the speaker is essential.
 
 Message search uses the same positive question terms, filters and speaker preferences as episode search.
 It ranks individual matches from up to 512 eligible candidates without discounting detailed replies for length.
+For multi-term message searches, repeating one word adds less weight to each successive occurrence during candidate selection.
+If all 512 slots fill, rarer clues receive more weight in the final ranking.
+This can move an unusual but unrelated word ahead of a common phrase.
+Use literal or exact search when the wording matters and use a role or source filter when attribution matters.
 When relevance scores tie, user and assistant turns with more distinct indexed words can move ahead of short repetitions.
 This includes ties across page boundaries.
 The preference starts above 12 distinct indexed words and stops growing at 24.

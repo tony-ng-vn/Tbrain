@@ -97,6 +97,11 @@ export function episodePage(t, eligible, terms, {mode,per_episode,single}, inclu
   // Use the actual ranked terms so truncation and cache keys agree.
   const identifier=single && terms.some(w=>/\p{L}\p{N}/u.test(w));
   const unit=identifier ? "id" : "episode_id";
+  // A full shortlist can concentrate on common terms. Give a rarer
+  // match more weight there, leaving short result sets unchanged.
+  const importance=messages && terms.length>1
+    ? "w.importance * case when (select count(*) from candidates)=512 then sqrt(w.importance) else 1 end"
+    : "w.importance";
   const shared=`candidates as materialized (
       ${eligible}
     ), ${weightedTerms}, matches as materialized (
@@ -114,7 +119,7 @@ export function episodePage(t, eligible, terms, {mode,per_episode,single}, inclu
         (select count(distinct ${unit}) from matches)::numeric / count(*)) as importance
       from ${identifier ? "matches" : "counts"} group by term
     ), passages as (
-      select m.episode_id,m.id,${messages ? 'm.speaker,m.size,' : ''}sum(w.importance * m.strength * m.frequency /
+      select m.episode_id,m.id,${messages ? 'm.speaker,m.size,' : ''}sum(${importance} * m.strength * m.frequency /
         (2+m.frequency))${messages ? "" : " / (1+m.size/200.0)"} as score
       from matches m join rarity w using(term)
       group by m.episode_id,m.id,m.size${messages ? ',m.speaker' : ''}
