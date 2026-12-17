@@ -441,3 +441,47 @@ test("local reranking scores a fixed eligible prefix before pagination and fails
     await assert.rejects(run({},fail),{code:"unavailable",message:"Tbrain unavailable"});
   }
 });
+
+test("personal search pages across the model and candidate cutoffs never omit or replay eligible hits", async t => {
+  const { db, packet, options } = await setup(t, 8);
+  for (let i=0;i<11;i++) {
+    packet.source_key="timeline-"+i;
+    packet.messages.forEach((m,j)=>{
+      m.text=(j===6 ? "I bought quartz yesterday " : "quartz samples ")+i+" "+j;
+    });
+    await importTransfer(db.client,"brain_dev",packet,options);
+  }
+  const cache = new Map();
+  const scorePassages = async (_,texts)=>{
+    assert.equal(texts.length,20);
+    return texts.map(s=>s.includes("yesterday") ? 12 : 0);
+  };
+  const run=(input,score=scorePassages)=>searchArchive(db.client,"brain_dev",
+    {query:"How many quartz samples did I buy?",mode:"hybrid",per_episode:5,rerank:true,...input},
+    {cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:score});
+  const pages=async (limit,rerank)=>{
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await run({limit,offset,rerank},offset>=40 ? ()=>assert.fail("late model call") : scorePassages);
+      assert.ok(page.hits.length<=limit);
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      if (offset!==null) assert.equal(offset,hits.length);
+    } while (offset!==null);
+    return hits;
+  };
+  const raw=await pages(20,false);
+  const ranked=await pages(20,true);
+  assert.equal(raw.length,55);
+  assert.deepEqual(ranked,await pages(13,true));
+  assert.deepEqual(ranked,await pages(10,true));
+  assert.deepEqual((await run({limit:5})).hits,ranked.slice(0,5));
+  assert.deepEqual(ranked.slice(40),raw.slice(40));
+  assert.deepEqual(ranked[0],raw[0]);
+  assert.deepEqual(ranked.map(h=>h.id).sort(),raw.map(h=>h.id).sort());
+  for (const offset of [19,20,39,40]) {
+    const page=await run({limit:3,offset});
+    assert.deepEqual(page.hits,ranked.slice(offset,offset+3));
+  }
+});

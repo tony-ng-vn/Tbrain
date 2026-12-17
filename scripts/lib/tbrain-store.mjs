@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -371,10 +371,11 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const terms = mode === "literal" ? null : episodeTerms(query);
   // Fetch the same prefix on every overlapping page. The cache stores only
   // the original SQL order. Page after scoring and preserve a lookahead hit.
-  const reorder = rerank && offset<RERANK_DEPTH;
-  const take = reorder ? Math.max(RERANK_DEPTH,offset+limit+1) : limit+1;
-  const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   const ranking = terms && episodeParams(terms,query);
+  const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
+  const reorder = offset<depth;
+  const take = reorder ? Math.max(depth,offset+limit+1) : limit+1;
+  const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
@@ -446,7 +447,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:rerank
-      ? `Local hybrid search reranks up to the first ${RERANK_DEPTH} passages, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
+      ? `Local hybrid search scores up to ${RERANK_DEPTH} passages and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
