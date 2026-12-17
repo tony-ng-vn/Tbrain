@@ -8,7 +8,7 @@ import { explorationShape } from "./archive-explore.mjs";
 const commands = {
   explore: {
     usage: "explore FILE|-",
-    note: "Supply JSON from a file or stdin with searches, reads or both. Each page indexes passages from zero. Read selected IDs and refine by episode_id on the next call, or use view cited to open ranked originals immediately.",
+    note: "Supply JSON from a file or stdin with searches, reads or both. Set hit_budget to share slots across queries. Each page indexes passages from zero. Read selected IDs and refine by episode_id on the next call, or use view cited to open ranked originals immediately.",
     schema: z.strictObject(explorationShape),
   },
   "index-status": {

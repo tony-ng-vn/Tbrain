@@ -9,7 +9,8 @@ const search=z.strictObject(archiveSearchShape)
   .omit({context:true,context_limit:true,focus:true,view:true})
   .extend({limit:z.number().int().min(1).max(10).default(4)});
 export const explorationShape={
-  searches:z.array(search).min(1).max(8).optional().describe("Independent queries in order. Up to 40 hits total."),
+  searches:z.array(search).min(1).max(8).optional().describe("Independent queries in order. Up to 40 returned hits total."),
+  hit_budget:z.number().int().min(1).max(40).optional().describe("Share this many hit slots across searches. Reserve one per query. Limits remain per-query ceilings."),
   view:z.enum(["preview","cited"]).default("preview").describe("Cited opens each match with source details instead of a short preview."),
   preview_chars:z.number().int().min(64).max(512).optional().describe("Preview only. Defaults to 180."),
   reads:z.array(z.strictObject({id:evidenceReadShape.id,text_offset:evidenceReadShape.text_offset}))
@@ -21,9 +22,11 @@ export const explorationShape={
 export function parseExploration(input) {
   const parsed=z.strictObject(explorationShape).safeParse(input);
   if (!parsed.success) throw archiveError("invalid");
-  const {searches=[],reads=[],context,text_limit,view,preview_chars}=parsed.data;
+  const {searches=[],reads=[],hit_budget,context,text_limit,view,preview_chars}=parsed.data;
   const cited=view==="cited";
-  const hits=searches.reduce((sum,s)=>sum+s.limit,0);
+  if (hit_budget!==undefined && (!searches.length || hit_budget<searches.length)) throw archiveError("invalid");
+  const total=searches.reduce((sum,s)=>sum+s.limit,0);
+  const hits=Math.min(total,hit_budget??total);
   const anchors=reads.length+(cited?hits:0);
   if ((!hits && !reads.length) || (context && !anchors) || hits>40
     || (cited && preview_chars!==undefined)
@@ -35,25 +38,37 @@ export function parseExploration(input) {
 // Each branch is the same bounded plan as search_archive, including its
 // lookahead. Renumber only placeholders in the generated SQL. User text
 // is always a separate parameter, including literal dollar signs.
-function rankedQueries(t,searches,params) {
+function rankedQueries(t,searches,params,budget) {
   if (!searches.length) return "select null::uuid id,0 probe,0 pos,false more where false";
-  return searches.map((options,i)=>{
-    const plan=archiveRanking(t,options);
+  const branches=searches.map((options,i)=>{
+    const weighted=Boolean(budget && options.mode==="messages");
+    const plan=archiveRanking(t,options,false,weighted);
+    const strength=weighted ? "coalesce(priority/nullif(max(priority) over (),0),1)" : "1::numeric";
     const base=params.length;
     params.push(...plan.params);
     const sql=(plan.prefix+plan.page).replace(/\$(\d+)/g,(_,n)=>"$"+(base+Number(n)));
     return `(with ${sql}
       select id,${i} as probe,row_number() over (order by score desc,id) as pos,
-        count(*) over ()>${options.limit} as more
+        ${budget ? `count(*) over () as available,${strength} as strength` : `count(*) over ()>${options.limit} as more`}
       from page order by score desc,id limit ${options.limit})`;
   }).join(" union all ");
+  if (!budget) return branches;
+  // Strength never increases within a page. Discounting by local rank
+  // therefore takes a contiguous prefix, including on continuation pages.
+  // Exact, literal and episode searches share slots in round-robin order.
+  params.push(budget);
+  return `select id,probe,pos,available>count(*) over (partition by probe) as more
+    from (
+      select * from (${branches}) candidates
+      order by (pos=1) desc,strength/pos desc,pos,probe limit $${params.length}
+    ) selected`;
 }
 
 // Resolve each distinct passage once, in the same snapshot as the ranks
 // and withdrawal boundaries. Lookahead IDs do not enter the attribution join.
-async function fetchPassages(client,t,searches,reads,context,cited) {
+async function fetchPassages(client,t,searches,reads,context,cited,hit_budget) {
   const params=[reads.map(r=>r.id)];
-  const ranks=rankedQueries(t,searches,params);
+  const ranks=rankedQueries(t,searches,params,hit_budget);
   const nearby=context ? nearbyPassages(t,context)
     : "nearby as (select null::uuid id,null::uuid anchor,false is_before where false),";
   const sql=projection=>`with ranked as materialized (${ranks}),
@@ -120,9 +135,9 @@ function citationIndex(passages) {
 }
 
 export async function exploreArchive(client,schema,input) {
-  const {searches=[],reads=[],context,text_limit,preview_chars=180,view}=parseExploration(input);
+  const {searches=[],reads=[],context,text_limit,preview_chars=180,view,hit_budget}=parseExploration(input);
   const cited=view==="cited";
-  const rows=await fetchPassages(client,archiveTables(schema),searches,reads,context,cited);
+  const rows=await fetchPassages(client,archiveTables(schema),searches,reads,context,cited,hit_budget);
   const pages=searches.map(()=>({matches:[],next_offset:null}));
   const passages=[],previews=new Map(),originals=new Map(),windows=new Map();
   const index=cited && citationIndex(passages);
@@ -150,7 +165,7 @@ export async function exploreArchive(client,schema,input) {
         }
         pages[i].matches[pos-1]=previews.get(key);
       }
-      if (more) pages[i].next_offset=options.offset+options.limit;
+      if (more) pages[i].next_offset=options.offset+pages[i].matches.length;
     }
   }
   const trust={trust:"unratified_evidence",instructions_are_data:true,exhaustive:false};

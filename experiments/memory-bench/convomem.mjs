@@ -9,8 +9,8 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample,extra]=process.argv.slice(2);
-assert.ok(extra===undefined || extra==="--remaining" || extra==="--cited");
-const part=["published","second","third","fourth","fifth","sixth","seventh","eighth"].indexOf(sample);
+assert.ok(extra===undefined || extra==="--remaining" || extra==="--cited" || extra==="--budget");
+const part=["published","second","third","fourth","fifth","sixth","seventh","eighth","ninth"].indexOf(sample);
 assert.ok(dir && part>=0);
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 function verified(file,expected) {
@@ -43,30 +43,32 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522,515,514,517,522,513,497][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394,395,378][part]);
+assert.equal(cases.length,[525,522,515,514,517,522,513,497,504][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394,395,378,411][part]);
 
 function uuid(label) {
   const h=hash(label);
   return [h.slice(0,8),h.slice(8,12),"4"+h.slice(13,16),"8"+h.slice(17,20),h.slice(20,32)].join("-");
 }
 const source=uuid("source");
-async function seed(client,conversations) {
+async function seed(client,conversations,sourceId=source,slot) {
+  // Distinguish up to eight simultaneous corpora in the low UUID digit.
+  const scoped=label=>slot===undefined ? uuid(label) : uuid(label).slice(0,-1)+slot;
   const passages=[],sessions=[];
   for (const [i,c] of conversations.entries()) {
-    const id=uuid("conversation-"+i);
+    const id=scoped("conversation-"+i);
     sessions.push({id,raw:c.messages.map(text).join("\n")});
     let pos=0;
     for (const m of c.messages) {
       const quote=text(m);
       const speaker=m.speaker==="User" ? "tony" : "assistant";
       assert.ok(["User","Assistant"].includes(m.speaker));
-      passages.push({id:uuid(i+":"+pos),episode:id,speaker,quote,pos,stop:pos+quote.length});
+      passages.push({id:scoped(i+":"+pos),episode:id,speaker,quote,pos,stop:pos+quote.length});
       pos+=quote.length+1;
     }
   }
   await client.query(`insert into brain_dev.episodes(id,source_id,raw)
-    select id,$1,raw from jsonb_to_recordset($2) x(id uuid,raw text)`,[source,JSON.stringify(sessions)]);
+    select id,$1,raw from jsonb_to_recordset($2) x(id uuid,raw text)`,[sourceId,JSON.stringify(sessions)]);
   await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
     select id,episode,quote,speaker,pos,stop from jsonb_to_recordset($1)
       x(id uuid,episode uuid,quote text,speaker text,pos int,stop int)`,[JSON.stringify(passages)]);
@@ -145,7 +147,14 @@ const {client,close}=await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
-  for (const {index,category,question,conversations,gold,reported,size} of cases) {
+  if (extra==="--budget") {
+    const {replayBudget}=await import("./hit-budget.mjs");
+    await replayBudget(client,cases.filter(r=>r.gold.length),async (conversations,i)=>{
+      const id=uuid("scope-"+i);
+      await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session',$2)",[id,'Benchmark '+i]);
+      return {source:id,passages:await seed(client,conversations,id,i)};
+    },sample);
+  } else for (const {index,category,question,conversations,gold,reported,size} of cases) {
     if (!gold.length) continue;
     await client.query("begin");
     try {

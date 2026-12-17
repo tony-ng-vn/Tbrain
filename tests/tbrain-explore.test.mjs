@@ -198,3 +198,56 @@ test("cited context observes withdrawal barriers and rejects unsafe expansions",
   }
   assert.equal(count(),1);
 });
+
+test("a shared hit budget preserves every independent ranking through continuation",async t=>{
+  const {ids,explore,count}=await setup(t);
+  const searches=[
+    {query:"quartz",mode:"messages",limit:10},
+    {query:"quartz",mode:"exact",limit:10},
+    {query:"quartz",mode:"episodes",limit:10},
+    {query:"missing",limit:10},
+    {query:"quartz",limit:10,offset:1},
+  ];
+  const page=await explore({searches,hit_budget:6,view:"cited",context:1});
+  assert.equal(count(),1);
+  assert.deepEqual(page.pages[3],{matches:[],next_offset:null});
+  assert.equal(page.pages.flatMap(p=>p.matches).length,6);
+  assert.deepEqual(page.pages.map(p=>p.matches.length),[2,2,1,0,1]);
+  for (const [i,query] of searches.entries()) {
+    const all=await explore({searches:[query]});
+    const expected=all.pages[0].matches.map(j=>all.passages[j].id);
+    const hit=page.pages[i],actual=hit.matches.map(j=>page.passages[j].id);
+    assert.deepEqual(actual,expected.slice(0,actual.length));
+    if (hit.next_offset!==null) {
+      assert.equal(hit.next_offset,(query.offset??0)+actual.length);
+      const next=await explore({searches:[{...query,offset:hit.next_offset}]});
+      actual.push(...next.pages[0].matches.map(j=>next.passages[j].id));
+    }
+    assert.deepEqual(actual,expected);
+  }
+  const mixed=await explore({searches,reads:[{id:ids[0]}],hit_budget:5});
+  assert.equal(mixed.reads[0].evidence.id,ids[0]);
+  assert.equal(mixed.pages.flatMap(p=>p.matches).length,5);
+});
+
+test("a tighter page spends extra slots on near ties before weak message matches",async t=>{
+  const {explore,count}=await setup(t);
+  const tied={query:"quartz",mode:"messages",limit:4,role:"user"};
+  const drop={...tied,query:"quartz beginning"};
+  const page=await explore({hit_budget:3,searches:[drop,tied]});
+  assert.equal(count(),1);
+  assert.deepEqual(page.pages.map(p=>p.matches.length),[1,2]);
+  assert.deepEqual(page.pages.map(p=>p.next_offset),[1,null]);
+  assert.deepEqual(page,await explore({hit_budget:3,searches:[drop,tied]}));
+});
+
+test("budget caps must reserve a slot per search and respect the worst case read size",async()=>{
+  const search={query:"quartz",limit:10},reads=[{id:randomUUID()}];
+  const db={query(){assert.fail("invalid budget reached storage");}};
+  for (const request of [{reads,hit_budget:1},{searches:[search,search],hit_budget:1},
+    {searches:[search],hit_budget:0},{searches:[search],hit_budget:41},
+    {searches:[search],hit_budget:2.5},{searches:[search],hit_budget:5,view:"cited",context:3},
+    {searches:[search],hit_budget:4,view:"cited",context:3,reads}]) {
+    await assert.rejects(exploreArchive(db,"brain_dev",request),{code:"invalid"});
+  }
+});

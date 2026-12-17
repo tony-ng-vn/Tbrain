@@ -467,7 +467,7 @@ function compactHit(hit) {
 
 // Compile only the bounded ranking query. Values remain in PostgreSQL
 // parameters so single searches and multi-query reads use identical filters.
-export function archiveRanking(t,options,cache=false) {
+export function archiveRanking(t,options,cache=false,includePriority=false) {
   const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode}=options;
   const multiple=per_episode>1;
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -543,7 +543,7 @@ export function archiveRanking(t,options,cache=false) {
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
-  const page = terms ? episodePage(t,eligible,options)
+  const page = terms ? episodePage(t,eligible,options,includePriority)
     : `page as materialized (${eligible})`;
   return {params,prefix,page,block,skip,exact,terms};
 }
