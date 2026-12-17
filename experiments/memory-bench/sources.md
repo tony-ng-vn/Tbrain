@@ -208,3 +208,11 @@ The six rows of agent-probes.jsonl include versions and the number of disagreeme
 Only the six fields in scores count toward targets.
 This is distinct from the other AMB results in amb.jsonl.
 See [the replay](probes.md) for scope and reproducibility.
+
+## ConvoMem pooled personas
+
+The [memsystem-pi evaluation](https://github.com/neruok/memsystem-pi/blob/f78932a46cb6a06882b76bb7676d74cea415e55b/docs/convomem-workload-evaluation-summary.json) used Qwen3-Embedding-4B at 1,536 dimensions.
+The [matched replay](pooled.md) records 14 measurements for each of seven rows in [pooled.jsonl](data/pooled.jsonl).
+Scores are fractions, including the fraction from another persona, where lower is better.
+The retrieval targets use percentages and reconstruct exact hit counts before halving the remaining error.
+This flat pool is distinct from the 525 separate ConvoMem searches.

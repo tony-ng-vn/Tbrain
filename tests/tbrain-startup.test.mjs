@@ -94,6 +94,10 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.equal(hintTrace.disabled,true);
   assert.ok(expanded.hits.some(h=>h.id===receipt.evidence_ids[1]));
   assert.deepEqual(expanded,portable(["search","unmatched","--mode","messages","--hints","ticket"]));
+  const {trace:filterTrace,...filtered}=await client.call("search_archive",{query:question,mode:"messages",keyword_filter:"ticket"});
+  assert.equal(filterTrace.disabled,true);
+  assert.ok(filtered.hits.some(h=>h.id===receipt.evidence_ids[1]));
+  assert.deepEqual(filtered,portable(["search",question,"--mode","messages","--keyword-filter","ticket"]));
   const messages=portable(["search",question,"--mode","messages"]);
   assert.ok(messages.hits.some(h=>h.id===receipt.evidence_ids[1]));
   const retry=await client.call("search_archive",{query:question,mode:"episodes",per_episode:5});

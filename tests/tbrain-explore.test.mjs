@@ -329,3 +329,40 @@ test("excluding a seen episode frees candidate slots before ranking and keeps in
     await assert.rejects(explore({searches:[search]}),{code:"invalid"});
   }
 });
+
+test("keyword filters constrain ranked hits before the cutoff and stay out of other pages",async t=>{
+  const {client,source_id,ids,explore}=await setup(t);
+  const cache=new Map();
+  const find=input=>searchArchive(client,"brain_dev",input,{cache});
+  const base={mode:"messages",query:"quartz",keyword_filter:'"quartz correction" OR beginning'};
+  const original=await find(base);
+  assert.deepEqual(original.hits.map(h=>h.id).sort(),[ids[0],ids[2]].sort());
+  const episode_id=original.hits[0].episode_id;
+  const searches=[{...base,keyword_filter:"correction",source_id},
+    {...base,keyword_filter:"response",episode_id,role:"assistant"},
+    {...base,mode:"episodes",keyword_filter:"quartz -beginning -response -conclusion -last",per_episode:3},
+    {...base,keyword_filter:"later",hints:"clue"},
+    {...base,keyword_filter:"beginning",role:"assistant"},
+    {...base,keyword_filter:"correction",exclude_episode_ids:[episode_id]},
+    {...base,keyword_filter:"correction",query:"missing"}];
+  const result=await explore({searches,view:"cited",hit_budget:8});
+  const expected=[[ids[2]],[ids[1]],[ids[2]],[ids[4]],[],[],[]];
+  assert.deepEqual(result.pages.map(p=>p.matches.map(i=>result.passages[i].id)),expected);
+  for (const [i,search] of searches.entries()) assert.deepEqual((await find(search)).hits.map(h=>h.id),expected[i]);
+  const page=await find({...base,limit:1});
+  assert.equal(page.next_offset,1);
+  assert.equal((await find({...base,limit:1,offset:1})).hits[0].id,original.hits[1].id);
+  // A GUID in the filter must never reuse a cached single-episode search.
+  const unfiltered={mode:"messages",query:"quartz"};
+  assert.equal((await find({...unfiltered,episode_id})).hits.length,5);
+  assert.equal((await find({...unfiltered,keyword_filter:episode_id})).hits.length,0);
+  for (const patch of [{mode:"literal"},{mode:"exact"},{keyword_filter:" "},{keyword_filter:"x".repeat(513)}]) {
+    const search={...base,...patch};
+    await assert.rejects(find(search),{code:"invalid"});
+    await assert.rejects(explore({searches:[search]}),{code:"invalid"});
+  }
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+    select $1,'quartz quartz quartz','tony',10000+30*i,10020+30*i from generate_series(1,513) i`,[episode_id]);
+  assert.ok(!(await find(unfiltered)).hits.some(h=>h.id===ids[0]));
+  assert.deepEqual((await find(base)).hits.map(h=>h.id).sort(),[ids[0],ids[2]].sort());
+});
