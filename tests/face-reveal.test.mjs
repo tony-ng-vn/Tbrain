@@ -96,3 +96,16 @@ test("edge lines reuse lit coordinates, preserve input order and skip unlit endp
   ]);
   assert.deepEqual([...lines],[4,5,6,1,2,3,1,2,3,1,2,3]);
 });
+
+test("a reduced-motion reveal requests frames through its delay and fade, then stops", async () => {
+  const { revealOpacity } = await import("../lib/face-reveal.ts");
+  let requests = 0;
+  const fade = elapsed => revealOpacity(elapsed, 0.3, 0.5, () => requests++);
+  assert.equal(fade(0), 0);
+  assert.equal(fade(0.2), 0);
+  assert.ok(Math.abs(fade(0.55) - 0.875) < 1e-10);
+  assert.equal(requests, 3);
+  assert.equal(fade(0.8), 1);
+  assert.equal(fade(40), 1);
+  assert.equal(requests, 3);
+});

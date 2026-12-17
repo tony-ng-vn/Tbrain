@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.60.3
+
+2026-12-16
+
+**Face**
+
+- Let the reduced-motion portrait stop requesting frames after the reveal.
+
 ## v0.60.2
 
 2026-12-16

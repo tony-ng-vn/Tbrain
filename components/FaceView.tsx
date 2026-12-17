@@ -9,6 +9,7 @@ import {
   grade,
   litPointIndices,
   projectEdges,
+  revealOpacity,
   seededShuffle,
   sortNodesForReveal,
 } from "@/lib/face-reveal";
@@ -140,6 +141,7 @@ export default function FaceView({
         <Canvas
           gl={{ alpha: true, antialias: true }}
           dpr={[1, 2]}
+          frameloop={reducedMotion ? "demand" : "always"}
           style={{ position: "absolute", inset: 0, cursor: hover ? "pointer" : "grab" }}
           onCreated={({ raycaster }) => {
             raycaster.params.Points.threshold = POINT_RAYCAST_THRESHOLD;
@@ -264,6 +266,8 @@ function CameraDirector({
   reducedMotion: boolean;
 }) {
   const lastSignal = useRef(0);
+  const invalidate = useThree(state => state.invalidate);
+  useEffect(() => { invalidate(); }, [invalidate, snapSignal, reducedMotion]);
   const tween = useRef<{
     start: number;
     fromPos: THREE.Vector3;
@@ -329,10 +333,6 @@ function CameraDirector({
   return null;
 }
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
 function PointCloud({
   positions,
   colors,
@@ -360,21 +360,15 @@ function PointCloud({
   // sizeAttenuation is off (see PointsMaterial), so size lives in pixels and is
   // scaled by zoom here each frame; this is what lets dense clouds hold together.
   // The mount fade is opacity-only, so it survives prefers-reduced-motion.
-  useFrame(({ camera, clock }) => {
+  useFrame(({ camera, clock, invalidate }) => {
     const material = materialRef.current;
     if (!material) return;
     material.size = baseSize * (camera as THREE.OrthographicCamera).zoom;
     if (fadeDone.current) return;
     if (fadeStart.current == null) fadeStart.current = clock.elapsedTime;
-    const t = (clock.elapsedTime - fadeStart.current - fadeDelay) / FADE_SECONDS;
-    if (t <= 0) {
-      material.opacity = 0;
-    } else if (t >= 1) {
-      material.opacity = targetOpacity;
-      fadeDone.current = true;
-    } else {
-      material.opacity = targetOpacity * easeOutCubic(t);
-    }
+    const opacity = revealOpacity(clock.elapsedTime - fadeStart.current, fadeDelay, FADE_SECONDS, invalidate);
+    material.opacity = targetOpacity * opacity;
+    fadeDone.current = opacity === 1;
   });
 
   return (
@@ -426,19 +420,13 @@ function EdgeStrands({ positions }: { positions: Float32Array }) {
   const materialRef = useRef<THREE.LineBasicMaterial>(null);
   const fadeStart = useRef<number | null>(null);
   const fadeDone = useRef(false);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, invalidate }) => {
     const material = materialRef.current;
     if (!material || fadeDone.current) return;
     if (fadeStart.current == null) fadeStart.current = clock.elapsedTime;
-    const t = (clock.elapsedTime - fadeStart.current - STRAND_FADE_DELAY) / FADE_SECONDS;
-    if (t <= 0) {
-      material.opacity = 0;
-    } else if (t >= 1) {
-      material.opacity = EDGE_OPACITY;
-      fadeDone.current = true;
-    } else {
-      material.opacity = EDGE_OPACITY * easeOutCubic(t);
-    }
+    const opacity = revealOpacity(clock.elapsedTime - fadeStart.current, STRAND_FADE_DELAY, FADE_SECONDS, invalidate);
+    material.opacity = EDGE_OPACITY * opacity;
+    fadeDone.current = opacity === 1;
   });
   return (
     <lineSegments>

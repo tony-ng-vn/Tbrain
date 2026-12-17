@@ -81,3 +81,11 @@ export function projectEdges(
   }
   return lines.subarray(0, cursor);
 }
+
+// Demand-driven canvases need another frame during the delay as well as the fade.
+export function revealOpacity(elapsed: number, delay: number, duration: number, invalidate: () => void) {
+  if (elapsed >= delay + duration) return 1;
+  invalidate();
+  const t = Math.max(0, (elapsed - delay) / duration);
+  return 1 - Math.pow(1 - t, 3);
+}
