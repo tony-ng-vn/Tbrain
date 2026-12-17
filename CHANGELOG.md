@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.7
+
+2026-12-16
+
+**API**
+
+- Keep connection details private when the database health check fails.
+
 ## v0.65.6
 
 2026-12-16
