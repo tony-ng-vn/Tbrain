@@ -95,6 +95,9 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
     for (const file of ["schema.sql", "memory-schema.sql", "tbrain-schema.sql", "session-schema.sql", "recall-schema.sql", "page-indexes.sql"]) {
       await source.query(await readFile(new URL("../scripts/" + file, import.meta.url), "utf8"));
     }
+    await source.query("begin");
+    await source.query(await readFile(new URL("../scripts/scale-schema.sql", import.meta.url), "utf8"));
+    await source.query("commit");
     await source.query("create table backup_future_table (raw text, embedding vector(3))");
     await source.query("insert into backup_future_table values ($1, '[1,2,3]')", [raw]);
 
@@ -142,7 +145,7 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
     await assert.rejects(importTransfer(target, schema, fixture({ source_key: "excluded-topic" }), allowed), { code: "excluded" });
 
     for (const table of ["nodes", "edges", "node_temporal_events", "memory_write_receipts", "sources",
-      "episodes", "evidence", "archive_records", "archive_messages"]) {
+      "episodes", "evidence", "archive_records", "archive_messages", "graph_generation", "read_counts"]) {
       const snapshot = async db => (await db.query(`select to_jsonb(r) from brain_dev.${table} r order by 1`)).rows;
       assert.deepEqual(await snapshot(target), await snapshot(source), table);
     }

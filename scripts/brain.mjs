@@ -73,6 +73,7 @@ export function schemaTables(schema) {
     temporalState: `${prefix}node_temporal_state`,
     sources: `${prefix}sources`,
     episodes: `${prefix}episodes`,
+    readCounts: `${prefix}read_counts`,
     evidence: `${prefix}evidence`,
   };
 }

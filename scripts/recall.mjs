@@ -38,6 +38,7 @@ import { readFileSync } from "node:fs";
 import { operationContext } from "./lib/operation-context.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { projectedRead, completeCounts } from "./lib/read-projection.mjs";
 import { schemaTables, makeClient } from "./brain.mjs";
 import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
 import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
@@ -176,10 +177,7 @@ async function loadQueryVocab(client, tables, question) {
   }
 
   if (missing.length > 0) {
-    const { rows } = await client.query(
-      `with totals as (
-         select (select count(*) from ${tables.evidence}) + (select count(*) from ${tables.nodes}) as n
-       )
+    const probe = totals => `with totals as (${totals})
        select t as term, totals.n as total,
               (select count(*) from (
                  select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
@@ -187,7 +185,10 @@ async function loadQueryVocab(client, tables, question) {
             + (select count(*) from (
                  select 1 from ${tables.nodes} nd where nd.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
                ) nx) as df
-       from unnest($1::text[]) as t, totals`,
+       from unnest($1::text[]) as t, totals`;
+    const { rows } = await projectedRead(client,
+      probe(`select sum(total) as n from ${tables.readCounts} having ${completeCounts}`),
+      probe(`select (select count(*) from ${tables.evidence}) + (select count(*) from ${tables.nodes}) as n`),
       [missing],
     );
     for (const row of rows) {
