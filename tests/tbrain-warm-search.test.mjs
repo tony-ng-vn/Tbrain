@@ -426,3 +426,43 @@ test("price comparisons protect user openings even without an event question",as
   const guarded=await searchArchive(client,"brain_dev",input,models);
   assert.equal(guarded.hits[replacement].id,id);
 });
+
+test("hybrid search sends native pgvector bytes and isolates cache keys by vector",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  const vector=Float32Array.from({length:768},(_,i)=>(i%7-3)/11);
+  const inverted=vector.map(v=>-v);
+  await client.query(`with source as (
+      insert into brain_dev.sources(kind,label) values('codex_session','vectors') returning id
+    ), ep as (
+      insert into brain_dev.episodes(source_id,raw) select id,'first second' from source returning id
+    ) insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker,embedding)
+      select id,'first',0,5,'tony',$1::vector from ep
+      union all select id,'second',6,12,'tony',$2::vector from ep`,
+    [vector,inverted].map(v=>JSON.stringify([...v])));
+  const cache=new Map();
+  let reads=0;
+  const observed={async query(sql,args){
+    if (args.length>=11) {
+      const bytes=args[10];
+      assert.ok(Buffer.isBuffer(bytes));
+      assert.equal(bytes.length,3076);
+      const expected=reads++ ? inverted : vector;
+      const {rows}=await client.query("select vector_send($1::vector) as bytes",[JSON.stringify([...expected])]);
+      assert.deepEqual(bytes,rows[0].bytes);
+    }
+    return client.query(sql,args);
+  }};
+  await client.query("begin isolation level repeatable read read only");
+  const run=v=>searchArchive(observed,"brain_dev",{query:"unrelated",mode:"passages"},{cache,embedQuery:async()=>v});
+  for (const [v,text] of [[vector,"first"],[[...vector],"first"],[inverted,"second"],[vector,"first"]]) {
+    const {hits}=await run(v);
+    assert.deepEqual(hits.map(r=>r.text),[text]);
+  }
+  assert.equal(reads,2);
+  for (const v of [[],Array(768).fill(0),[NaN,...vector.slice(1)],Array(768).fill(1e100),Array(768).fill(1e-100)]) {
+    await assert.rejects(run(v),{code:"unavailable"});
+  }
+  assert.equal(reads,2);
+  await client.query("rollback");
+});
