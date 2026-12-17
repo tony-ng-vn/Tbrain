@@ -118,9 +118,9 @@ export function compareCounts(index,orders,replay) {
 
 // Blend can change the first hit. Compare plain and reranked readers
 // separately against the same wide citations and the previous reranker.
-export function compareBlend(index,orders,replay) {
+export function compareBlend(index,orders,replay,againstBlend=false) {
   const baseline=load("wide-"+index);
-  const control=load("counts-"+index);
+  const control=load((againstBlend?"blend-":"counts-")+index);
   const {cases}=checkedCases(index,baseline);
   assert.equal(orders.length,baseline.length);
   if (replay) assert.equal(replay.length,baseline.length);
@@ -134,7 +134,7 @@ export function compareBlend(index,orders,replay) {
     }
     assert.equal(order[0],mixed[0]);
     assert.deepEqual(order.slice(40),mixed.slice(40));
-    cases[i].standard=wide;
+    cases[i].standard=againstBlend ? control[i].mixed.map(j=>wide[j]) : wide;
     cases[i].wide=mixed.map(j=>wide[j]);
     cases[i].previous=control[i].order.map(j=>wide[j]);
     cases[i].ranked=order.map(j=>wide[j]);

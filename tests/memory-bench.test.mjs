@@ -529,3 +529,42 @@ test("blend replays keep a complete citation permutation and preserve the new le
     assert.throws(()=>compareBlend(index,rows));
   }
 });
+
+test("adjacent coverage can only replace complete rankings once for a known question",async()=>{
+  const {applyOrders}=await import("../experiments/memory-bench/compare-adjacent.mjs");
+  const records=[{index:0,q:1,gold:[1],wide:[1,2],order:[0,1]}];
+  const change={index:0,q:1,order:[1,0]};
+  assert.deepEqual(applyOrders(records,[change]),[{...records[0],order:[1,0]}]);
+  assert.deepEqual(records[0].order,[0,1]);
+  for (const changes of [[change,change],[{...change,q:2}],[{...change,gold:[2]}],
+    [{...change,order:[1,1]}],[{...change,order:[1]}],[{...change,order:[0,1]}]]) {
+    assert.throws(()=>applyOrders(records,changes));
+  }
+});
+
+test("adjacent scoring measures both splits against the previous blend and checks paired timings",async()=>{
+  const {applyOrders,adjacentTimes}=await import("../experiments/memory-bench/compare-adjacent.mjs");
+  const {compareLocomo}=await import("../experiments/memory-bench/compare-blend.mjs");
+  const {compareBlend}=await import("../experiments/memory-bench/compare-wide.mjs");
+  const rows=applyOrders(load("locomo"),load("adjacent-locomo"));
+  const scores=compareLocomo(rows,true);
+  const hits=scores.filter(r=>r.metric==="hit1");
+  assert.equal(hits[0].blend,74.92);
+  assert.deepEqual(hits.map(r=>r.n),[1978,1154,824]);
+  assert.ok(hits.every(r=>r.gains>r.losses && r.losses>0));
+  rows[0]={...rows[0],gold:[99]};
+  assert.throws(()=>compareLocomo(rows,true));
+  for (const index of ["opening","expanded"]) {
+    const prior=load("blend-"+index);
+    const updated=applyOrders(prior,load("adjacent-"+index));
+    const before=compareBlend(index,prior);
+    const after=compareBlend(index,updated,null,true);
+    assert.deepEqual(after.map(r=>[r.before,r.anyBefore,r.ndcgBefore]),
+      before.map(r=>[r.after,r.anyAfter,r.ndcgAfter]));
+    assert.ok(after.some(r=>r.group==="reserved"));
+  }
+  const times=load("adjacent-times");
+  assert.deepEqual(adjacentTimes(times).map(r=>r.n),[28,28,28]);
+  times[0].hits[0]=0;
+  assert.throws(()=>adjacentTimes(times));
+});

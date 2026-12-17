@@ -36,15 +36,20 @@ function interval(groups) {
   return [percent(diffs[99]),percent(diffs[3899])];
 }
 
-export function compareLocomo(rows) {
+export function compareLocomo(rows,againstBlend=false) {
+  const previous=againstBlend ? load("locomo") : null;
   assert.equal(rows.length,1978);
   assert.equal(new Set(rows.map(r=>r.index+"/"+r.q)).size,rows.length);
   assert.deepEqual([1,2,3,4,5].map(c=>rows.filter(r=>r.category===c).length),[281,321,89,841,446]);
-  const cases=rows.map(({index,q,gold,wide,order})=>{
+  const cases=rows.map(({index,q,gold,wide,order,category},i)=>{
     assert.ok(Number.isSafeInteger(index) && index>=0 && index<10 && Number.isSafeInteger(q) && q>=0);
     assert.ok([...gold,...wide].every(i=>Number.isSafeInteger(i)&&i>0));
     assert.deepEqual([...order].sort((a,b)=>a-b),wide.map((_,i)=>i));
-    return {index,b:locomoMetrics(gold,wide),a:locomoMetrics(gold,order.map(i=>wide[i]))};
+    if (previous) {
+      assert.deepEqual({...previous[i],order},{index,q,gold,wide,category,order});
+    }
+    const before=previous ? previous[i].order.map(j=>wide[j]) : wide;
+    return {index,b:locomoMetrics(gold,before),a:locomoMetrics(gold,order.map(i=>wide[i]))};
   });
   const targets=goals().filter(g=>g.group==="LoCoMo retrieval");
   const scores=[];
@@ -57,7 +62,7 @@ export function compareLocomo(rows) {
       });
       const mean=side=>percent(sum(part.map(r=>r[side][j]))/part.length);
       const ref=targets.find(t=>t.metric===metric);
-      scores.push({group,metric,n:part.length,wide:mean("b"),blend:mean("a"),
+      scores.push({group,metric,n:part.length,[againstBlend?"blend":"wide"]:mean("b"),[againstBlend?"adjacent":"blend"]:mean("a"),
         gains:part.filter(r=>r.a[j]>r.b[j]).length,losses:part.filter(r=>r.a[j]<r.b[j]).length,
         paired95:interval(clusters).join(" to "),
         ...(group==="overall"?{published:ref.best,target:ref.goal}:{})});
