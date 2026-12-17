@@ -180,7 +180,8 @@ async function loadQueryVocab(client, tables, question) {
     const probe = totals => `with totals as (${totals})
        select t as term, totals.n as total,
               (select count(*) from (
-                 select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
+                 select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t)
+                   and v.sender_deleted_at is null and v.redaction_reason is null limit ${DF_PROBE_CAP}
                ) ev)
             + (select count(*) from (
                  select 1 from ${tables.nodes} nd where nd.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
@@ -316,7 +317,8 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     : "false";
   const dateClause = dateFilterSql(occurredAt, ctx, p);
   const conversationClause = isEvidence
-    ? ` and not (s.kind in ('claude_code_session','codex_session') and left(v.quote, 500) ~ ${p.bind(observationEnvelopePattern)})`
+    ? ` and v.sender_deleted_at is null and v.redaction_reason is null
+        and not (s.kind in ('claude_code_session','codex_session') and left(v.quote, 500) ~ ${p.bind(observationEnvelopePattern)})`
     : "";
   let scopeClause = "";
   if (isEvidence && ctx.scope.source_id) scopeClause += ` and e.source_id=${p.bind(ctx.scope.source_id)}::uuid`;
@@ -1155,7 +1157,8 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
               join ${tables.evidence} v on v.id=cm.evidence_id
               join ${tables.episodes} e on e.id=v.episode_id
               join ${tables.sources} s on s.id=e.source_id
-              where e.source_id=a.source_id${role}${dateFilterSql(date, ctx, p)}
+              where v.sender_deleted_at is null and v.redaction_reason is null
+                and e.source_id=a.source_id${role}${dateFilterSql(date, ctx, p)}
                 and not (s.kind in ('claude_code_session','codex_session') and left(v.quote,500) ~ ${p.bind(observationEnvelopePattern)})
               order by child.id,cm.ordinal limit ${MAX_HITS + 1}) as correction_ids
         ) links

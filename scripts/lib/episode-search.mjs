@@ -20,8 +20,8 @@ export function archiveScope(t,sourceId,hybrid) {
   const prefix = `source_episodes as materialized (
       select id from ${t.episodes} where source_id=$6::uuid limit 33
     ), source_passages as materialized (
-      select id,episode_id,fts,speaker,occurred_at
-        ${hybrid ? ",embedding,sender_deleted_at,redaction_reason,start_offset,end_offset" : ""}
+      select id,episode_id,fts,speaker,occurred_at,sender_deleted_at,redaction_reason
+        ${hybrid ? ",embedding,start_offset,end_offset" : ""}
       from ${t.evidence}
       where (select count(*) from source_episodes)<=32
         and episode_id=any(array(select id from source_episodes))

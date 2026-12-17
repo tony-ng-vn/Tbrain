@@ -466,3 +466,32 @@ test("hybrid search sends native pgvector bytes and isolates cache keys by vecto
   assert.equal(reads,2);
   await client.query("rollback");
 });
+
+test("withdrawals and redaction markers leave keyword results and recall before pagination",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  const source=randomUUID(),episode=randomUUID(),cache=new Map();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')",[episode,source]);
+  const insert=async (pos,text,reason=null)=>(await client.query(`
+    insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,redaction_reason)
+    values($1,$2,'tony',$3::int,$3::int+length($2),$4) returning id`,[episode,text,pos,reason])).rows[0].id;
+  const removed=await insert(0,"jasperwithdraw jasperwithdraw quartz quartz quartz");
+  const retained=await insert(100,"quartz");
+  await insert(200,"[REDACTED:jasperhidden]","jasperhidden");
+  const find=(query,mode,source_id)=>searchArchive(client,"brain_dev",{query,mode,source_id,limit:1},{cache});
+  for (const mode of ["literal","episodes","exact"]) {
+    assert.equal((await find("jasperwithdraw",mode,source)).hits[0].id,removed);
+  }
+  const {recall}=await import("../scripts/recall.mjs");
+  const ask=query=>recall(query,{client,schema:"brain_dev",layer:"evidence",embedQuery:async()=>null});
+  assert.ok((await ask("jasperwithdraw")).hits.length);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[removed]);
+  for (const mode of ["literal","episodes","exact"]) for (const scope of [source,null]) {
+    for (const query of ["jasperwithdraw","jasperhidden"]) assert.deepEqual((await find(query,mode,scope)).hits,[]);
+    const page=await find("quartz",mode,scope);
+    assert.deepEqual(page.hits.map(h=>h.id),[retained]);
+    assert.equal(page.next_offset,null);
+  }
+  for (const query of ["jasperwithdraw","jasperhidden"]) assert.deepEqual((await ask(query)).hits,[]);
+});

@@ -628,7 +628,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // projection but keep its source predicate ($6) on the evidence table.
   const {prefix,scan} = archiveScope(t,exact ? null : source_id,hybrid);
   const filters = `${speakerFilter}
-        ${hybrid || exact ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
+        and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
   // Pass the indexed fields through the shortlist instead of looking up
