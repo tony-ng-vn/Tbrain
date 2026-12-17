@@ -6,7 +6,8 @@ There are 499 external result rows, including variants and controls, with 8,817 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
-See [episode retrieval](episodes.md) for the newer archive reader, tested with one passage per turn.
+See [episode retrieval](episodes.md) for the keyword reader with one passage per turn.
+See [hybrid retrieval](hybrid.md) for local vector search, the partial-index comparison and the cost of a wider search.
 
 ## The first measurable gap
 

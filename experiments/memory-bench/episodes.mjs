@@ -17,20 +17,32 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
+const hybrid = process.argv.includes("--hybrid");
+const vectors = hybrid ? await (await import("./hybrid-fixture.mjs")).prepare(cases) : null;
 const { client, close } = await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
   await client.query("drop index brain_dev.evidence_quote_trgm_idx");
+  // Rolled-back HNSW entries can consume the next history's neighbor budget.
+  // Score these small isolated histories exactly. Test ANN separately at scale.
+  if (hybrid && !process.argv.includes("--ann")) await client.query("drop index brain_dev.evidence_embedding_idx");
   const source = "00000000-0000-4000-8000-000000000001";
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
   for (const row of cases) {
     const sessions = row.haystack_sessions;
     const episodeIds = sessions.map((_,i)=>uuid("episode-"+i));
     const passages = [];
+    let indexed = 0;
     for (const [i,turns] of sessions.entries()) {
       let start = 0;
-      for (const {role,content} of turns) {
-        if (content.trim()) passages.push({i,id:uuid(i+":"+start),episode:episodeIds[i],start,content,speaker:role==="user"?"tony":role});
+      const opening = hybrid && turns.find(t=>t.role==="user" && t.content.trim());
+      if (opening) indexed++;
+      for (const turn of turns) {
+        const {role,content} = turn;
+        if (content.trim()) passages.push({
+          i,id:uuid(i+":"+start),episode:episodeIds[i],start,content,
+          embedding:turn===opening?vectors(content):null,speaker:role==="user"?"tony":role,
+        });
         start += content.length + 1;
       }
     }
@@ -39,15 +51,15 @@ try {
       await client.query(`insert into brain_dev.episodes(id,source_id,raw)
         select id,$1,content from unnest($2::uuid[],$3::text[]) h(id,content)`,
       [source,episodeIds,sessions.map(turns=>turns.map(t=>t.content).join("\n"))]);
-      await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
-        select id,episode,content,speaker,pos,stop
-        from jsonb_to_recordset($1) h(id uuid,episode uuid,pos int,stop int,content text,speaker text)`,
+      await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset,embedding)
+        select id,episode,content,speaker,pos,stop,embedding::vector
+        from jsonb_to_recordset($1) h(id uuid,episode uuid,pos int,stop int,content text,speaker text,embedding text)`,
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
       const result = {};
-      for (const mode of ["literal","episodes"]) {
+      for (const mode of hybrid ? ["episodes","hybrid"] : ["literal","episodes"]) {
         const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
-        const limit = mode==="episodes" ? 20 : 10;
+        const limit = mode==="literal" ? 10 : 20;
         const order = [];
         let offset = 0;
         do {
@@ -58,7 +70,7 @@ try {
             assert.equal(hit.episode_id,passage.episode);
             assert.equal(hit.role,passage.speaker==="tony"?"user":passage.speaker);
             assert.equal(hit.text,passage.content.slice(0,4000));
-            if (mode==="episodes") {
+            if (mode!=="literal") {
               const read = await readEvidence(client,"brain_dev",{...hit.read.arguments,context:0,text_limit:4000});
               assert.equal(read.evidence.text,hit.text);
               assert.equal(read.evidence.role,hit.role);
@@ -73,6 +85,12 @@ try {
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
       assert.equal(new Set(result.episodes).size,result.episodes.length);
+      if (hybrid) {
+        assert.equal(new Set(result.hybrid).size,result.hybrid.length);
+        if (result.episodes.length) assert.equal(result.hybrid[0],result.episodes[0]);
+        result.indexed = indexed;
+        result.passages = passages.length;
+      }
       const gold = row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
       assert.ok(gold.length && gold.every(i=>i>=0));
       console.log(JSON.stringify({id,split,gold,...result}));

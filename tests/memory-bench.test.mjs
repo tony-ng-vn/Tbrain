@@ -73,3 +73,16 @@ test("the strongest cleaned retrieval targets count complete and partial hits se
   assert.deepEqual(["all5","any5","all10"].map(targetCount),[461,470,467]);
   assert.equal(rows.find(r=>r.metric==="ndcg10").goal,98.47);
 });
+
+test("hybrid benchmark compares identical histories and preserves the first lexical result", async () => {
+  const { compareHybrid } = await import("../experiments/memory-bench/compare-hybrid.mjs");
+  const rows = load("hybrid");
+  const [overall,dev,reserved] = compareHybrid(rows);
+  assert.deepEqual([overall.n,dev.n,reserved.n],[470,237,233]);
+  assert.deepEqual([overall.before,overall.after,overall.citations],[422,436,9310]);
+  const [approx] = compareHybrid(load("hybrid-ann"));
+  assert.deepEqual([approx.after,approx.citations],[433,9194]);
+  assert.equal(overall.after,overall.before+overall.gains-overall.losses);
+  assert.ok(overall.after>overall.before && reserved.after>reserved.before);
+  assert.throws(()=>compareHybrid([...rows.slice(1),rows[1]]));
+});
