@@ -47,6 +47,7 @@ jobs:
         run: |
           node scripts/migrate.mjs
           node scripts/tbrain-migrate.mjs
+          node scripts/scale-migrate.mjs
       - name: Verify transport, source fidelity, retries and recovery
         env:
           TBRAIN_RANK_SHADOW: "1"

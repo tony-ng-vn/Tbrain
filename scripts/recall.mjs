@@ -38,6 +38,7 @@ import { readFileSync } from "node:fs";
 import { operationContext } from "./lib/operation-context.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { projectedRead, completeCounts } from "./lib/read-projection.mjs";
 import { schemaTables, makeClient } from "./brain.mjs";
 import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
 import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
@@ -176,10 +177,7 @@ async function loadQueryVocab(client, tables, question) {
   }
 
   if (missing.length > 0) {
-    const { rows } = await client.query(
-      `with totals as (
-         select (select count(*) from ${tables.evidence}) + (select count(*) from ${tables.nodes}) as n
-       )
+    const probe = totals => `with totals as (${totals})
        select t as term, totals.n as total,
               (select count(*) from (
                  select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
@@ -187,7 +185,10 @@ async function loadQueryVocab(client, tables, question) {
             + (select count(*) from (
                  select 1 from ${tables.nodes} nd where nd.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
                ) nx) as df
-       from unnest($1::text[]) as t, totals`,
+       from unnest($1::text[]) as t, totals`;
+    const { rows } = await projectedRead(client,
+      probe(`select sum(total) as n from ${tables.readCounts} having ${completeCounts}`),
+      probe(`select (select count(*) from ${tables.evidence}) + (select count(*) from ${tables.nodes}) as n`),
       [missing],
     );
     for (const row of rows) {
@@ -1131,7 +1132,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
     // Inspect it even if the amended wording did not match the original query.
     // Check each source once. Read at most 11 revisions and 11 messages per
     // correction, including the extra row that signals unfinished work.
-    const { rows } = await client.query(`with matched as materialized (
+    const checks = `with matched as materialized (
         select evidence_id, archive_id, ordinal from ${messages} where evidence_id=any(${ids}::uuid[])
       ), checks as materialized (
         select a.id, links.* from (select distinct archive_id from matched) parents
@@ -1161,7 +1162,9 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
       )
       select a.*, c.has_later_revision, c.correction_ids,
         c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
-      from (${archiveAttributionSql(records)}) a join checks c on c.id=a.archive_id`, p.values);
+      from `;
+    const sql = projection => checks + `(${archiveAttributionSql(records, projection)}) a join checks c on c.id=a.archive_id`;
+    const { rows } = await projectedRead(client, sql(tables), sql(), p.values, true);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));
     for (const hit of archived) hit.archive = byId.get(hit.row.id) ?? {};
   } catch {
@@ -1196,7 +1199,8 @@ export async function recall(question, options = {}) {
 }
 
 async function answerQuestion(client, question, schema, embedQuery, scope, inspect) {
-  const tables = { ...schemaTables(schema), archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
+  const tables = { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
+    archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
 
   // The vector lane degrades, never blocks: if the local model cannot load,
   // recall still answers from full-text and says so.

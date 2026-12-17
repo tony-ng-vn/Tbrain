@@ -50,11 +50,11 @@ function userText(content) {
 // ingester can transform turn text between them (the sensitive-pattern
 // scrub must run BEFORE offsets are computed, or every offset after a
 // redaction would drift -- placeholder length differs from match length).
-export function parseClaudeSessionTurns(jsonlText) {
+export function parseClaudeSessionTurns(jsonlText, state = {}) {
   let sessionId = null;
   let cwd = null;
   const turns = [];
-  let omittedToolCalls = 0;
+  let omittedToolCalls = state.pendingTools ?? 0;
 
   for (const line of jsonlText.split("\n")) {
     if (!line.trim()) continue;
@@ -93,7 +93,8 @@ export function parseClaudeSessionTurns(jsonlText) {
 
   // An episode exists only if Tony actually said something: pure automation
   // runs and assistant-only fragments are not life-capture.
-  if (!turns.some((t) => t.speaker === "tony")) return null;
+  state.pendingTools = omittedToolCalls;
+  if (!turns.length || (!state.hadUser && !turns.some((t) => t.speaker === "tony"))) return null;
 
   const stamped = turns.filter((t) => t.ts);
   return {
@@ -139,11 +140,11 @@ const CODEX_INJECTED_BLOCKS = [
 // are internal chain-of-thought -- neither is conversation. Tool payloads
 // (function_call, custom_tool_call, web_search_call) collapse into the
 // same omitted-markers renderEpisode() already understands.
-export function parseCodexSessionTurns(jsonlText) {
+export function parseCodexSessionTurns(jsonlText, state = {}) {
   let sessionId = null;
   let cwd = null;
   const turns = [];
-  let omittedToolCalls = 0;
+  let omittedToolCalls = state.pendingTools ?? 0;
 
   for (const line of jsonlText.split("\n")) {
     if (!line.trim()) continue;
@@ -191,7 +192,8 @@ export function parseCodexSessionTurns(jsonlText) {
     // any other role (developer, system) is injected, never conversation
   }
 
-  if (!turns.some((t) => t.speaker === "tony")) return null;
+  state.pendingTools = omittedToolCalls;
+  if (!turns.length || (!state.hadUser && !turns.some((t) => t.speaker === "tony"))) return null;
 
   const stamped = turns.filter((t) => t.ts);
   return {

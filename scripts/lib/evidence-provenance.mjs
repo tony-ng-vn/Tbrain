@@ -25,7 +25,16 @@ export function evidenceRoleSql({ sourceKind, sourceLocator, speaker, archiveId 
 // Callers supply a bounded "matched" CTE of archive_messages. Expand each
 // matched conversation once. OFFSET 0 keeps PostgreSQL from flattening the
 // ordinal lookup and expanding the same bundle separately for every hit.
-export function archiveAttributionSql(records) {
+export function archiveAttributionSql(records, projection) {
+  // Keep provenance intact if an individual derived row is unavailable.
+  if (projection) return `select m.evidence_id,m.ordinal,a.id as archive_id,a.source_id,a.source_key,a.revision,
+      (case when h.archive_id is null then a.bundle->'relation' else h.relation end)->>'kind' as relation_kind,
+      coalesce(h.coverage,a.bundle->'coverage') as coverage,
+      coalesce(meta.message,(a.bundle->'messages'->m.ordinal)-'text') as message
+    from matched m join ${records} a on a.id=m.archive_id
+    left join ${projection.headers} h on h.archive_id=a.id
+    left join ${projection.meta} meta on meta.archive_id=m.archive_id and meta.ordinal=m.ordinal`;
+
   return `select m.evidence_id, m.ordinal, a.id as archive_id, a.source_id, a.source_key, a.revision,
       b.relation->>'kind' as relation_kind, b.coverage, m.message
     from (select distinct archive_id from matched) parents

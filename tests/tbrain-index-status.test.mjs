@@ -45,3 +45,29 @@ test("index filters reject ambiguity and invalid identifiers before database wor
     await assert.rejects(indexStatus(client, "brain_dev", input), { code: "invalid" });
   }
 });
+
+test("global projections survive profile changes, rollbacks, rebuilds and truncation", async t => {
+  const { client } = await isolatedDatabase(t);
+  const { NODE_EMBEDDING_CONFIG } = await import("../scripts/lib/embeddings.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const status = async () => (await indexStatus(client, "brain_dev")).nodes;
+  const vector = JSON.stringify(Array(768).fill(1));
+  await client.query(`insert into brain_dev.nodes(type,title,raw,body,embedding,embedding_config)
+    select 'note','test','test','test',$1::vector,$2 from generate_series(1,3)`, [vector, NODE_EMBEDDING_CONFIG]);
+  assert.deepEqual(await status(), { total: 3, indexed: 3, pending: 0 });
+  await client.query("begin");
+  await client.query("update brain_dev.nodes set embedding_config='old'");
+  assert.equal((await status()).pending, 3);
+  await client.query("delete from brain_dev.nodes");
+  assert.equal((await status()).total, 0);
+  await client.query("rollback");
+  assert.equal((await status()).indexed, 3);
+  await client.query("begin; set local search_path=brain_dev,public");
+  await client.query("delete from read_counts where layer='nodes'");
+  assert.equal((await status()).indexed, 3);
+  await client.query(await readFile(new URL("../scripts/scale-schema.sql", import.meta.url), "utf8"));
+  assert.equal((await client.query("select sum(total)::int n from read_counts")).rows[0].n, 3);
+  await client.query("truncate nodes cascade");
+  assert.equal((await status()).total, 0);
+  await client.query("commit");
+});

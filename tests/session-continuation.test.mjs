@@ -90,3 +90,67 @@ for (const platform of ["claude", "codex"]) {
     });
   });
 }
+
+for (const platform of ["claude", "codex"]) {
+  test(`${platform} only submits verified additions and replays changed prefixes in full`, async t => {
+    const { processClaudeSessions, processCodexSessions } = await import("../scripts/ingest-sessions.mjs");
+    const { syncSession, listSessionCheckpoints } = await import("../scripts/lib/session-sync.mjs");
+    const db = await isolatedDatabase(t);
+    const dir = await mkdtemp(join(tmpdir(), "session-append-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const session = randomUUID(), id = randomUUID();
+    const claude = platform === "claude";
+    const capture = claude ? processClaudeSessions : processCodexSessions;
+    const kind = claude ? "claude_code_session" : "codex_session";
+    await db.client.query("insert into brain_dev.sources(id,kind,label) values($1,$2,$3)", [id, kind, session]);
+    const folder = join(dir, "claude-code", "fuzzy-brain");
+    await mkdir(folder, { recursive: true });
+    const file = join(folder, session + ".jsonl");
+    const cfg = { archiveRoot: dir, liveProjectsDir: join(dir, "missing"), codexSessionsDir: folder, allowlist: ["fuzzy-brain"] };
+    const submit = async (text, exclusions = []) => {
+      await writeFile(file, text);
+      const checkpoints = await listSessionCheckpoints(db.client, "brain_dev", id);
+      let item;
+      const counts = await capture(cfg, Infinity, {
+        loadSessionState: () => ({ source: { id, exclusions }, checkpoints }),
+        submitChunk: ([payload]) => { item = payload; return [{ state: "committed", evidence_count: 1 }]; },
+      });
+      assert.equal(counts.failed, 0);
+      return item;
+    };
+    const sync = packet => syncSession(db.client, "brain_dev", packet);
+    const line = t => transcript(platform, session, [t]).split("\n").at(-1);
+    const tool = JSON.stringify(claude ? { type: "assistant", message: { content: [{ type: "tool_use" }] } }
+      : { type: "response_item", payload: { type: "function_call" } });
+    const start = transcript(platform, session, [turn("repeat")]) + "\n" + tool;
+    const next = start + "\n" + line(turn("response", "assistant"));
+    await sync(await submit(start));
+    const addition = await submit(next);
+    assert.deepEqual(addition.evidence.map(e => e.quote), ["response"]);
+    assert.equal(addition.evidence[0].omitted_before, 1);
+    const saved = await sync(addition);
+    assert.equal((await sync(addition)).checkpoint_id, saved.checkpoint_id);
+    const repeated = next + "\n" + line(turn("repeat"));
+    const duplicate = await submit(repeated);
+    assert.equal(duplicate.evidence.length, 1);
+    assert.equal((await sync(duplicate)).evidence_count, 1);
+    const more = repeated + "\n" + line(turn("later"));
+    assert.equal(await submit(more, [{ kind: "topic", value: "repeat" }]), undefined);
+    const stale = await submit(more);
+    await db.client.query("update brain_dev.sources set exclusions=$2 where id=$1", [id, JSON.stringify([{ kind: "topic", value: "repeat" }])]);
+    await assert.rejects(sync(stale), { code: "conflict" });
+    await db.client.query("update brain_dev.sources set exclusions='[]' where id=$1", [id]);
+    const rewritten = more.replace("repeat", "edited");
+    const changed = await submit(rewritten);
+    assert.equal(changed.evidence.length, 4);
+    assert.equal((await sync(changed)).evidence_count, 2);
+    await assert.rejects(sync(stale), { code: "conflict" });
+    const partial = transcript(platform, session, [turn("short")]) + "\n" + line(turn("split")).slice(0, -4);
+    const short = await submit(partial);
+    assert.equal(short.evidence.length, 1);
+    await sync(short);
+    const complete = await submit(partial + line(turn("split")).slice(-4));
+    assert.equal((await sync(complete)).evidence_count, 1);
+    assert.equal((await db.client.query("select count(*)::int n from brain_dev.evidence where quote='repeat'")).rows[0].n, 2);
+  });
+}

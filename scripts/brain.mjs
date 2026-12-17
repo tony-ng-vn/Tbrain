@@ -73,6 +73,7 @@ export function schemaTables(schema) {
     temporalState: `${prefix}node_temporal_state`,
     sources: `${prefix}sources`,
     episodes: `${prefix}episodes`,
+    readCounts: `${prefix}read_counts`,
     evidence: `${prefix}evidence`,
   };
 }
@@ -569,6 +570,15 @@ async function main() {
         throw err;
       }
       emitTracedOutput(JSON.stringify(Array.isArray(input) ? inserted : inserted[0], null, 2));
+    } else if (command === "lookup-episodes") {
+      const keys = JSON.parse(await readStdin());
+      if (!args[0] || !Array.isArray(keys) || !keys.every(key => typeof key === "string")) {
+        throw new Error("lookup-episodes needs a source ID and an array of locators");
+      }
+      const { rows } = await client.query(
+        `select id, source_locator from ${tables.episodes}
+         where source_id=$1 and source_locator=any($2::text[])`, [args[0], keys]);
+      emitTracedOutput(JSON.stringify(rows));
     } else if (command === "list-episodes") {
       // Read-only browse: the companion's way into evidence without SQL.
       const [sourceId] = args;

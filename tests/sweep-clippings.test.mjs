@@ -120,8 +120,16 @@ for (const [name, files, options, expected] of [
     for (const [file, content] of Object.entries(files)) writeFileSync(join(dir, file), content);
     const submitted = [];
     const counts = processClippings({ inboxDir, sourceKind: "clipping", sourceLabel: "share-sheet" }, {
-      ensureSource: () => ({ id: "source-clip-1", exclusions: options.exclusions ?? [] }),
-      listExisting: () => options.existing ?? [],
+      ensureSource() {
+        assert.ok(!options.missing, "an empty inbox needs no database");
+        return { id: "source-clip-1", exclusions: options.exclusions ?? [] };
+      },
+      listExisting(id, locators) {
+        assert.equal(id, "source-clip-1");
+        assert.deepEqual(new Set(locators), new Set(Object.entries(files)
+          .filter(([file]) => !file.startsWith(".")).map(([, text]) => clippingLocator(text))));
+        return options.existing ?? [];
+      },
       submitChunk(chunk) {
         submitted.push(...chunk);
         if (options.throws) throw new Error("EPIPE");

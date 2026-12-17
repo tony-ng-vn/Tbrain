@@ -19,6 +19,7 @@ test("brain table names are explicitly schema-qualified", async () => {
     temporalState: '"brain_dev".node_temporal_state',
     sources: '"brain_dev".sources',
     episodes: '"brain_dev".episodes',
+    readCounts: '"brain_dev".read_counts',
     evidence: '"brain_dev".evidence',
   });
   assert.throws(() => schemaTables("brain_dev; drop schema public"), /invalid BRAIN_SCHEMA/);

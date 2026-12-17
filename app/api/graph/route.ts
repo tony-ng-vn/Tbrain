@@ -1,6 +1,6 @@
 import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { pool } from "@/lib/db";
-import { graphSnapshot, readGraph, readGraphDetail } from "@/lib/read-graph";
+import { readGraphResponse, readGraphDetail } from "@/lib/read-graph";
 
 export async function GET(request: Request) {
   const denied = cloudAuth().deny(request);
@@ -19,9 +19,8 @@ export async function GET(request: Request) {
         Response.json({ error: "Graph item not found." }, { status: 404, headers });
     }
     const preview = request.headers.get("x-tbrain-view") === "preview";
-    const json = await readGraph(pool, preview);
-    return graphSnapshot(json, preview ? request.headers.get("X-Tbrain-Since") : null,
-      request.headers.get("if-none-match"), preview);
+    return await readGraphResponse(pool, preview, request.headers.get("X-Tbrain-Since"),
+      request.headers.get("if-none-match"));
   } catch {
     return Response.json({ error: "Could not read the graph." }, { status: 503 });
   }

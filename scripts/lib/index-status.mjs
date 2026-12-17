@@ -1,3 +1,4 @@
+import { projectedRead, completeCounts } from "./read-projection.mjs";
 import { NODE_EMBEDDING_CONFIG } from "./embeddings.mjs";
 import { STORY_PROFILE, pendingStory, storyPassagesEnabled } from "./story-passages.mjs";
 import { z } from "zod";
@@ -54,7 +55,13 @@ export async function indexStatus(client, schema, input = {}) {
   }
   const count = "count(*)::int as total, count(embedding)::int as indexed, count(*) filter (where embedding is null)::int as pending";
   // Read both counts in one statement so a concurrent sweep cannot split the snapshot.
-  const result = await client.query(`select 'evidence' as layer, ${count}
+  const projected = !selected && !storyPassagesEnabled() && `
+    with counts as (select * from ${tables.readCounts})
+    select layer,sum(total)::int as total,
+      sum(case when layer='evidence' or profile=':'||$1 then indexed else 0 end)::int as indexed,
+      sum(total-case when layer='evidence' or profile=':'||$1 then indexed else 0 end)::int as pending
+    from counts where (select ${completeCounts} from counts) group by layer`;
+  const result = await projectedRead(client, projected, `select 'evidence' as layer, ${count}
     from ${tables.evidence} v join ${tables.episodes} e on e.id=v.episode_id${filter}
     ${selected ? "" : `union all select 'nodes', count(*)::int,
       count(*) filter (where not (${pendingNode}))::int,

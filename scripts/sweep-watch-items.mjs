@@ -240,11 +240,11 @@ export function processWatchItems(cfg = {}, deps = {}) {
   const submitChunk = deps.submitChunk ?? ((chunk) => cli("add-episode", [], chunk));
 
   const locators = new Map(
-    source.id ? listExisting(source.id).map((e) => [e.source_locator, e.id]) : [],
+    source.id ? listExisting(source.id, rows.map(row => watchLocator(row.video_id))).map((e) => [e.source_locator, e.id]) : [],
   );
   const recoverEpisodeId = (locator) => {
     if (!locators.has(locator)) {
-      for (const episode of listExisting(source.id)) locators.set(episode.source_locator, episode.id);
+      for (const episode of listExisting(source.id, [locator])) locators.set(episode.source_locator, episode.id);
     }
     return locators.get(locator) ?? null;
   };
