@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.72.0
+
+2026-12-16
+
+**API**
+
+- Use local MCP hybrid archive search to find indexed paraphrases alongside keyword matches, keeping one cited passage per episode.
+- Keep literal search as the default and hosted search unchanged.
+
+**Tools**
+
+- Try `search --mode hybrid` with the portable CLI and the local embedding model.
+
+**Docs**
+
+- Record hybrid retrieval on a partially indexed archive and update the public LongMemEval-S targets.
+
 ## v0.71.0
 
 2026-12-16

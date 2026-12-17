@@ -2,11 +2,12 @@
 
 Snapshot taken on 2026-12-16.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 495 external result rows, including variants and controls, with 8,801 scored values across 163 target groups.
+There are 503 external result rows, including variants and controls, with 8,829 scored values across 167 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
-See [episode retrieval](episodes.md) for the newer archive reader, tested with one passage per turn.
+See [episode retrieval](episodes.md) for the keyword reader with one passage per turn.
+See [hybrid retrieval](hybrid.md) for local vector search, the partial-index comparison and the cost of a wider search.
 
 ## The first measurable gap
 
@@ -23,13 +24,17 @@ Those questions still matter for a separate abstention test.
 | Experimental session BM25 plus best turn | 411 | 457 | 433 | 0.90900 |
 | GBrain 0.48.4.0 without reranker, reported | 439 | 464 | - | - |
 | GBrain 0.48.4.0 default, reported | 449 | 469 | - | - |
-| Half the default's misses | 460 | 470 | - | - |
+| GBrain wave B0 default, reported | 451 | 467 | 464 | - |
+| Target from strongest published score | 462 | 470 | 467 | - |
 
 [GBrain's report](https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md) identifies the same file hash and cutoff.
 Its default uses hosted OpenAI embeddings and Voyage reranking.
 The no-reranker any-hit count is inferred from 98.72% of 470.
 No external result here was independently reproduced.
-The target allows at most ten misses against 21.
+The [wave B comparison](https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md) uses Voyage embeddings and a hosted reranker.
+The [Attemory report](https://github.com/AttemorySystem/attemory/blob/main/benchmarks/LongMemEval.md) gives a stronger 96.38% session result with Qwen3.5 9B.
+Halving its reported error rate requires 98.19%, or at least 462 complete hits out of 470.
+The earlier run still has the strongest any-hit result.
 Three questions each require six sessions, so 467 is the strict top-five ceiling.
 All-five and any-five use different denominators of success on the same 470 questions.
 The two scores must be reported separately.

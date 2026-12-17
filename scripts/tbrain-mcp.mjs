@@ -10,7 +10,7 @@ import { connectStdio, productionServices, registerMemoryTools, residentPool } f
 import { loadEnvLocal } from "./recall.mjs";
 import { importArchive } from "./brain.mjs";
 import { transferSchema, validateTransfer, captureShape, prepareCapture, inspectTransfer, MAX_TRANSFER_BYTES, sourceIsAllowed } from "./lib/tbrain-transfer.mjs";
-import { errorCode, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
+import { errorCode, evidenceReadShape, archiveSearchShape, localArchiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { SourceTextCache } from "./lib/source-text-cache.mjs";
 
 const FAILURE_MESSAGES = Object.freeze({
@@ -72,7 +72,7 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
     readEvidence: input => stored("readEvidence", input),
     readArchive: input => stored("readArchive", input),
     readSource: input => stored("readSource", input, { cache: sourceCache }),
-    searchArchive: input => stored("searchArchive", input, { cache: searchCache }),
+    searchArchive: input => stored("searchArchive", input, { cache: searchCache, embedQuery }),
     archiveStatus: () => stored("archiveStatus"),
     async archiveDay(transfer) {
       if (config.allowCapture !== true || !sourceIsAllowed(transfer.source_id, config.allowedSourceIds)) throw codedError("unauthorized");
@@ -86,7 +86,7 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
   };
 }
 
-export function createTbrainServer(services, { allowCapture = false, allowedSourceIds = [], memory, journal = null } = {}) {
+export function createTbrainServer(services, { allowCapture = false, allowedSourceIds = [], memory, localHybrid = false, journal = null } = {}) {
   const allowed = new Set(allowedSourceIds.map(id => id.toLowerCase()));
   const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
   const server = new McpServer({ name: "tbrain", version }, {
@@ -155,7 +155,9 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
     captureShape, input => ({ ...prepareCapture(input, [...allowed]), capture_enabled: allowCapture === true }));
   register("validate_transfer", "Validate a portable transfer offline and report repairable field paths without saving, checking storage, or granting authorization. Use before archive_day or portable import.",
     { transfer: z.unknown() }, ({ transfer }) => inspectTransfer(transfer));
-  register("search_archive", "Search retained passages with lexical cues. Default literal mode uses web-search syntax. For a natural question spanning multiple messages, use episodes mode to get one cited match per episode from up to 512 candidates. Optionally narrow by source_id, role, or date. Follow next_offset for more results and each hit's read instruction for context. All recorded periods are searched unless dates are supplied.", archiveSearchShape, input => {
+  register("search_archive", "Search retained passages with lexical cues. Default literal mode uses web-search syntax. For a natural question spanning multiple messages, use episodes mode to get one cited match per episode from up to 512 candidates. Optionally narrow by source_id, role, or date. Follow next_offset for more results and each hit's read instruction for context. All recorded periods are searched unless dates are supplied." +
+    (localHybrid ? " Hybrid mode also searches indexed paraphrases with the local model." : ""),
+    localHybrid ? localArchiveSearchShape : archiveSearchShape, input => {
     if (input.from && input.until && Date.parse(input.from) > Date.parse(input.until)) throw codedError("invalid");
     return services.searchArchive(input);
   });
@@ -185,7 +187,7 @@ async function main() {
   const config = tbrainRuntimeConfig({ ...process.env, TBRAIN_MEMORY_ACCESS: access });
   const services = productionTbrainServices(config);
   const journal = configuredOperationJournal();
-  const server = createTbrainServer(services, { ...config, journal });
+  const server = createTbrainServer(services, { ...config, journal, localHybrid:true });
   await connectStdio(server, services, journal, "tbrain_mcp");
 }
 

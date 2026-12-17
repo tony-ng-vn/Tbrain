@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { transferSchema } from "./tbrain-transfer.mjs";
 import { outcomeReportSchema } from "./operation-feedback.mjs";
-import { archiveSearchShape, evidenceReadShape, sourceReadShape } from "./tbrain-store.mjs";
+import { localArchiveSearchShape, evidenceReadShape, sourceReadShape } from "./tbrain-store.mjs";
 
 const commands = {
   "index-status": {
@@ -56,9 +56,9 @@ const commands = {
     note: "Return the complete stored transfer after checking its digest against the receipt. Supply a receipt UUID. The output contains source text; keep exported files in private storage.",
   },
   search: {
-    usage: "search QUERY [--mode literal|episodes] [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
-    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
-    schema: z.object(archiveSearchShape),
+    usage: "search QUERY [--mode literal|episodes|hybrid] [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
+    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Use --mode hybrid to include indexed paraphrases with the local model. Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
+    schema: z.object(localArchiveSearchShape),
   },
   read: {
     usage: "read ID [OFFSET LIMIT] [--offset N] [--limit N] [--text-offset N] [--text-limit N] [--related-offset N]",

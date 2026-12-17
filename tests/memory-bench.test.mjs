@@ -66,3 +66,25 @@ test("episode results preserve paired labels, ranking order and strict coverage"
   const ceilings = [10,20].map(k=>rows.filter(r=>r.gold.length<=5 && metrics(r.gold,r.episodes,k).all).length);
   assert.deepEqual(ceilings,[446,454]);
 });
+
+test("the strongest cleaned retrieval targets count complete and partial hits separately", () => {
+  const rows = goals().filter(g=>g.group==="LongMemEval-S cleaned retrieval");
+  const targetCount = key => Math.ceil(rows.find(r=>r.metric===key).goal*470/100-1e-7);
+  assert.deepEqual(["all5","any5","all10"].map(targetCount),[462,470,467]);
+  assert.equal(rows.find(r=>r.metric==="all5").names[0],"Attemory large Qwen3.5 9B");
+  assert.equal(rows.find(r=>r.metric==="turnAll50").goal,99.575);
+  assert.equal(rows.find(r=>r.metric==="ndcg10").goal,98.47);
+});
+
+test("hybrid benchmark compares identical histories and preserves the first lexical result", async () => {
+  const { compareHybrid } = await import("../experiments/memory-bench/compare-hybrid.mjs");
+  const rows = load("hybrid");
+  const [overall,dev,reserved] = compareHybrid(rows);
+  assert.deepEqual([overall.n,dev.n,reserved.n],[470,237,233]);
+  assert.deepEqual([overall.before,overall.after,overall.citations],[422,436,9310]);
+  const [approx] = compareHybrid(load("hybrid-ann"));
+  assert.deepEqual([approx.after,approx.citations],[433,9194]);
+  assert.equal(overall.after,overall.before+overall.gains-overall.losses);
+  assert.ok(overall.after>overall.before && reserved.after>reserved.before);
+  assert.throws(()=>compareHybrid([...rows.slice(1),rows[1]]));
+});

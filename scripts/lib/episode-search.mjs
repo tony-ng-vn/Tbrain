@@ -12,7 +12,7 @@ export function episodeTerms(query) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible) {
+export function episodePage(t, eligible, vectorFilters = null, widen = false) {
   return `candidates as materialized (
       ${eligible} order by r.score desc,r.id limit 512
     ), terms as materialized (
@@ -45,13 +45,47 @@ export function episodePage(t, eligible) {
     ), best as (
       select distinct on (episode_id) episode_id,id,score
       from passages order by episode_id,score desc,id
-    ), page as materialized (
-      select b.id,t.score + b.score/2 as score
+    ), lexical as (
+      select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-      order by score desc,b.id limit $4 offset $5
+    ), ${vectorFilters ? hybridRanks(t,vectorFilters,widen) : ""}
+    page as materialized (
+      select id,score from ${vectorFilters ? "fused" : "lexical"}
+      order by score desc,id limit $4 offset $5
     )`;
 }
 
 export function episodeParams(terms) {
   return [terms,terms.filter(w=>general.has(w))];
+}
+
+// Keep the nearest-neighbor ORDER BY indexable. Collapse duplicate episodes
+// before assigning ranks. A shared hit keeps its original lexical citation.
+// Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
+// This keeps the first eligible keyword result stable even if unindexed.
+function hybridRanks(t, filters, widen) {
+  // Uncorrelated subquery produces a one-time filter before the HNSW scan.
+  const breadth = widen ? `and (select set_config('hnsw.ef_search',
+    greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
+  return `
+    neighbors as materialized (
+      select e.id,e.episode_id,e.embedding <=> $10::vector as distance
+      from ${t.evidence} e
+      where e.embedding is not null ${breadth} ${filters}
+      order by e.embedding <=> $10::vector limit 64
+    ), closest as (
+      select distinct on (episode_id) episode_id,id,distance
+      from neighbors where distance <= 0.55
+      order by episode_id,distance,id
+    ), semantic as (
+      select episode_id,id,row_number() over (order by distance,id) as pos
+      from closest order by distance,id limit 20
+    ), keywords as (
+      select episode_id,id,row_number() over (order by score desc,id) as pos
+      from lexical order by score desc,id limit 20
+    ), fused as (
+      select coalesce(k.id,s.id) as id,
+        coalesce(1.0/k.pos,0) + coalesce(0.49/s.pos,0) as score
+      from keywords k full join semantic s using (episode_id)
+    ),`;
 }

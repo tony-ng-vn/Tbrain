@@ -275,6 +275,28 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+## Finding paraphrases locally
+
+Use `mode: "hybrid"` in the local MCP or run the following command.
+
+```sh
+node scripts/tbrain.mjs search "Who immunized my young dog?" --mode hybrid
+```
+
+The local model embeds the question on this machine.
+First use can download model weights.
+The search sends the vector and search terms to the configured database.
+The hosted MCP continues to offer literal and episode search only.
+Use episode search if local inference is unavailable.
+
+Hybrid search keeps the best eligible keyword result first and can include a session whose wording differs completely.
+It excludes passages marked as sender-deleted or redacted.
+It combines up to 20 keyword episodes and 20 semantic episodes, returning at most 40 unique episodes across pages.
+The semantic side considers up to 64 approximate neighbors of the question with a minimum cosine similarity of 0.45.
+Filters, repeated episodes and missing embeddings can reduce that count.
+A similarity score alone does not show that a statement is true or even relevant.
+Check the cited text and surrounding context, especially if no words matched.
+
 ## Search continuation
 
 `search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.

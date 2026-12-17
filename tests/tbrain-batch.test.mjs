@@ -229,3 +229,74 @@ test("episode candidates cannot crowd out a less frequent eligible speaker", asy
   assert.deepEqual(result.hits.map(r=>r.id),[receipt.evidence_ids[0]]);
   assert.equal(result.next_offset,null);
 });
+
+test("hybrid search cites semantic matches, deduplicates episodes and filters both inputs", async t => {
+  const { db, packet, options } = await setup(t, 2);
+  const vector = (x,y) => [x,y,...Array(766).fill(0)];
+  const add = async (key,user,assistant,values) => {
+    packet.source_key = key;
+    packet.messages[0].text = user;
+    packet.messages[1].text = assistant;
+    const saved = await importTransfer(db.client,"brain_dev",packet,options);
+    for (const [i,v] of values.entries()) {
+      await db.client.query("update brain_dev.evidence set embedding=$2::vector where id=$1",
+        [saved.evidence_ids[i],JSON.stringify(v)]);
+    }
+    return saved;
+  };
+  const a = await add("bike","bicycle","pedals",[vector(1,0),vector(0.9,0.1)]);
+  const b = await add("road","cycling","saddle",[vector(0.7,0.3),vector(0,1)]);
+  await add("weak","planet","star",[vector(0.1,0.9)]);
+  const c = await add("unindexed","cycling","tour",[]);
+  const cache = new Map();
+  const ask = (args={},v=vector(1,0)) => searchArchive(db.client,"brain_dev",
+    {query:"cycling",mode:"hybrid",...args},{embedQuery:async()=>v,cache});
+  const full = await ask();
+  assert.equal(full.hits.length,3);
+  assert.deepEqual(new Set(full.hits.map(h=>h.archive_id)),new Set([a.id,b.id,c.id]));
+  assert.deepEqual(await ask(),full);
+  const hit = full.hits.find(h=>h.archive_id===a.id);
+  assert.equal(hit.id,a.evidence_ids[0]);
+  assert.equal((await readEvidence(db.client,"brain_dev",hit.read.arguments)).evidence.text,"bicycle");
+  assert.deepEqual((await ask({role:"assistant"})).hits.map(h=>h.text),["pedals"]);
+  assert.deepEqual((await ask({source_id:randomUUID()})).hits,[]);
+  assert.deepEqual((await ask({until:"2020-01-01T00:00:00Z"})).hits,[]);
+  assert.equal((await ask({limit:1})).next_offset,1);
+  assert.deepEqual((await ask({offset:1})).hits,full.hits.slice(1));
+  assert.deepEqual((await ask({query:"space"},vector(0,1))).hits.map(h=>h.text),["saddle","planet"]);
+  assert.equal((await ask({},vector(0,1))).hits.some(h=>h.archive_id===a.id),false);
+  await assert.rejects(ask({},[1]),{code:"unavailable"});
+  await assert.rejects(ask({},vector(0,0)),{code:"unavailable"});
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[a.evidence_ids[0]]);
+  assert.deepEqual((await ask({query:"bicycle",role:"user"})).hits.map(h=>h.archive_id),[b.id]);
+});
+
+test("hybrid lookup widens only the current autocommit statement", async t => {
+  const { db, packet, options } = await setup(t, 1);
+  const saved = await importTransfer(db.client,"brain_dev",packet,options);
+  const v = [1,...Array(767).fill(0)];
+  await db.client.query("update brain_dev.evidence set embedding=$1::vector where id=$2",[JSON.stringify(v),saved.evidence_ids[0]]);
+  const setting = async () => (await db.client.query("show hnsw.ef_search")).rows[0]["hnsw.ef_search"];
+  const before = await setting();
+  let during;
+  const observed = {
+    getTransactionStatus: () => db.client.getTransactionStatus(),
+    async query(sql,params) {
+      const result = await db.client.query(sql.replace("e.id, e.episode_id, e.quote,",
+        "current_setting('hnsw.ef_search') as breadth,e.id, e.episode_id, e.quote,"),params);
+      during = result.rows[0].breadth;
+      return result;
+    },
+  };
+  const run = () => searchArchive(observed,"brain_dev",{mode:"hybrid",query:"other"},{embedQuery:async()=>v});
+  await run();
+  assert.equal(Number(during),Math.max(200,Number(before)));
+  assert.equal(await setting(),before);
+  await db.client.query("begin");
+  try {
+    await db.client.query("set local hnsw.ef_search=64");
+    await run();
+    assert.equal(during,"64");
+    assert.equal(await setting(),"64");
+  } finally { await db.client.query("rollback"); }
+});

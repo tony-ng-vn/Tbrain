@@ -5,6 +5,7 @@ This leaves 48 misses, down from 137 when simply skipping repeated sessions.
 The reader won 95 questions and lost six against that control.
 The [published GBrain default](https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md) reports 449 at five on the same file.
 Halving its 21 misses requires 460 at five.
+The [updated comparison](README.md) raises this to 462 using the stronger Attemory result.
 We have not reproduced the external run or matched its model configuration.
 
 ## Paired archive searches
@@ -46,7 +47,7 @@ Three questions need six sessions and cannot fit into five.
 All supporting sessions appear in the first ten for 449 questions and the first twenty for 457.
 Both groups include the three six-session questions.
 Even a perfect reranker could therefore reach at most 446 at five from the first ten and 454 from the first twenty.
-Reaching 460 requires bringing in missing sessions for at least six more questions even with perfect reranking.
+Reaching 462 requires bringing in missing sessions for at least eight more questions even with perfect reranking.
 Measure broader candidate retrieval before spending more on reranking.
 
 The top ten rankings agreed on two full runs and stayed identical when requesting twenty results.
