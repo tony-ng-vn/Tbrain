@@ -1,3 +1,4 @@
+import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { NextResponse } from "next/server";
 import { runIngest } from "@/lib/ingest";
 
@@ -11,6 +12,9 @@ import { runIngest } from "@/lib/ingest";
 // in another tab silently trigger a sync. A required custom header forces
 // a preflight, which a page on another origin cannot pass.
 export async function POST(request: Request) {
+  const denied = cloudAuth().deny(request);
+  if (denied) return denied;
+  if (cloudAuth().hosted) return Response.json({ error: "Local feature only" }, { status: 403 });
   if (request.headers.get("x-fuzzy-brain-sync") !== "1") {
     return NextResponse.json({ error: "missing required sync header" }, { status: 403 });
   }

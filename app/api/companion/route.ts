@@ -1,3 +1,4 @@
+import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
@@ -36,6 +37,9 @@ async function loadStyleGuide(): Promise<string> {
 // preflight that a page on another origin cannot pass, so no site open in
 // another tab can drive this.
 export async function POST(request: Request) {
+  const denied = cloudAuth().deny(request);
+  if (denied) return denied;
+  if (cloudAuth().hosted) return Response.json({ error: "Local feature only" }, { status: 403 });
   const started = process.env.TBRAIN_TIMING === "1" ? performance.now() : null;
   if (request.headers.get("x-fuzzy-brain-companion") !== "1") {
     return NextResponse.json({ error: "missing required companion header" }, { status: 403 });

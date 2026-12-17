@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.68.0
+
+2026-12-16
+
+**API**
+
+- Require owner-only GitHub sign-in and same-origin edits on Vercel.
+
 ## v0.67.6
 
 2026-12-16
