@@ -40,6 +40,13 @@ jobs:
           node scripts/tbrain-migrate.mjs
           node scripts/scale-migrate.mjs
           node scripts/export-pages-migrate.mjs
+      - name: Create empty databases for the backup round trip
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE DATABASE tbrain_restore_source TEMPLATE template0' \
+            -c 'CREATE DATABASE tbrain_restore_target TEMPLATE template0'
+          echo "TBRAIN_BACKUP_TEST_SOURCE_URL=${DATABASE_URL%/*}/tbrain_restore_source" >> "$GITHUB_ENV"
+          echo "TBRAIN_BACKUP_TEST_TARGET_URL=${DATABASE_URL%/*}/tbrain_restore_target" >> "$GITHUB_ENV"
       - name: Verify transport, source fidelity, retries and recovery
         env:
           TBRAIN_RANK_SHADOW: "1"
