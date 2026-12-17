@@ -449,8 +449,11 @@ See the [opening message](../experiments/memory-bench/openings.md), [topic simil
 Use a higher per-conversation cap when you need several specific messages.
 With local hybrid reranking and a cap above one, "how many" or "total" can favor a user message that starts a conversation.
 This can help when follow-up questions repeat keywords from the original report, but it can also push a later correction lower.
+When a question compares the order of two events, such as "Which came first, the repair or the trip?", the reader can favor a user message mentioning a duration.
+A duration may describe a plan or an unrelated activity and does not establish when an event happened.
+See the [event comparison results](../experiments/memory-bench/durations.md) for coverage and the limits of reordering.
 The reader can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
-It skips this preference for recognized questions about advice or a shared discussion.
+It skips both preferences for recognized questions about advice or a shared discussion.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.

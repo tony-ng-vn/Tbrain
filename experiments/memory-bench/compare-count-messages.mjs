@@ -17,11 +17,19 @@ export function selectMessages(before,slots) {
 
 export function compareCountMessages(changes,opening,expanded) {
   const discussions=new Map(load("discussions").map(r=>[r.id,r]));
+  const controls=new Map();
+  for (const [index,name] of [["opening","events"],["expanded","users"]]) {
+    controls.set(index,checked(load(name).map(r=>({...r,citations:discussions.get(r.id)?.[index] ?? r.citations}))));
+  }
+  return compareMessagePairs(controls,5,changes,opening,expanded);
+}
+
+export function compareMessagePairs(controls,cap,changes,opening,expanded) {
   const updates=new Map(changes.map(r=>[r.index+"/"+r.id,r.slots]));
   assert.equal(updates.size,changes.length);
   const pairs=[],coverage=[];
-  for (const [index,name,replay] of [["opening","events",opening],["expanded","users",expanded]]) {
-    const before=checked(load(name).map(r=>({...r,citations:discussions.get(r.id)?.[index] ?? r.citations})));
+  for (const [index,replay] of [["opening",opening],["expanded",expanded]]) {
+    const before=controls.get(index);
     const expected=[],counts={index,changed:0,sessionsBefore:0,sessionsAfter:0,ndcgBefore:0,ndcgAfter:0};
     for (const [id,row] of before) {
       const key=index+"/"+id;
@@ -35,7 +43,7 @@ export function compareCountMessages(changes,opening,expanded) {
         counts["ndcg"+suffix]+=metrics(row.supporting.map(String),list.map(String),5).ndcg;
       }
     }
-    const after=checked(replay ?? expected);
+    const after=checked(replay ?? expected,cap);
     if (replay) for (const row of expected) assert.deepEqual(after.get(row.id),row,row.id);
     pairs.push([index,before,after]);
     coverage.push({...counts,ndcgBefore:+(counts.ndcgBefore/before.size).toFixed(5),
