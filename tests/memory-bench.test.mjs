@@ -167,3 +167,27 @@ test("local reranking changes only the order of the original twenty passages", a
     assert.throws(()=>compareRerank(subset));
   }
 });
+
+test("deeper ranking preserves its first ten hits and the candidate set through forty", async () => {
+  const { compareDeeper } = await import("../experiments/memory-bench/compare-rerank.mjs");
+  const rows = load("rerank");
+  const [overall,,reserved] = compareDeeper(load("deeper"));
+  assert.deepEqual([overall.before20,overall.after20,overall.gains20,overall.losses20],[416,426,11,1]);
+  assert.deepEqual([reserved.before20,reserved.after20,reserved.losses20],[211,214,1]);
+  assert.equal(overall.readbacks,22879);
+  const [control] = compareDeeper(rows);
+  assert.equal(control.before,365);
+  assert.equal(control.after,365);
+  const i = rows.findIndex(r=>r.citations.length>40);
+  const swap = (a,b)=>{
+    const x=rows[i].citations;
+    [x[a],x[b]]=[x[b],x[a]];
+  };
+  swap(9,11);
+  assert.throws(()=>compareDeeper(rows));
+  swap(9,11);
+  swap(10,39);
+  assert.doesNotThrow(()=>compareDeeper(rows));
+  swap(10,40);
+  assert.throws(()=>compareDeeper(rows));
+});

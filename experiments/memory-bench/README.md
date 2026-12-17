@@ -13,6 +13,7 @@ See [citation selection](turns.md) for supporting messages within those same ran
 See [multiple citations](multiple.md) for the tradeoff between message coverage and conversation coverage at a fixed limit.
 See [paraphrase coverage](neighbors.md) for hybrid results at five, ten and fifty with matching controls.
 See [local reranking](rerank.md) for the cost and coverage of scoring twenty eligible messages with a cross-encoder.
+See [deeper personal evidence](deeper.md) for coverage at twenty, a rejected trial and warm page costs.
 
 ## The first measurable gap
 
