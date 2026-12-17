@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import { pool } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export default async function Agents() {
   const auth = cloudAuth();
   if (!auth.hosted) notFound();

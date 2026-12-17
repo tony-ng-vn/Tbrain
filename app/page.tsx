@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import BrainView from "@/components/BrainView";
 
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   const auth = cloudAuth();
   if (auth.hosted && await auth.authorize(new Request("https://localhost/", { headers: await headers() }), pool)) {
