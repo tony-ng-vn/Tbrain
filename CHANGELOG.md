@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.80.0
+
+2026-12-17
+
+**API**
+
+- Use vector similarity and reports of past activity when locally reranking questions about counts and timelines.
+- Keep the first result and citation permissions unchanged.
+
+**Tools**
+
+- Compare conversation and message retrieval on the same archive with either opening user turns or all user turns indexed.
+- Track CueMap retrieval and context-token targets separately for its message expansion protocol.
+
+**Docs**
+
+- Record paired gains and losses from expanding the index and changing the ranking rule separately.
+
 ## v0.79.0
 
 2026-12-17

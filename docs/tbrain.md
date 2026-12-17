@@ -343,6 +343,9 @@ Each question and passage pair is truncated to 192 tokens.
 The first result stays fixed.
 Other passages in that prefix can move up or down, including across conversations.
 Ranking favors a user message for personal questions or a matching assistant reply for questions about prior advice.
+For questions about counts or timelines, reranking also favors close vector matches and user reports of past activity.
+It skips these extra preferences for recognized questions about a previous assistant reply.
+Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
 It reads up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.
 The first ten stay in their original reranked order.
