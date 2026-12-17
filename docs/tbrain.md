@@ -457,12 +457,16 @@ For personal questions, a second pass favors user accounts of past activity in p
 It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to 20 candidates.
 The first ten stay in their original reranked order.
 With local hybrid reranking and a cap above five, a personal count or timeline question or one containing "did I" or "did we" also favors user reports after position forty.
-A user message that starts the conversation gets the strongest preference.
+An opening user message gets the strongest speaker preference.
 The [later page comparison](../experiments/memory-bench/personal-tail.md) keeps the first forty results fixed.
 When forty matches are already available, the reader can also include a weaker opening user message from a ranked conversation with space under its cap.
 The opening needs cosine similarity of at least 0.35, a verified user role and another turn in the same conversation with similarity of at least 0.45.
 Both turns must pass the search filters.
 The [opening message comparison](../experiments/memory-bench/later-openings.md) measures which results move beyond fifty.
+For personal money questions in this mode, the reader also favors messages from either speaker that give a currency amount.
+For other timeline questions, when no extra opening qualifies, one later user message with a relative time clue can fill that slot.
+It needs similarity of at least 0.40 and the same second match and role checks.
+The [money and timeline comparison](../experiments/memory-bench/history-details.md) reports both effects separately.
 A relevant assistant response can move lower, so use the role filter when you need a reply.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.

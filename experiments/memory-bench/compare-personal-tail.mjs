@@ -19,7 +19,7 @@ export function comparePersonalTail(changes,opening,expanded) {
 }
 
 export function compareTails(rankings,apply,changes,opening,expanded,depths=[40,50]) {
-  const updates=new Map(changes.map(r=>[r.index+"/"+r.id,r.tail]));
+  const updates=new Map(changes.map(r=>[r.index+"/"+r.id,r]));
   assert.equal(updates.size,changes.length);
   const pairs=[],stats=[];
   for (const [index,replay] of [["opening",opening],["expanded",expanded]]) {
@@ -30,9 +30,10 @@ export function compareTails(rankings,apply,changes,opening,expanded,depths=[40,
       const key=index+"/"+id;
       let citations=row.citations;
       if (updates.has(key)) {
-        const tail=updates.get(key);
+        const change=updates.get(key);
+        const {tail}=change;
         const prior=new Set(citations.slice(40).map(String));
-        citations=apply(citations,tail);
+        citations=apply(citations,tail,change);
         membership+=Number(tail.some(p=>!prior.has(String(p))));
         changed++;
         updates.delete(key);

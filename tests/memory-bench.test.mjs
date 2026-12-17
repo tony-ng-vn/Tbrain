@@ -735,3 +735,37 @@ test("the opening comparison scores every cutoff and checks both full replays",a
   assert.throws(()=>compareOpenings([{...changes[0],index:"opening"}]));
   assert.throws(()=>compareOpenings(changes,load("events")));
 });
+
+test("amount reordering and timeline insertions have distinct constraints",async()=>{
+  const {applyDetail}=await import("../experiments/memory-bench/compare-history-details.mjs");
+  const before=Array.from({length:42},(_,i)=>[i,1]);
+  const amount={index:"opening",rule:"amount"};
+  const timeline={index:"expanded",rule:"timeline"};
+  const added=[[1,2],...before.slice(40)];
+  assert.deepEqual(applyDetail(before,added,timeline),before.slice(0,40).concat(added));
+  assert.throws(()=>applyDetail(before,added,amount));
+  assert.throws(()=>applyDetail(before,added,{...timeline,index:"opening"}));
+  assert.throws(()=>applyDetail(before,[[3,0],...added],timeline));
+  assert.throws(()=>applyDetail(before,[[1,3],...added],timeline));
+  const reversed=before.slice(40).reverse();
+  assert.deepEqual(applyDetail(before,reversed,amount),before.slice(0,40).concat(reversed));
+  assert.throws(()=>applyDetail(before,reversed,timeline));
+});
+
+test("money and timeline effects reconcile with all prior rankings",async()=>{
+  const {compareHistoryDetails}=await import("../experiments/memory-bench/compare-history-details.mjs");
+  const changes=load("history-details");
+  const {scores,effects,stats}=compareHistoryDetails(changes);
+  assert.equal(stats.reduce((n,r)=>n+r.changed,0),changes.length);
+  const totals=scores.filter(r=>r.group==="overall" && r.k===50);
+  assert.deepEqual(totals.map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+    [[470,441,442,1,0],[470,463,465,2,0]]);
+  for (const total of totals) {
+    const parts=effects.filter(r=>r.index===total.change);
+    for (const field of ["gains","losses"]) {
+      assert.equal(total[field],parts.reduce((n,r)=>n+r[field],0));
+    }
+  }
+  assert.throws(()=>compareHistoryDetails([...changes,changes[0]]));
+  assert.throws(()=>compareHistoryDetails(changes,load("events")));
+});
