@@ -317,12 +317,14 @@ Use episode search if local inference is unavailable.
 Hybrid search keeps the best eligible keyword result first and can include a session whose wording differs completely.
 It excludes passages marked as sender-deleted or redacted.
 It combines up to 20 keyword episodes and 20 semantic episodes, returning at most 40 unique episodes across pages.
-The semantic side considers up to 64 neighbors of the question with a minimum cosine similarity of 0.45.
+The semantic side requires a minimum cosine similarity of 0.45.
 When you specify `source_id`, all search modes check whether the source fits within 32 visible episodes and 4,096 visible passages before date and role filters.
-For sources within both limits, search matches keywords inside the source and local hybrid search compares all eligible embeddings there before choosing the nearest 64.
+For sources within both limits, search matches keywords inside the source and local hybrid search compares all eligible embeddings there before choosing the nearest passages in each conversation.
 This prevents closer passages from other sources from displacing a paraphrase.
 Larger sources keep the full source filter and use the usual indexed search, as do searches without a source restriction.
-In those cases nearest neighbors can be approximate.
+In those cases the reader considers up to 200 nearest passages before grouping them by conversation.
+The index is approximate and may return fewer passages.
+A long conversation can still fill that window.
 Filters, repeated episodes and missing embeddings can reduce that count.
 A similarity score alone does not show that a statement is true or even relevant.
 Check the cited text and surrounding context, especially if no words matched.

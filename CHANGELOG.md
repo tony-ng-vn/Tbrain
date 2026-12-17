@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.79.0
+
+2026-12-17
+
+**API**
+
+- Give more conversations a chance to appear in local hybrid search when one conversation contains many similar messages.
+- Compare all eligible vectors in small sources and up to 200 neighbors elsewhere, keeping the existing page and citation limits.
+
+**Docs**
+
+- Record retrieval and timing results for repeated passages, including cases the approximate index missed.
+
 ## v0.78.0
 
 2026-12-16
