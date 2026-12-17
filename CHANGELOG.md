@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.4
+
+2026-12-16
+
+**Tools**
+
+- Keep existing MCP grants, disabled flags and custom launch settings when refreshing Tbrain.
+
 ## v0.66.3
 
 2026-12-16

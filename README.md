@@ -66,7 +66,10 @@ npm run agents:install
 ```
 
 This registers the single `tbrain` MCP server for new clients.
-It leaves pre-existing `fuzzy-brain` registrations alone during migration.
+Existing `tbrain` and legacy `fuzzy-brain` registrations are preserved, including disabled flags and custom permissions.
+For a migration, compare the existing grants and back up the client settings before switching.
+Verify the combined catalog and receipt replay before retiring an old entry.
+Restore the previous settings and pinned runtime to roll back.
 Set `TBRAIN_MEMORY_ACCESS=read` or `TBRAIN_MEMORY_ACCESS=write` in a trusted client's process environment to enable memory tools.
 Archive capture has separate permissions.
 See [the access and verification steps](docs/tbrain.md#one-tbrain-connection).
