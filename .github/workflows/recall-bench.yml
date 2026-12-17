@@ -10,6 +10,7 @@ on:
       - 'package*.json'
       - '.github/workflows/recall-bench.yml'
       - '.github/ci/smoke-vectors.mjs'
+      - '.github/ci/resume-smoke.mjs'
       - '.github/ci/prepare-postgres.sh'
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - 'package*.json'
       - '.github/workflows/recall-bench.yml'
       - '.github/ci/smoke-vectors.mjs'
+      - '.github/ci/resume-smoke.mjs'
       - '.github/ci/prepare-postgres.sh'
   workflow_dispatch:
 
@@ -54,9 +56,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Prepare dependencies and disposable PostgreSQL
+      # The pinned generator uses only Node builtins. Join both tasks even
+      # on failure so cleanup always gets the database container ID.
+      - name: Generate and verify both splits while preparing the runner
         id: prepare
-        run: bash .github/ci/prepare-postgres.sh recall
+        run: |
+          node experiments/recall-bench/gen-corpus.mjs --tier smoke1k --split both --verify &
+          generate=$!
+          status=0
+          bash .github/ci/prepare-postgres.sh recall || status=$?
+          wait "$generate" || status=$?
+          exit "$status"
 
       - name: Check for a working PostgreSQL client
         run: |
@@ -72,9 +82,6 @@ jobs:
         with:
           path: ~/.fuzzy-brain/models
           key: ${{ runner.os }}-hf-model-nomic-ai-nomic-embed-text-v1.5
-
-      - name: Generate the smoke1k corpus
-        run: node experiments/recall-bench/gen-corpus.mjs --tier smoke1k --split both --verify
 
       # Never reuse a score, query vector, index or oracle. A manual run also
       # rebuilds every document embedding as an independent cold check.
@@ -106,7 +113,7 @@ jobs:
         run: |
           if [[ "$RESTORE" == true ]]; then
             node .github/ci/smoke-vectors.mjs restore
-            node experiments/recall-bench/load.mjs --tier smoke1k --resume
+            node .github/ci/resume-smoke.mjs
           else
             node experiments/recall-bench/load.mjs --tier smoke1k
             node .github/ci/smoke-vectors.mjs save
@@ -115,15 +122,17 @@ jobs:
       - name: Verify the oracle
         run: node experiments/recall-bench/load.mjs --tier smoke1k --verify-oracle
 
-      - name: bench-recall (naive, dev) -- informational
-        run: node experiments/recall-bench/bench-recall.mjs --tier smoke1k --profile naive --split dev
-
-      - name: bench-recall (tuned, dev) -- gated on the Recall@10 floor
+      - name: Benchmark both dev profiles and gate tuned Recall@10
         run: |
           set -euo pipefail
           REPORT="experiments/recall-bench/.out/smoke1k/recall-tuned-dev.json"
           rm -f "$REPORT"
-          node experiments/recall-bench/bench-recall.mjs --tier smoke1k --profile tuned --split dev
+          node experiments/recall-bench/bench-recall.mjs --tier smoke1k --profile naive --split dev &
+          naive=$!
+          status=0
+          node experiments/recall-bench/bench-recall.mjs --tier smoke1k --profile tuned --split dev || status=$?
+          wait "$naive" || status=$?
+          if (( status )); then exit "$status"; fi
 
           RECALL="$(jq -r '.metrics.recallAt10' "$REPORT")"
           case "$RECALL" in
