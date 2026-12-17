@@ -16,13 +16,14 @@ function timingSummary(sample) {
     faster:sample.filter(r=>r.ms[1]<r.ms[0]).length};
 }
 
-const [host,port,control]=process.argv.slice(2);
+const [host,port,control,flag]=process.argv.slice(2);
 assert.ok(host?.startsWith("/") && +port>0 && +port<=65535 && control);
 const compact=control==="--compact";
+assert.ok(flag===undefined || (flag==="--both-scoped" && !compact));
+const bothScoped=compact || flag==="--both-scoped";
 const previous=compact ? current : await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")));
 const client=new Client({host,port:+port,database:"tbrain_ten_million",
   options:"-c search_path=brain_dev,public -c statement_timeout=30000 -c default_transaction_read_only=on"});
-// In compact mode both sides use scoped search on the same implementation.
 async function run(candidate,n) {
   const api=candidate?current:previous;
   const view=compact && candidate ? {view:"compact"} : {};
@@ -32,8 +33,9 @@ async function run(candidate,n) {
   const first=await search(n);
   const anchor=performance.now();
   const episode_id=first.hits[0].episode_id;
-  const next=await search(n+139,compact || candidate ? {episode_id} : {});
+  const next=await search(n+139,bothScoped || candidate ? {episode_id} : {});
   const follow=performance.now();
+  assert.equal(next.hits.length,1,"Expected the follow-up to stay in the same episode");
   const [hit]=next.hits;
   const args=compact && candidate ? {id:hit.id,text_offset:hit.text_offset??0,text_limit:4000} : hit.read.arguments;
   const read=await api.readEvidence(client,"brain_dev",{...args,context:0});
@@ -58,7 +60,7 @@ try {
   assert.equal((await client.query("select count(*) as n from brain_dev.evidence")).rows[0].n,"10000000");
   const rows=[];
   for (let pass=0;pass<2;pass++) for (let i=0;i<20;i++) {
-    const n=1000007+400601*i;
+    const n=flag==="--both-scoped" ? 1279421+431001*i : 1000007+400601*i;
     const order=(i+pass)%2;
     const arms=[];
     for (const k of [order,1-order]) arms[k]=await run(k,n);

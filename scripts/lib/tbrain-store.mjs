@@ -483,8 +483,12 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const exact=mode==="exact";
   const terms = mode==="literal" || exact ? null : episodeTerms(query);
   const params=[terms ? terms.join(" OR ") : query,from,until,limit+1,offset,source_id,role];
-  // Escape LIKE metacharacters even when the query itself is code.
+  // Keep filtered searches on the original pattern. For unscoped serial
+  // IDs, also bind a suffix with both letter/digit boundary trigrams.
+  const serial=exact && !episode_id && !source_id && !role && !from && !until
+    && /^([A-Za-z]{3,})([0-9]{6,})$/.exec(query);
   if (exact && !episode_id) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
+  if (serial) params.push("%"+serial[1].slice(-2)+serial[2]+"%",serial[1]);
   if (terms) params.push(...episodeParams(terms,query));
   if (multiple) params.push(per_episode);
   const episodeSlot=episode_id ? params.push(episode_id) : null;
@@ -514,9 +518,23 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       select e.id,0 as score from ${table} e
       where ${predicate} and strpos(e.quote,$1)>0 ${filters} ${condition} and ${eligibleRole("e")}`;
     if (episodeSlot) return `${branch("true")} order by e.id limit $4 offset $5`;
-    return `${branch("octet_length(e.quote)<=2000 and left(e.quote,2000) like $8 escape '!'")}
-      union all ${branch("octet_length(e.quote)>2000")}
-      order by id limit $4 offset $5`;
+    const short="octet_length(e.quote)<=2000 and left(e.quote,2000) like ";
+    const full=short+"$8 escape '!'";
+    const long=branch("octet_length(e.quote)>2000");
+    const order="order by id limit $4 offset $5";
+    if (!serial) return `${branch(full)} union all ${long} ${order}`;
+    // Only skip a common prefix if a bounded sample also suggests the
+    // suffix is rare. Keep separate, constant LIKE patterns so PostgreSQL
+    // can plan both index scans. Both paths check the full $1 with strpos.
+    return `with probe as materialized (
+        select count(*) filter (where strpos(quote,$10)>0)>=4
+          and count(*) filter (where quote like $9)=0 as narrow
+        from (select quote,sender_deleted_at,redaction_reason from ${table} limit 64) sample
+        where sender_deleted_at is null and redaction_reason is null and octet_length(quote)<=2000
+      )
+      ${branch("(select narrow from probe) and "+short+"$9")}
+      union all ${branch("not (select narrow from probe) and "+full)}
+      union all ${long} ${order}`;
   }) : scan((table,condition)=>`
     with ranked as (
       select e.id, e.episode_id, e.speaker,
