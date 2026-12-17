@@ -206,3 +206,27 @@ test("personal counts favor related conversations inside the existing top ten",a
   assert.deepEqual(await rerankArchive(missing,query,"personal",tied),
     await rerankArchive(missing,"When did I visit?","personal",tied));
 });
+
+test("relative dates favor same-day action reports within the first ten conversations",async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    quote:"Reply "+i,opening:"I need advice",speaker:"assistant",
+  }));
+  rows[4].opening="I need advice today";
+  rows[5].opening="I just bought tickets";
+  rows[6].opening="We just finished the hike today";
+  rows[7].opening="I've just bought tickets this morning";
+  rows[8].opening="I just need advice today";
+  rows[9].opening="My friend just bought tickets today";
+  rows[10].opening="I just met a friend";
+  const tied=async(_,texts)=>texts.map(()=>0);
+  const query="What did I do two weeks ago?";
+  const ranked=await rerankArchive(rows,query,"personal",tied);
+  // The first pass already promotes recent actions within the lower ranks.
+  assert.deepEqual(ranked,[...rows.slice(0,3),rows[6],rows[7],rows[3],rows[4],
+    rows[5],rows[10],rows[8],rows[9],rows[11]]);
+  for (const [question,intent,cap] of [
+    ["When did I go hiking?","personal",1],[query,"neutral",1],[query,"personal",2],
+  ]) {
+    assert.deepEqual(await rerankArchive(rows,question,intent,tied,cap),rows);
+  }
+});

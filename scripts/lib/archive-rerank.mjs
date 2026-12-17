@@ -145,6 +145,17 @@ function scoringPositions(rows,personalEvent) {
   return [...positions.slice(0,start),...contenders.slice(0,5).map(c=>c.index).sort((a,b)=>a-b)];
 }
 
+// Choose four companions for the fixed first hit. Keep the previous
+// order within each group and leave positions beyond ten untouched.
+function selectFirstFive(ranked,priority) {
+  const top=ranked.slice(0,PRESERVE);
+  const candidates=top.slice(1).map(entry=>({entry,value:priority(entry)}));
+  candidates.sort((a,b)=>b.value-a.value);
+  const first=new Set([top[0],...candidates.slice(0,4).map(c=>c.entry)]);
+  top.sort((a,b)=>Number(first.has(b))-Number(first.has(a)));
+  ranked.splice(0,top.length,...top);
+}
+
 export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
   if (rows.length<3) return rows;
   const events = eventQuestion(query,intent);
@@ -193,6 +204,12 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       if (entry.row.opening && recentAction.test(entry.row.opening)) entry.score += 1.5;
     }
     ranked.push(...rest.sort((a,b)=>b.score-a.score));
+    // A user describing what they just did today may be reporting
+    // the event itself. This is a language cue, not a date filter.
+    selectFirstFive(ranked,({row})=>{
+      const opening=row.opening || "";
+      return Number(recentAction.test(opening) && /\b(today|this morning|this afternoon|this evening)\b/i.test(opening));
+    });
   }
   // A count may need several related conversations even when their
   // citations are replies. Keep the selected ten, then favor topic
@@ -200,10 +217,7 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   if (personalEvent && openings && /\b(how many|total)\b/i.test(query) && !/\bago\b/i.test(query)) {
     const top = ranked.slice(0,PRESERVE);
     if (top.some(({row})=>topicBonus(row)>0)) {
-      const first = new Set([...top].sort((a,b)=>b.countScore-a.countScore).slice(0,5));
-      // Preserve the previous order within each group of five.
-      top.sort((a,b)=>Number(first.has(b))-Number(first.has(a)));
-      ranked.splice(0,top.length,...top);
+      selectFirstFive(ranked,entry=>entry.countScore);
     }
   }
   // Preserve every unscored candidate in its original relative order.
