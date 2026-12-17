@@ -1,33 +1,17 @@
-// Registers the Tbrain MCP server with every coding agent this Mac
-// has installed, pointed at the stable ~/.fuzzy-brain/bin/brain-run
-// launcher instead of a git worktree path. Safe to rerun: every config
-// write is a merge or an in-place table replace, never a rewrite of the
-// whole file, and --dry-run previews every change without touching disk.
-//
-// brain-run follows ~/.fuzzy-brain/home, and that points at
-// ~/.fuzzy-brain/runtime: a pinned clone of main, not the working
-// checkout, so a feature branch in the checkout can never become every
-// agent's brain. --dev opts back out of that for debugging.
-//
-// Never reads .env.local or DATABASE_URL, and never prints file
-// contents or a diff -- only the path, action, and our own entry -- so a
-// dry-run against a real config with live tokens in it (Codex's
-// [mcp_servers.*.http_headers], an API key in a Cursor server entry)
-// cannot leak one onto stdout.
+// Register missing Tbrain launchers only. A configured server may carry custom
+// grants, restrictions or a disabled flag. Never print its configuration.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installLauncher } from "./lib/agent-launcher.mjs";
 import { syncRuntime as defaultSyncRuntime } from "./lib/agent-runtime.mjs";
-import { mergeMcpServer, replaceTomlTable, tomlTableExists } from "./lib/mcp-config.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..");
-const SERVERS = Object.freeze([
-  { name: "tbrain", script: "tbrain-mcp.mjs" },
-]);
+const script = "tbrain-mcp.mjs";
+const configured = id => skip(id, "existing Tbrain configuration preserved");
 
 function skip(id, reason) {
   return { id, status: "skip", detail: reason };
@@ -45,68 +29,31 @@ function backupIfExists(path) {
   copyFileSync(path, `${path}.bak-${stamp}`);
 }
 
-function describeEntry(entry) {
-  return JSON.stringify({ command: entry.command, args: entry.args });
-}
-
-function writeJsonConfig(id, path, entries, dryRun) {
-  if (dryRun) {
-    const exists = existsSync(path);
-    const summary = entries.map(({ name, entry }) => `mcpServers.${name} -> ${describeEntry(entry)}`).join(", ");
-    return planned(id, `${exists ? "merge into" : "create"} ${path}: ${summary}`);
-  }
-  const existing = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-  const next = entries.reduce((config, { name, entry }) => mergeMcpServer(config, name, entry), existing);
+function registerJsonAgent({ id, dir, file, brainRunPath, dryRun }) {
+  const path = join(dir, file);
+  if (!existsSync(dir) || (id === "vscode" && !existsSync(path))) return skip(id, path + " not found");
+  const config = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  if (config.mcpServers && Object.hasOwn(config.mcpServers, "tbrain")) return configured(id);
+  if (dryRun) return planned(id, "add mcpServers.tbrain in " + path);
+  config.mcpServers ??= {};
+  if (Array.isArray(config) || Array.isArray(config.mcpServers)) throw new Error("Expected an MCP configuration object");
+  config.mcpServers.tbrain = { command: brainRunPath, args: [script],
+    ...(id === "claude-code" ? { type: "stdio", env: {} } : {}) };
   backupIfExists(path);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  return written(id, `updated ${path}`);
-}
-
-function registerJsonAgent({ id, dir, file, brainRunPath, dryRun, extraEntryFields = {} }) {
-  if (!existsSync(dir)) return skip(id, `${dir} not found`);
-  const entries = SERVERS.map(({ name, script }) => ({
-    name,
-    entry: { command: brainRunPath, args: [script], ...extraEntryFields },
-  }));
-  return writeJsonConfig(id, join(dir, file), entries, dryRun);
-}
-
-function registerVsCode({ homeDir, brainRunPath, dryRun }) {
-  const path = join(homeDir, "Library", "Application Support", "Code", "User", "mcp.json");
-  if (!existsSync(path)) return skip("vscode", `${path} not found (VS Code MCP config is only rewritten if it already exists)`);
-  const entries = SERVERS.map(({ name, script }) => ({ name, entry: { command: brainRunPath, args: [script] } }));
-  return writeJsonConfig("vscode", path, entries, dryRun);
+  writeFileSync(path, JSON.stringify(config, null, 2) + "\n", {mode: 0o600});
+  return written(id, "updated " + path);
 }
 
 function registerCodex({ homeDir, brainRunPath, dryRun }) {
-  const codexDir = join(homeDir, ".codex");
-  if (!existsSync(codexDir)) return skip("codex", `${codexDir} not found`);
-  const configPath = join(codexDir, "config.toml");
-  const existing = existsSync(configPath) ? readFileSync(configPath, "utf8") : "";
-  const bodies = SERVERS.map(({ name, script }) => ({
-    name,
-    body: [
-      `[mcp_servers.${name}]`,
-      `command = "${brainRunPath}"`,
-      `args = ["${script}"]`,
-    ].join("\n"),
-  }));
-
-  if (dryRun) {
-    const actions = bodies.map(({ name }) => {
-      const action = tomlTableExists(existing, `mcp_servers.${name}`) ? "replace in place" : "append";
-      return `${action} [mcp_servers.${name}]`;
-    });
-    return planned("codex", `${actions.join(", ")} in ${configPath}`);
-  }
-  const next = bodies.reduce(
-    (config, { name, body }) => replaceTomlTable(config, `mcp_servers.${name}`, body),
-    existing,
-  );
-  backupIfExists(configPath);
-  writeFileSync(configPath, next, "utf8");
-  return written("codex", `updated ${configPath}`);
+  const dir = join(homeDir, ".codex"), path = join(dir, "config.toml");
+  if (!existsSync(dir)) return skip("codex", dir + " not found");
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : "";
+  if (/^\s*\[\s*["']?mcp_servers["']?\s*\.\s*["']?tbrain["']?\s*[.\]]/m.test(existing)) return configured("codex");
+  if (dryRun) return planned("codex", "append [mcp_servers.tbrain] in " + path);
+  backupIfExists(path);
+  const entry = ['[mcp_servers.tbrain]', 'command = ' + JSON.stringify(brainRunPath), 'args = ' + JSON.stringify([script])];
+  writeFileSync(path, existing + (existing ? "\n" : "") + entry.join("\n") + "\n", {mode: 0o600});
+  return written("codex", "updated " + path);
 }
 
 function defaultHasClaudeCli() {
@@ -130,33 +77,14 @@ function registerClaudeCode({ homeDir, brainRunPath, dryRun, hasCli, runCli }) {
     return skip("claude-code", `no ${claudeJsonPath}, ${claudeDir}, or claude CLI found`);
   }
 
-  if (cliPresent) {
-    const commands = SERVERS.flatMap(({ name, script }) => [
-      ["mcp", "remove", name, "-s", "user"],
-      ["mcp", "add", name, "-s", "user", "--", brainRunPath, script],
-    ]);
-    if (dryRun) {
-      return planned("claude-code", commands.map(args => `claude ${args.join(" ")}`).join(", then "));
-    }
-    for (let index = 0; index < commands.length; index += 2) {
-      try {
-        runCli(commands[index]);
-      } catch {
-        // Nothing registered yet under this name; add still runs.
-      }
-      runCli(commands[index + 1]);
-    }
-    return written("claude-code", "registered Tbrain via `claude mcp add -s user`");
+  if (!cliPresent) return registerJsonAgent({ id: "claude-code", dir: homeDir, file: ".claude.json", brainRunPath, dryRun });
+  if (existsSync(claudeJsonPath) && Object.hasOwn(JSON.parse(readFileSync(claudeJsonPath, "utf8")).mcpServers ?? {}, "tbrain")) {
+    return configured("claude-code");
   }
-
-  // No CLI on PATH: edit the user-scope config directly, matching the
-  // exact shape `claude mcp add` itself would have written so a later
-  // run through either path is a no-op against the other.
-  const entries = SERVERS.map(({ name, script }) => ({
-    name,
-    entry: { type: "stdio", command: brainRunPath, args: [script], env: {} },
-  }));
-  return writeJsonConfig("claude-code", claudeJsonPath, entries, dryRun);
+  const args = ["mcp", "add", "tbrain", "-s", "user", "--", brainRunPath, script];
+  if (dryRun) return planned("claude-code", "claude " + args.join(" "));
+  runCli(args);
+  return written("claude-code", "registered Tbrain via claude mcp add -s user");
 }
 
 function formatResult(result) {
@@ -173,10 +101,7 @@ function runtimeLine(runtime, dryRun) {
 
 function genericSnippet(brainRunPath) {
   const snippet = {
-    mcpServers: Object.fromEntries(SERVERS.map(({ name, script }) => [
-      name,
-      { command: brainRunPath, args: [script] },
-    ])),
+    mcpServers: { tbrain: { command: brainRunPath, args: [script] } },
   };
   return [
     "For any other MCP-compatible agent, add this to its config:",
@@ -252,7 +177,7 @@ export async function runInstall({
     { id: "cursor", run: () => registerJsonAgent({ id: "cursor", dir: join(homeDir, ".cursor"), file: "mcp.json", brainRunPath, dryRun }) },
     { id: "gemini", run: () => registerJsonAgent({ id: "gemini", dir: join(homeDir, ".gemini"), file: "settings.json", brainRunPath, dryRun }) },
     { id: "claude-desktop", run: () => registerJsonAgent({ id: "claude-desktop", dir: join(homeDir, "Library", "Application Support", "Claude"), file: "claude_desktop_config.json", brainRunPath, dryRun }) },
-    { id: "vscode", run: () => registerVsCode({ homeDir, brainRunPath, dryRun }) },
+    { id: "vscode", run: () => registerJsonAgent({ id: "vscode", dir: join(homeDir, "Library", "Application Support", "Code", "User"), file: "mcp.json", brainRunPath, dryRun }) },
   ];
 
   for (const agent of agents) {

@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tempDirectory } from "./helpers/temp-directory.mjs";
 import { join } from "node:path";
 import { resolveNodePath, installLauncher, launcherPaths } from "../scripts/lib/agent-launcher.mjs";
-import { replaceTomlTable, mergeMcpServer, tomlTableExists } from "../scripts/lib/mcp-config.mjs";
 import { parseArgs, runInstall } from "../scripts/install-agents.mjs";
 import {
   checkSourceReady, needsDependencyInstall, readSourceState, resolveLaunchRoot, runtimePaths, syncRuntime, SourceNotReadyError,
@@ -87,31 +86,6 @@ test("stable Node paths take precedence with an executable fallback", () => {
   assert.equal(resolve([undefined, node, "/it/self"], ["/it/self"]), "/it/self");
 });
 
-test("TOML replacement and append are idempotent and preserve every unrelated byte", () => {
-  const table = "mcp_servers.fuzzy-brain";
-  const body = `[${table}]\ncommand = "/x/brain-run"\nargs = ["fuzzy-brain-mcp.mjs"]`;
-  const unrelated = '[mcp_servers.other]\ncommand = "other"\n';
-  const replace = text => replaceTomlTable(text, table, body);
-  for (const [before, after] of [
-    ["", body + "\n"], [unrelated, unrelated + "\n" + body + "\n"],
-    [CODEX_FIXTURE, CODEX_FIXTURE.replace("/old/worktree/bin/brain-run", "/x/brain-run")],
-  ]) {
-    assert.equal(tomlTableExists(before, table), before === CODEX_FIXTURE);
-    assert.equal(replace(before), after);
-    assert.equal(replace(after), after);
-  }
-});
-
-test("JSON registration preserves existing settings and creates a missing map", () => {
-  const entry = { command: "/x/brain-run", args: ["fuzzy-brain-mcp.mjs"] };
-  const merge = config => mergeMcpServer(config, "fuzzy-brain", entry);
-  for (const input of [{ general: {} }, { someSetting: true, mcpServers: { xcode: { command: "xcrun" } } }]) {
-    const expected = { ...input, mcpServers: { ...input.mcpServers, "fuzzy-brain": entry } };
-    assert.deepEqual(merge(input), expected);
-    assert.deepEqual(merge(expected), expected);
-  }
-});
-
 test("launcher dry run is inert and installation records root, script and executable", t => {
   const homeDir = tempDirectory(t), paths = launcherPaths(homeDir);
   const options = { repoRoot: root, homeDir, nodePath: node };
@@ -144,7 +118,7 @@ test("Codex and Cursor dry run, backups, registration and safe refresh", async t
   for (const name of ["gemini", "claude-desktop", "vscode", "claude-code"]) assert.equal(byId[name].status, "skip");
   assert.match(byId.vscode.detail, /not found/);
   const after = configs(), entries = JSON.parse(after[1]).mcpServers;
-  assert.match(after[0], /Bearer napi_FAKETOKEN12345/);
+  assert.ok(after[0].startsWith(CODEX_FIXTURE));
   assert.deepEqual(entries.nia, nia);
   assert.equal(entries["fuzzy-brain"], undefined);
   assert.ok(after[0].includes('[mcp_servers.fuzzy-brain]\ncommand = "/old/worktree/bin/brain-run"'));
@@ -173,14 +147,13 @@ test("only selected agents get config files", async t => {
   assert.equal(existsSync(join(home, ".cursor/mcp.json")), false);
 });
 
-test("Claude CLI registration executes both commands for each server only after dry run", async t => {
+test("Claude CLI adds a missing server only after dry run", async t => {
   const home = tempDirectory(t), calls = [];
   const options = { hasCli: () => true, runCli: args => calls.push(args) };
   await install(home, { ...options, dryRun: true });
   assert.deepEqual(calls, []);
   await install(home, options);
   assert.deepEqual(calls, servers.flatMap(name => [
-    ["mcp", "remove", name, "-s", "user"],
     ["mcp", "add", name, "-s", "user", "--", launcherPaths(home).brainRunPath, name + "-mcp.mjs"],
   ]));
   assert.equal(existsSync(join(home, ".claude.json")), false);
@@ -337,4 +310,21 @@ test("parseArgs reads the runtime flags alongside the ones that already existed"
   assert.deepEqual(parseArgs(["--dry-run", "--only", "codex,cursor"]), { dryRun: true, dev: false, runtimeOnly: false, only: ["codex", "cursor"] });
   assert.equal(parseArgs(["--dev"]).dev, true);
   assert.equal(parseArgs(["--runtime-only"]).runtimeOnly, true);
+});
+
+test("reinstall preserves configured grants and disabled clients without exposing private values", async t => {
+  const home = tempDirectory(t), calls = [];
+  mkdir(join(home, ".codex"));
+  mkdir(join(home, ".cursor"));
+  const files = [join(home, ".codex/config.toml"), join(home, ".cursor/mcp.json"), join(home, ".claude.json")];
+  const custom = { command: "custom", disabled: true, env: { TBRAIN_MEMORY_ACCESS: "read", TOKEN: "private-marker" } };
+  const config = JSON.stringify({ mcpServers: { tbrain: custom, other: {} } });
+  const before = [CODEX_FIXTURE + '[mcp_servers.tbrain]\nenabled = false\n[mcp_servers.tbrain.env]\nTOKEN="private-marker"\n', config, config];
+  files.forEach((file,i) => writeFileSync(file, before[i]));
+  for (const dryRun of [true,false]) {
+    const { lines } = await install(home,{dryRun, hasCli:()=>true, runCli:args=>calls.push(args)});
+    assert.doesNotMatch(lines.join(" "), /private-marker/);
+    assert.deepEqual(files.map(read),before);
+    assert.deepEqual(calls,[]);
+  }
 });
