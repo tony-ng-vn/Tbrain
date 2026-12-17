@@ -44,11 +44,11 @@ export function archiveScope(t,sourceId,hybrid) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, wide } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, wide, blend } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
-  const ranking = wide ? "expanded" : vectorFilters ? "fused" : "lexical";
+  const ranking = blend ? "blended" : wide ? "expanded" : vectorFilters ? "fused" : "lexical";
   const citationScore = `p.score * case
         when $10='assistant' and e.speaker='assistant' then 9
         when $10='discussion' and e.speaker='assistant' then 3
@@ -92,6 +92,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
     ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide}) : ""}
+    ${blend ? blendRanks : ""}
     ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
@@ -223,16 +224,31 @@ function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
 const expandedRanks = `original as (
       select *,row_number() over (order by score desc,id) as pos from fused
     ), more_keywords as (
-      select episode_id,id,row_number() over (order by score desc,id) as pos
+      select episode_id,id,score,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 40
     ), more_semantic as (
-      select episode_id,id,row_number() over (order by distance,id) as pos
+      select episode_id,id,distance,row_number() over (order by distance,id) as pos
       from neighbors where ordinal=1 order by distance,id limit 40
     ), expanded as (
       select coalesce(o.id,k.id,s.id) as id,
         case when o.id is null then k.episode_id else o.episode_id end as episode_id,
+        coalesce(k.score,0)::float8 as word_score,
+        coalesce(1-s.distance,0.4) as similarity,
         case when o.pos<=10 then o.score+2
           else coalesce(1.0/k.pos,0)+coalesce(1.0/s.pos,0) end as score
       from more_keywords k full join more_semantic s using (episode_id)
       left join original o on coalesce(o.episode_id,o.semantic_episode)=coalesce(k.episode_id,s.episode_id)
+    ),`;
+
+// Reuse the wide union, including its citation choices. Center each
+// signal over all eligible candidates before paging. Missing embeddings
+// start at the similarity cutoff. Limit the penalty for a weak vector.
+const blendRanks = `blended as (
+      select id,episode_id,
+        case when max(word_score) over ()=0 then similarity else
+        coalesce((word_score-avg(word_score) over ()) /
+          nullif(stddev_pop(word_score) over (),0),0)
+        + 0.8 * greatest(-1,(similarity-avg(similarity) over ()) /
+          greatest(0.025,stddev_pop(similarity) over ())) end as score
+      from expanded
     ),`;

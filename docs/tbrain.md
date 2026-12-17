@@ -352,6 +352,26 @@ If you also enable reranking, the new candidates can enter the first ten and onl
 
 The [paired search comparison](../experiments/memory-bench/wide.md) reports how often wider retrieval found supporting conversations and how often it found the exact messages.
 
+## Ranking by match strength
+
+Try `mode: "blend"` on the local MCP or the following CLI search when a weaker keyword match leads and the archive has embeddings.
+
+```sh
+node scripts/tbrain.mjs search "Who arranged the reunion?" --mode blend
+```
+
+Blend uses the same wide candidate lists, filters and citation choices as `--mode hybrid --wide`.
+It does not require the wide flag.
+It scores how strongly each conversation matches by keyword and vector similarity relative to the other candidates.
+This can change the very first result, even when the leading keyword hit was correct.
+The default search and hosted tools are unchanged.
+
+Blend accepts only one citation per conversation.
+It uses the same local embedding model and supports the same optional reranking as wide hybrid search.
+Reranking keeps blend's first result.
+Keep the mode unchanged between pages.
+See the [LoCoMo and LongMemEval comparisons](../experiments/memory-bench/blend.md) for the tradeoffs.
+
 ## Reranking local hybrid results
 
 When the first results are on topic but the answer is hard to find, try `rerank: true` in local hybrid search.
@@ -385,7 +405,7 @@ For questions about counts or timelines, reranking also favors close vector matc
 It skips the event preferences for recognized questions about a previous assistant reply or a shared discussion.
 With the default one citation per conversation, the speaker and event preferences carry less weight because the chosen message may represent only part of the discussion.
 
-With both `--wide` and `--rerank`, count and timeline questions can trigger another local scoring pass.
+With `--rerank` and either wide hybrid or blend mode, count and timeline questions can trigger another local scoring pass.
 The model sees up to 700 characters from the user message at the start of each selected conversation.
 This can help when the selected citation is a reply that leaves out the topic.
 If there is no eligible user opening, that position reuses its citation.

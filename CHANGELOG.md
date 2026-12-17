@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.90.0
+
+2026-12-17
+
+**API**
+
+- Add opt-in blend mode to local archive search to rank wide candidates by keyword strength and vector similarity.
+- Keep one citation per conversation and allow the first result to change.
+
+**Tools**
+
+- Support blend mode in the portable CLI and local MCP.
+- Compare LoCoMo and LongMemEval retrieval with wide hybrid search and check citation identity.
+
+**Docs**
+
+- Describe the scoring rules, when to use blend mode and how to replay both benchmarks.
+
 ## v0.89.0
 
 2026-12-17

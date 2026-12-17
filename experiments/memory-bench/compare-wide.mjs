@@ -55,11 +55,11 @@ export function compareWide(index,rows) {
   return {scores:scoreCases(index,cases,[false,true]),reads,ceiling};
 }
 
-function scoreCases(index,cases,settings,rankedDepths=[5,10]) {
+function scoreCases(index,cases,settings,rankedDepths=[5,10],plainDepths=[5,10,20,40,50,80]) {
   const scores=[];
   for (const unit of ["session","message"]) for (const rerank of settings) {
     // The v0.83 single-citation reranker has a pinned top ten only.
-    for (const k of rerank ? rankedDepths : [5,10,20,40,50,80]) {
+    for (const k of rerank ? rankedDepths : plainDepths) {
       const compared=cases.map(({split,gold,supporting,standard,wide,previous,ranked})=>{
         const score=pairs=>unit==="message" ? metrics(supporting.map(String),pairs.map(String),k)
           : metrics(gold,pairs.map(([i])=>i),k);
@@ -114,6 +114,32 @@ export function compareCounts(index,orders,replay) {
     assert.deepEqual(order.slice(5),before.filter(k=>!first.has(k)),id);
   }
   return result;
+}
+
+// Blend can change the first hit. Compare plain and reranked readers
+// separately against the same wide citations and the previous reranker.
+export function compareBlend(index,orders,replay) {
+  const baseline=load("wide-"+index);
+  const control=load("counts-"+index);
+  const {cases}=checkedCases(index,baseline);
+  assert.equal(orders.length,baseline.length);
+  if (replay) assert.equal(replay.length,baseline.length);
+  for (const [i,{id,mixed,order}] of orders.entries()) {
+    const {wide}=baseline[i];
+    assert.equal(id,baseline[i].id);
+    assert.equal(id,control[i].id);
+    if (replay) assert.deepEqual(replay[i],{id,wide,mixed,order},id);
+    for (const positions of [mixed,order]) {
+      assert.deepEqual([...positions].sort((a,b)=>a-b),wide.map((_,j)=>j));
+    }
+    assert.equal(order[0],mixed[0]);
+    assert.deepEqual(order.slice(40),mixed.slice(40));
+    cases[i].standard=wide;
+    cases[i].wide=mixed.map(j=>wide[j]);
+    cases[i].previous=control[i].order.map(j=>wide[j]);
+    cases[i].ranked=order.map(j=>wide[j]);
+  }
+  return scoreCases(index,cases,[false,true],[1,5,10,20,40],[1,5,10,20,40]);
 }
 
 // These are numerical targets only. The external readers were not rerun.

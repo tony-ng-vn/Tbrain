@@ -10,7 +10,7 @@ import { connectStdio, productionServices, registerMemoryTools, residentPool } f
 import { loadEnvLocal } from "./recall.mjs";
 import { importArchive } from "./brain.mjs";
 import { transferSchema, validateTransfer, captureShape, prepareCapture, inspectTransfer, MAX_TRANSFER_BYTES, sourceIsAllowed } from "./lib/tbrain-transfer.mjs";
-import { errorCode, evidenceReadShape, archiveSearchShape, localArchiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
+import { errorCode, evidenceReadShape, archiveSearchShape, localArchiveSearchShape, archiveSearchOptions, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { SourceTextCache } from "./lib/source-text-cache.mjs";
 
 const FAILURE_MESSAGES = Object.freeze({
@@ -156,12 +156,9 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
   register("validate_transfer", "Validate a portable transfer offline and report repairable field paths without saving, checking storage, or granting authorization. Use before archive_day or portable import.",
     { transfer: z.unknown() }, ({ transfer }) => inspectTransfer(transfer));
   register("search_archive", "Search retained passages with lexical cues. Default literal mode uses web-search syntax. For a natural question spanning multiple messages, use episodes mode to get one cited match per episode from up to 512 candidates. Set per_episode (1 to 5, default 1) in nonliteral modes to allow more matching messages from an episode within the same result limit. Optionally narrow by source_id, role, or date. Follow next_offset for more results and each hit's read instruction for context. All recorded periods are searched unless dates are supplied." +
-    (localHybrid ? " Hybrid mode also searches indexed paraphrases. With one citation per episode, wide=true in hybrid mode admits weaker matches and up to 40 episodes per method. Use rerank=true with hybrid to score up to 20 hits with a second local model. It keeps the first hit, can reorder later personal matches through position 40 and adds latency. With wide=true and no role or date filter, reranking can also score user openings for counts and timelines, selecting 20 from the first 40 for personal questions." : ""),
+    (localHybrid ? " Hybrid mode also searches indexed paraphrases. With one citation per episode, wide=true in hybrid mode admits weaker matches and up to 40 episodes per method. Blend mode uses the same wide candidates with one citation per episode and can change the first hit by combining keyword strength and vector similarity. Use rerank=true with hybrid or blend to score up to 20 hits with a second local model. It keeps the first hit, can reorder later personal matches through position 40 and adds latency. With wide=true and no role or date filter, reranking can also score user openings for counts and timelines, selecting 20 from the first 40 for personal questions." : ""),
     localHybrid ? localArchiveSearchShape : archiveSearchShape, input => {
-    if (input.wide && (input.mode!=="hybrid" || input.per_episode>1)) throw codedError("invalid");
-    if (input.rerank && input.mode!=="hybrid") throw codedError("invalid");
-    if (input.mode==="literal" && input.per_episode!==undefined) throw codedError("invalid");
-    if (input.from && input.until && Date.parse(input.from) > Date.parse(input.until)) throw codedError("invalid");
+    archiveSearchOptions(input);
     return services.searchArchive(input);
   });
   if (allowCapture === true) {

@@ -335,8 +335,22 @@ export const archiveSearchShape = {
 
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
-  ...archiveSearchShape, wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
+  ...archiveSearchShape, wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend"]).default("literal"),
 };
+
+// Validate combinations after shape parsing at each entry point, before
+// opening a database connection or calling the embedding model.
+export function archiveSearchOptions({mode,wide:requestedWide=false,rerank,per_episode,from,until}) {
+  const blend = mode==="blend";
+  const wide = requestedWide || blend;
+  const hybrid = mode==="hybrid" || blend;
+  const multiple = per_episode>1;
+  if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
+  if (rerank && !hybrid) throw archiveError("invalid");
+  if (wide && (!hybrid || multiple)) throw archiveError("invalid");
+  if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
+  return {blend,wide,hybrid,multiple};
+}
 
 // The snapshot is captured and compared inside the statements reading the data.
 // Own writes can be visible without a snapshot change. Policy predicates can
@@ -379,12 +393,9 @@ const openingScores = `o.opening,(
 ) as opening_similarity,`;
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages } = {}) {
-  const { query, from, until, limit, offset, source_id, role, mode, per_episode, rerank, wide = false } = z.object(localArchiveSearchShape).parse(input);
-  if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
-  if (rerank && mode!=="hybrid") throw archiveError("invalid");
-  const multiple = per_episode>1;
-  if (wide && (mode!=="hybrid" || multiple)) throw archiveError("invalid");
-  if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
+  const options=z.object(localArchiveSearchShape).parse(input);
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank}=options;
+  const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
         select ${evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
@@ -396,7 +407,6 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Keep the full provenance check below: unknown roles can have any speaker.
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
-  const hybrid = mode === "hybrid";
   const terms = mode === "literal" ? null : episodeTerms(query);
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
@@ -431,7 +441,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // personal tail, so a deeper ranking can serve a shallower request.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   const stamp = cache && rankingStamp(t);
@@ -450,7 +460,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select r.id,r.score from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide })
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide, blend })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -498,7 +508,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (reorder) rows = rows.slice(offset);
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:(wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
+    coverage:(blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`

@@ -1,0 +1,92 @@
+// Measure both modes on one isolated public conversation at a time.
+// Only speaker names and turn text are searchable. Score after retrieval.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
+import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
+import { embedDocuments, WEIGHTS_DTYPE } from "../../scripts/lib/embeddings.mjs";
+
+function uuid(label) {
+  const hex=createHash("sha256").update(label).digest("hex");
+  return [hex.slice(0,8),hex.slice(8,12),"4"+hex.slice(13,16),"8"+hex.slice(17,20),hex.slice(20,32)].join("-");
+}
+
+async function seed(client,index,conversation) {
+  const source=uuid("source-"+index);
+  const sessions=[],passages=[];
+  for (const key of Object.keys(conversation).filter(k=>/^session_\d+$/.test(k))) {
+    const i=Number(key.slice(8)),id=uuid("episode-"+i);
+    const texts=conversation[key].map(t=>t.speaker+": "+(t.text||""));
+    sessions.push({id,raw:texts.join("\n")});
+    let pos=0;
+    for (const [j,text] of texts.entries()) {
+      passages.push({i,id:uuid(i+":"+pos),episode:id,text,pos,stop:pos+text.length,speaker:conversation[key][j].speaker});
+      pos+=text.length+1;
+    }
+  }
+  // Batch composition can affect quantized inference.
+  const sorted=passages.slice().sort((a,b)=>a.text.length-b.text.length || a.i-b.i);
+  for (let i=0;i<sorted.length;i+=8) {
+    const batch=sorted.slice(i,i+8);
+    const vectors=await embedDocuments(batch.map(p=>p.text));
+    batch.forEach((p,j)=>p.embedding=JSON.stringify(Array.from(Float32Array.from(vectors[j]))));
+  }
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','LoCoMo')",[source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) select id,$1,raw from jsonb_to_recordset($2) x(id uuid,raw text)",[source,JSON.stringify(sessions)]);
+  await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset,embedding)
+    select id,episode,text,speaker,pos,stop,embedding::vector from jsonb_to_recordset($1)
+      x(id uuid,episode uuid,text text,speaker text,pos int,stop int,embedding text)`,[JSON.stringify(passages)]);
+  return new Map(passages.map(p=>[p.id,p]));
+}
+
+async function search(client,known,query,mode) {
+  const ids=[];
+  let offset=0;
+  do {
+    const page=await searchArchive(client,"brain_dev",{mode,wide:mode==="hybrid",query,limit:20,offset});
+    for (const hit of page.hits) {
+      const p=known.get(hit.id);
+      assert.equal(hit.episode_id,p.episode);
+      assert.equal(hit.text,p.text.slice(0,4000));
+      if (ids.length<5) {
+        assert.equal(hit.read.arguments.id,hit.id);
+        const {evidence}=await readEvidence(client,"brain_dev",{...hit.read.arguments,context:0,text_limit:4000});
+        assert.equal(evidence.text,hit.text);
+      }
+      ids.push(hit.id);
+    }
+    offset=page.next_offset;
+    assert.ok(offset===null || (page.hits.length===20 && offset===ids.length && offset<80));
+  } while (offset!==null);
+  assert.equal(new Set(ids.map(id=>known.get(id).i)).size,ids.length);
+  return ids;
+}
+
+const bytes=readFileSync(process.argv[2]);
+assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
+assert.equal(WEIGHTS_DTYPE,"q8");
+const {client,close}=await createTbrainTestDatabase();
+let n=0;
+try {
+  await client.query("set search_path=brain_dev,public");
+  await client.query("drop index brain_dev.evidence_embedding_idx");
+  for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
+    await client.query("begin");
+    try {
+      const known=await seed(client,index,conversation);
+      for (const [q,{question,evidence,category}] of qa.entries()) {
+        const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
+        if (!refs.length) continue;
+        const wide=await search(client,known,question,"hybrid");
+        const blend=await search(client,known,question,"blend");
+        assert.deepEqual(new Set(blend),new Set(wide));
+        const gold=[...new Set(refs.map(m=>Number(m[1])))];
+        assert.ok(gold.every(i=>conversation["session_"+i]));
+        console.log(JSON.stringify({index,q,category,gold,wide:wide.map(id=>known.get(id).i),order:blend.map(id=>wide.indexOf(id))}));
+        n++;
+      }
+    } finally { await client.query("rollback"); }
+  }
+  assert.equal(n,1978);
+} finally { await close(); }
