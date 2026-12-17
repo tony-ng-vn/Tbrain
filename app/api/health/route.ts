@@ -4,7 +4,7 @@ import { pool } from "@/lib/db";
 
 // GET /api/health -- verifies the database connection is alive.
 export async function GET(request: Request) {
-  const denied = cloudAuth().deny(request);
+  const denied = await cloudAuth().authorize(request, pool);
   if (denied) return denied;
   try {
     const { rows } = await pool.query("select 1 as ok");

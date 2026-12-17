@@ -3,7 +3,7 @@ import { pool } from "@/lib/db";
 import { readGraphResponse, readGraphDetail } from "@/lib/read-graph";
 
 export async function GET(request: Request) {
-  const denied = cloudAuth().deny(request);
+  const denied = await cloudAuth().authorize(request, pool);
   if (denied) return denied;
   try {
     const params = new URL(request.url).searchParams;

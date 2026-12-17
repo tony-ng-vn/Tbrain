@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.4
+
+2026-12-16
+
+**API**
+
+- Revoke signed browser sessions on logout and require a fresh script nonce on private pages.
+
 ## v0.70.3
 
 2026-12-16

@@ -5,7 +5,7 @@ import { digest, privateHeaders, randomToken } from "@/lib/cloud-mcp.mjs";
 export async function POST(request: Request) {
   const auth = cloudAuth();
   if (!auth.hosted) return new Response(null, { status: 404 });
-  const denied = auth.deny(request);
+  const denied = await auth.authorize(request, pool);
   if (denied) return denied;
   const form = await request.formData();
   const id = form.get("revoke");

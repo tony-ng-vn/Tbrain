@@ -4,10 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import { pool } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export default async function Agents() {
   const auth = cloudAuth();
   if (!auth.hosted) notFound();
-  if (auth.deny(new Request("https://localhost/", { headers: await headers() }))) redirect("/api/auth/login");
+  if (await auth.authorize(new Request("https://localhost/", { headers: await headers() }), pool)) redirect("/api/auth/login");
   const { rows } = await pool.query("select id,label,capture,memory_write,created from tbrain_access.grants where not revoked order by created desc");
   return <main style={{ height:"100dvh", overflow:"auto", padding:32 }}>
     <section style={{ maxWidth:620, margin:"auto", lineHeight:1.6 }}>
