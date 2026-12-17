@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.128.2
+
+2026-12-17
+
+**API**
+
+- Message and episode searches do less work before returning the first page.
+  The ranking rules and citation format stay the same.
+
 ## v0.128.1
 
 2026-12-17
