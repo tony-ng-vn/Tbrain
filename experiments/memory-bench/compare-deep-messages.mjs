@@ -47,7 +47,8 @@ export function compareDeepMessages(changes,opening,expanded) {
     stats.push({index,changed,reads,short});
   }
   assert.equal(updates.size,0,"Unknown index or question");
-  return {stats,scores:summarizePairs(pairs,[5,10,20,40,50])};
+  return {stats,scores:summarizePairs(pairs,[5,10,20,40,50]),
+    rankings:new Map(pairs.map(([index,,rows])=>[index,rows]))};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

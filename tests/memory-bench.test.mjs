@@ -683,3 +683,26 @@ test("the deeper replay compares both caps within the same fifty-message limit",
   assert.throws(()=>compareDeepMessages([{...changes[0],index:"other"}]));
   assert.throws(()=>compareDeepMessages(changes,load("events")));
 });
+
+test("personal tail records preserve length and reject changes to the first forty",async()=>{
+  const {replaceTail}=await import("../experiments/memory-bench/compare-personal-tail.mjs");
+  const before=Array.from({length:42},(_,i)=>[i,0]);
+  const tail=[[5,1],[6,1]];
+  assert.deepEqual(replaceTail(before,tail),before.slice(0,40).concat(tail));
+  for (const bad of [[],[tail[0]],before.slice(40),[before[0],tail[1]],[tail[0],tail[0]]]) {
+    assert.throws(()=>replaceTail(before,bad));
+  }
+});
+
+test("personal history compares later pages on both complete sets of histories",async()=>{
+  const {comparePersonalTail}=await import("../experiments/memory-bench/compare-personal-tail.mjs");
+  const changes=load("personal-tail");
+  const {stats,scores}=comparePersonalTail(changes);
+  assert.deepEqual(stats.map(r=>[r.changed,r.membership,r.reads]),[[263,205,23036],[296,284,23433]]);
+  const overall=scores.filter(r=>r.group==="overall" && r.k===50);
+  assert.deepEqual(overall.map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+    [[470,441,441,0,0],[470,456,460,4,0]]);
+  assert.throws(()=>comparePersonalTail([...changes,changes[0]]));
+  assert.throws(()=>comparePersonalTail([{...changes[0],id:"unknown"}]));
+  assert.throws(()=>comparePersonalTail(changes,load("events")));
+});
