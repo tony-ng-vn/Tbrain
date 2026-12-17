@@ -21,3 +21,18 @@ export function evidenceRoleSql({ sourceKind, sourceLocator, speaker, archiveId 
     then case ${speaker} when 'tony' then 'user' when 'assistant' then 'assistant' else 'unknown' end
     else 'unknown' end`;
 }
+
+// Callers supply a bounded "matched" CTE of archive_messages. Expand each
+// matched conversation once. OFFSET 0 keeps PostgreSQL from flattening the
+// ordinal lookup and expanding the same bundle separately for every hit.
+export function archiveAttributionSql(records) {
+  return `select m.evidence_id, m.ordinal, a.id as archive_id, a.source_id, a.source_key, a.revision,
+      b.relation->>'kind' as relation_kind, b.coverage, m.message
+    from (select distinct archive_id from matched) parents
+    join ${records} a on a.id=parents.archive_id
+    cross join lateral jsonb_to_record(a.bundle) b(relation jsonb, coverage jsonb, messages jsonb)
+    cross join lateral (
+      select evidence_id, ordinal, (b.messages->ordinal) - 'text' as message
+      from matched where archive_id=parents.archive_id offset 0
+    ) m`;
+}

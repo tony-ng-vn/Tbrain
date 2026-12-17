@@ -48,7 +48,7 @@ import { denseRanks, fuseRrf } from "./lib/retrieval/fuse.mjs";
 import { rerank } from "./lib/retrieval/rerank.mjs";
 import { evidenceExcerpt } from "./lib/retrieval/excerpt.mjs";
 import { observationEnvelopePattern } from "./lib/observation-envelope.mjs";
-import { legacyEvidenceProvenance, evidenceRoleSql } from "./lib/evidence-provenance.mjs";
+import { archiveAttributionSql, evidenceRoleSql, legacyEvidenceProvenance } from "./lib/evidence-provenance.mjs";
 import { parseRecallScope, parseRecallArgs, recallHelp } from "./lib/recall-scope.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1159,11 +1159,9 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
               order by child.id,cm.ordinal limit ${MAX_HITS + 1}) as correction_ids
         ) links
       )
-      select m.evidence_id, a.id as archive_id, a.source_id, a.source_key, a.revision, m.ordinal,
-        a.bundle->'relation'->>'kind' as relation_kind, a.bundle->'coverage' as coverage,
-        (a.bundle #> array['messages',m.ordinal::text]) - 'text' as message,
-        c.has_later_revision, c.correction_ids, c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
-      from matched m join ${records} a on a.id=m.archive_id join checks c on c.id=m.archive_id`, p.values);
+      select a.*, c.has_later_revision, c.correction_ids,
+        c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
+      from (${archiveAttributionSql(records)}) a join checks c on c.id=a.archive_id`, p.values);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));
     for (const hit of archived) hit.archive = byId.get(hit.row.id) ?? {};
   } catch {

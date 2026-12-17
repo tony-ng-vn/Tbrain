@@ -133,3 +133,25 @@ test("role search and context reads keep long message text out of attribution me
     { code: "unavailable" });
   for (const message of metadata) assert.equal("text" in message, false);
 });
+
+test("a page with overlapping ordinals keeps attribution local to each archive", async t => {
+  const { db, packet, options } = await setup(t, 4);
+  const expected = new Map();
+  for (const name of ["north", "south"]) {
+    packet.source_key = name;
+    packet.coverage.limitations = [name];
+    for (const [i, message] of packet.messages.entries()) message.speaker = name + i;
+    const saved = await importTransfer(db.client, "brain_dev", packet, options);
+    for (const [i, id] of saved.evidence_ids.entries()) {
+      expected.set(id, { archive: saved.id, ordinal: i, speaker: name + i, limitations: [name] });
+    }
+  }
+  const page = await searchArchive(db.client, "brain_dev", { query: "synthetic" });
+  assert.equal(page.hits.length, expected.size);
+  for (const hit of page.hits) {
+    assert.deepEqual({ archive: hit.archive_id, ordinal: hit.ordinal, speaker: hit.speaker,
+      limitations: hit.coverage.limitations }, expected.get(hit.id));
+    expected.delete(hit.id);
+  }
+  assert.equal(expected.size, 0);
+});
