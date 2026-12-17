@@ -323,6 +323,8 @@ node --test "$repo/tests/tbrain-stdio-roundtrip.test.mjs"
 Start with `search_archive` when a person supplies an identifier, quotation or a few distinctive words.
 The default `literal` mode uses PostgreSQL web search, which can treat punctuation and words such as OR as operators.
 Choose `exact` for a case-sensitive substring within one retained passage.
+For natural questions use `episodes`, with `per_episode` up to five in the standalone package when several messages may matter.
+An empty first keyword page suggests these options and leaves the next query to the caller.
 It trims the outer whitespace of the query but preserves internal spacing, case and punctuation.
 Neither mode nor `episodes` requires local inference, a vector index populated with embeddings or a reranker.
 

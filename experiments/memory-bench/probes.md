@@ -20,6 +20,42 @@ Targets halve the remaining error for percentages and halve the best reported co
 This combines leaders from different rows.
 The [source map](sources.md#agent-memory-bench-on-conv-26) links to the underlying records.
 
+## Model-free retrieval on v0.123.0
+
+The [text replay](data/probe-text.jsonl) used all 120 questions unchanged, with no embeddings or reranker.
+The same first-page limit of ten and source checks apply.
+The only differences between the three episode searches are the caps on passages per episode.
+The question may need several messages from one conversation.
+
+| Mode | Any support /92 | Complete /92 | Search p50 ms | Search p95 ms | Median snippet tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Literal | 16 | 13 | 0.8 | 1.3 | 0 |
+| Episodes, one | 55 | 41 | 3.0 | 5.1 | 474 |
+| Episodes, two | 55 | 43 | 3.4 | 5.5 | 461 |
+| Episodes, five | 62 | 51 | 3.4 | 5.8 | 466 |
+
+Literal search expects keywords.
+It returned nothing for 93 of the 120 full questions, so its zero median has no value as a cost win.
+Selecting the five-passage replay only for those empty results would raise complete support from 13 to 47.
+This is a simulated retry policy, with neither live agent decisions nor tool overhead measured.
+The product suggests a retry and keeps the original keyword results intact.
+
+Starting directly with up to five passages per episode gained 11 complete sets and lost one relative to one passage per episode.
+It gained four and lost 13 relative to the older passage search below.
+Those releases differ, so this does not isolate a model effect.
+The median 466 snippet tokens is 4.4 times the numeric target of 106.
+The local timings exclude transport, reasoning, citation readback and formatting.
+Complete evidence is a retrieval measure and cannot establish answer accuracy or refusal.
+The command uses the same pinned inputs as below, leaves vectors empty and fails if either inference hook runs.
+
+```sh
+node experiments/memory-bench/probe-bench.mjs "$corpus" "$log" --text > /tmp/probe-text.jsonl
+node --input-type=module -e 'import {textSummary} from "./experiments/memory-bench/probe-bench.mjs"; console.table(textSummary())'
+```
+
+The second command summarizes the checked-in replay.
+To check a fresh run, pass its parsed JSON lines to `textSummary`.
+
 ## Local retrieval replay
 
 These stored results use v0.111.1.

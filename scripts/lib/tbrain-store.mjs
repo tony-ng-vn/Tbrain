@@ -803,6 +803,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
         : exact ? "Case-sensitive substring in a single retained passage, ordered by ID. Follow read for the match and context. Missing evidence is unknown."
+        : !rows.length && !offset ? "No keyword matches. For a question try mode episodes, with per_episode up to 5 for multiple clues. Use exact for punctuation. Missing evidence is unknown."
         : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.")),
     next_offset:rows.length>pageLimit?offset+pageLimit:null,
     hits:rows.slice(0,pageLimit).map(r=>{

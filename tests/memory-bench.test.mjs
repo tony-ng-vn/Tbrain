@@ -1723,3 +1723,15 @@ test("episode follow-ups balance both timing orders with identical complete resu
     }
   }
 });
+
+test("the text-only replay distinguishes missing hits from a cheap answer",async()=>{
+  const {textSummary}=await import("../experiments/memory-bench/probe-bench.mjs");
+  const rows=load("probe-text");
+  assert.equal(rows.filter(r=>!r.literal.ids.length).length,93);
+  assert.deepEqual(textSummary(rows).map(r=>[r.name,r.any,r.all,r.missing,r.tokenMedian]),[
+    ["literal",16,13,2,0],["episodes",55,41,2,474],["two",55,43,2,461],["five",62,51,2,466],
+  ]);
+  const fallback=rows.map(r=>({...r,five:r.literal.ids.length ? r.literal : r.five}));
+  assert.equal(textSummary(fallback).find(r=>r.name==="five").all,47);
+  assert.throws(()=>textSummary(rows.slice(1)));
+});
