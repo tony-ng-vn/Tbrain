@@ -10,11 +10,14 @@ import { exploreArchive, parseExploration } from "./lib/archive-explore.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
-  const [command, value, ...rest] = args;
+  // Only browse takes flag pairs without a positional search query.
+  // Preserve literal queries starting with dashes when a value is present.
+  const flagsOnly=args[0]==="search" && args[1]?.startsWith("--") && args.length%2===1;
+  const [command, value, ...rest] = flagsOnly ? ["search",undefined,...args.slice(1)] : args;
   if (command === "explore" && value && !rest.length) return { command, value };
   if (command === "index-status") return { command, options: index.parseIndexArgs(args.slice(1)) };
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
-  if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
+  if (!commands.has(command) || (command !== "status" && !value && !flagsOnly) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
     search: ["mode", "hints", "keyword-filter", "view", "per-episode", "context-limit", "context", "focus", "from", "until", "source-id", "episode-id", "episode-ids", "exclude-episode-ids", "role", "offset", "limit"],
     read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],

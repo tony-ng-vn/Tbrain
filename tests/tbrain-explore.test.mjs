@@ -83,6 +83,7 @@ test("a malformed or oversized exploration runs no partial queries",async()=>{
   const db={query(){calls++;throw Error("unexpected read");}};
   const search={query:"quartz"},read={id:randomUUID()};
   for (const args of [{},{reads:[]},{searches:[search,{...search,role:"owner"}]},
+    {searches:[search,{mode:"browse"}]},{searches:[{mode:"messages"}]},
     {searches:[{...search,context:1}]},{searches:[{...search,per_episode:1}]},
     {searches:Array(9).fill(search)},{searches:Array(5).fill({...search,limit:10})},
     {reads:[read,{id:"broken"}]},{reads:Array(11).fill(read)},{reads:[read],context:4},
@@ -105,6 +106,8 @@ test("a missing projection falls back without reading across a redaction",async 
     ids.push(result.rows[0].id);
   }
   await client.query("alter table brain_dev.archive_message_meta rename to unavailable_meta");
+  const visible=await searchArchive(client,"brain_dev",{mode:"browse",episode_id:episode});
+  assert.deepEqual(visible.hits.map(h=>h.id),[ids[0],ids[2]]);
   const result=await exploreArchive(client,"brain_dev",{searches:[{query:"marker",mode:"exact"}],
     reads:[{id:ids[0]},{id:ids[1]}],context:3});
   assert.deepEqual(result.passages,[]);
@@ -529,5 +532,33 @@ test("openings require cited reads and count toward filters and text limits",asy
     {searches:[{query,role:"user"}]},{searches:[{query,from:"2026-01-01T00:00:00Z"}]},
     {searches:[{query,limit:17}]},{context:1,searches:[{query,limit:9}]}]) {
     await assert.rejects(exploreArchive(db,"brain_dev",{...base,...input}),{code:"invalid"});
+  }
+});
+
+test("browse follows visible episode order without requiring keywords and pages filtered turns",async t=>{
+  const {client,ids,texts,source_id,explore}=await setup(t);
+  const {evidence:{episode_id}}=await readEvidence(client,"brain_dev",{id:ids[0],context:0});
+  const request={mode:"browse",episode_id,limit:2};
+  const search=extra=>searchArchive(client,"brain_dev",{...request,...extra});
+  const first=await search({});
+  assert.deepEqual(first.hits.map(h=>h.id),ids.slice(0,2));
+  assert.equal(first.next_offset,2);
+  assert.deepEqual((await search({offset:2,source_id})).hits.map(h=>h.id),ids.slice(2,4));
+  assert.deepEqual((await search({source_id:randomUUID()})).hits,[]);
+  assert.deepEqual((await search({from:"2020-01-01T00:00:00Z"})).hits,[]);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=any($1::uuid[])",[ids.slice(2,4)]);
+  const users=await search({role:"user",view:"compact"});
+  assert.deepEqual(users.hits.map(h=>h.id),[ids[0],ids[4]]);
+  assert.equal(users.next_offset,null);
+  const mixed=await explore({searches:[{...request,offset:1},{...request,role:"user"},{query:"later",mode:"exact"}]});
+  const ordered=mixed.pages.map(p=>p.matches.map(i=>mixed.passages[i].id));
+  assert.deepEqual(ordered,[[ids[1],ids[4]],[ids[0],ids[4]],[ids[4]]]);
+  assert.equal(mixed.pages[0].next_offset,3);
+  assert.equal(mixed.passages[mixed.pages[1].matches[1]].text,texts[4].slice(0,180));
+  const cited=await explore({view:"cited",searches:[{...request,role:"assistant"}]});
+  assert.deepEqual(cited.pages[0].matches.map(i=>cited.passages[i].id),[ids[1],ids[5]]);
+  for (const invalid of [{episode_id:undefined},{query:"quartz"},{mode:"exact"},{mode:"messages"},
+    {hints:"more"},{keyword_filter:"x"},{per_episode:2},{focus:1},{episode_ids:[episode_id]}]) {
+    await assert.rejects(search(invalid),{code:"invalid"});
   }
 });

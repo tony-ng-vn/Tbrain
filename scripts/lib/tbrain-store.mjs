@@ -356,7 +356,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
 }
 
 export const archiveSearchShape = {
-    mode:z.enum(["literal","exact","episodes","messages"]).default("literal"),
+    mode:z.enum(["literal","exact","episodes","messages","browse"]).default("literal"),
     view:z.enum(["full","compact"]).optional().describe("Compact keeps original snippets and IDs. Use read_evidence for full provenance."),
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
     context_limit:z.union([z.number().int().min(1).max(100),z.literal("remaining")]).optional().describe("Cap unique extras across hits or use remaining to fill unused limit slots only. Use context for nearest first in hit order or focus for selected replies. Gaps are possible."),
@@ -364,7 +364,7 @@ export const archiveSearchShape = {
     keyword_filter:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Require web-search terms on the same passage before ranking. Use quotes, OR or exclusions. Does not add score."),
     hints:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Add related words at reduced weight. They can match alone. First 24 distinct terms across query then hints."),
     per_episode:z.number().int().min(1).max(5).optional(),
-    query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
+    query:z.string().trim().min(1).max(2000).optional().describe("Required except in browse mode. For browse omit query and supply one episode_id for source order."), from:z.iso.datetime({offset:true}).nullable().default(null),
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
@@ -375,7 +375,10 @@ export const archiveSearchShape = {
 };
 
 
-export function archiveSearchOptions({mode,hints,keyword_filter,episode_id,episode_ids,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
+export function archiveSearchOptions({mode,query,hints,keyword_filter,episode_id,episode_ids,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
+  if (mode==="browse") {
+    if (!episode_id || query!==undefined || focus) throw archiveError("invalid");
+  } else if (!query) throw archiveError("invalid");
   if ([episode_id,episode_ids,exclude_episode_ids].filter(Boolean).length>1) throw archiveError("invalid");
   if (context_limit!==undefined && !context && !focus) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
@@ -525,8 +528,9 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   // Keep the full provenance check below: unknown roles can have any speaker.
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
+  const browse=mode==="browse";
   const exact=mode==="exact";
-  const ranking = mode==="literal" || exact ? null : episodeParams(query,options.hints);
+  const ranking = mode==="literal" || exact || browse ? null : episodeParams(query,options.hints);
   const terms = ranking?.[0];
   // A ranked block covers offsets 0..20 plus a full page and one
   // continuation ID. Only bounded question searches rank ahead.
@@ -544,13 +548,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   if (serial) params.push("%"+serial[1].slice(-2)+serial[2]+"%",serial[1]);
   if (ranking) params.push(...ranking);
   if (multiple) params.push(per_episode);
-  const episodeSlot=selected ? params.push(selected) : null;
-  // Exact search needs the original quote. Skip the small-source FTS
-  // projection but keep its source predicate ($6) on the evidence table.
-  const keyword=unfilteredKeyword(options)
-    && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
-  const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact)
-    : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
+  const episodeSlot=selected && !browse ? params.push(selected) : null;
   // Exclude before the 512-candidate cutoff. Filtering returned hits can
   // leave the entire shortlist occupied by one already explored episode.
   const excluded=options.exclude_episode_ids;
@@ -560,6 +558,26 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
         and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
+  if (browse) {
+    // A bounded walk of one episode in the same order as context reads.
+    // Filter before paging. Neither timestamps nor roles imply adjacency.
+    params[0]=episode_id;
+    const page=`page as materialized (
+      select e.id,-row_number() over (order by e.start_offset,e.id) as score
+      from ${t.evidence} e where e.episode_id=$1::uuid
+        and ($6::uuid is null or exists (
+          select 1 from ${t.episodes} where id=$1::uuid and source_id=$6))
+        ${filters} and ${eligibleRole("e")}
+      order by e.start_offset,e.id limit $4 offset $5
+    )`;
+    return {params,prefix:"",page,block,skip,exact,terms};
+  }
+  // Exact search needs the original quote. Skip the small-source FTS
+  // projection but keep its source predicate ($6) on the evidence table.
+  const keyword=unfilteredKeyword(options)
+    && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
+  const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact)
+    : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
   // Pass the indexed fields through the shortlist instead of looking up
   // the same 512 rows again by ID. Literal search only needs ID and rank.
   // The trigram index covers only the first 2000 characters. Split by
@@ -690,7 +708,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(options.hints ? "Matches can come from related words alone. " : "") +
       (includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
-      (mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
+      (mode==="browse" ? "Visible passages in source order within one episode. Gaps are possible. Missing evidence is unknown."
+      : mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
       : multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
@@ -702,7 +721,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       // Use the same UTF-16 offsets as read_evidence, even after non-BMP text.
       const start=exact ? r.quote.indexOf(query) : 0;
       if (start<0) throw archiveError("unavailable");
-      const textOffset=start+query.length>4000 ? start : 0;
+      const textOffset=exact && start+query.length>4000 ? start : 0;
       return {...(includeContext ? citationContext(r,windows.get(r.slot),query,budget ? undefined : focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
         text:r.quote.slice(textOffset,textOffset+4000),...(exact && {text_offset:textOffset}),text_truncated:r.quote.length>4000,text_length:r.quote.length,
         speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
