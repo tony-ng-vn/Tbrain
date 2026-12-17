@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.1
+
+2026-12-16
+
+**Search**
+
+- Fill later embedding batches with distinct passages from the same episode.
+
 ## v0.67.0
 
 2026-12-16

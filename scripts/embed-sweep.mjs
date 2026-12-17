@@ -113,14 +113,22 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
       from unnest($1::uuid[], $2::text[], $3::text[]) v(id, vec, version)
       where t.id = v.id and t.embedding is null and t.xmin::text = v.version`,
     writeGuard: rows => [rows.map(r => r.version)],
-    batchEnd: (rows, start) => {
+    batchEnd: (rows, start, seen) => {
       // Keep single-row deadline checks in the last 100 ms.
-      if (maxDurationMs !== null && maxDurationMs - (now() - started) <= 100) return start + 1;
+      if (EMBED_BATCH_SIZE === 1 || (maxDurationMs !== null && maxDurationMs - (now() - started) <= 100)) return start + 1;
       const first = rows[start];
       const maxChars = Math.min(128, Math.max(16, first.quote.length * 2));
-      let end = start + 1;
-      while (end < rows.length && end - start < EMBED_BATCH_SIZE &&
-          rows[end].episode_id === first.episode_id && rows[end].quote.length <= maxChars) end++;
+      // Only distinct, uncached texts occupy model inputs. Repeated
+      // rows still count against the same page, row and write guards.
+      // Start every page with the same small checkpoint batch so the
+      // first write is quick and identical pages use identical padding.
+      const inputs = new Set();
+      let end = start;
+      do {
+        const text = rows[end++].quote;
+        if (!seen.has(text)) inputs.add(text);
+      } while ((start === 0 ? end : inputs.size) < EMBED_BATCH_SIZE && end < rows.length &&
+          rows[end].episode_id === first.episode_id && rows[end].quote.length <= maxChars);
       return end;
     },
     selectValues: selected ? [resolved.episodeId ?? resolved.scope.source_id] : [],
@@ -192,12 +200,12 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
         if (!await flush()) return filled;
         if (shouldStop()) break;
       }
-      const next = batchEnd(rows, i);
+      const episode = rows[i].episode_id;
+      const seen = byEpisode.get(episode) ?? new Map();
+      const next = batchEnd(rows, i, seen);
       const batch = rows.slice(i, next);
       const texts = batch.map(toText);
-      const episode = batch[0].episode_id;
       if (episode && !batch.every(row => row.episode_id === episode)) throw new Error("Mixed embedding episodes");
-      const seen = byEpisode.get(episode) ?? new Map();
       if (episode) byEpisode.set(episode, seen);
       const missing = [...new Set(texts)].filter(text => !seen.has(text));
       const vectors = missing.length ? await embed(missing) : [];
