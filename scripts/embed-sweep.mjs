@@ -144,13 +144,24 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
 
     // Shorter passages go first so a time-limited page can finish more work.
     rows.sort((a, b) => toText(a).length - toText(b).length);
+    // A page belongs to one invocation, with a fixed model, weight profile
+    // and text cap. Never reuse a previous page's vectors or mix episodes.
+    const byEpisode = new Map();
     const pageVectors = [];
     for (let i = 0; i < rows.length;) {
       if (shouldStop()) break;
       const next = batchEnd(rows, i);
-      const vectors = await embed(rows.slice(i, next).map(toText));
-      if (vectors.length !== next - i) throw new Error("Embedding count does not match batch size");
-      pageVectors.push(...vectors);
+      const batch = rows.slice(i, next);
+      const texts = batch.map(toText);
+      const episode = batch[0].episode_id;
+      if (episode && !batch.every(row => row.episode_id === episode)) throw new Error("Mixed embedding episodes");
+      const seen = byEpisode.get(episode) ?? new Map();
+      if (episode) byEpisode.set(episode, seen);
+      const missing = [...new Set(texts)].filter(text => !seen.has(text));
+      const vectors = missing.length ? await embed(missing) : [];
+      if (vectors.length !== missing.length) throw new Error("Embedding count does not match batch size");
+      missing.forEach((text, index) => seen.set(text, vectors[index]));
+      pageVectors.push(...texts.map(text => seen.get(text)));
       i = next;
     }
     if (!pageVectors.length) break;

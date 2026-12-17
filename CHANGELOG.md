@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.60.2
+
+2026-12-16
+
+**Tools**
+
+- Reuse exact passage embeddings within one episode on the current indexing page.
+
 ## v0.60.1
 
 2026-12-16
