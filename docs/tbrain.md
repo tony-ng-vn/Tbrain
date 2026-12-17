@@ -313,6 +313,16 @@ A lock timeout rolls back the affected schema.
 The same command reconciles counts and fills missing archive metadata after a restore.
 Readers without these tables or read privileges use the original queries.
 
+After installing the read projections, rehearse export paging with `BRAIN_SCHEMA=brain_dev npm run exports:migrate`.
+With separate production approval, `BRAIN_SCHEMA=public npm run exports:migrate -- --authorize-production` rehearses in `brain_dev` and then applies to `public`.
+The migration locks archive writes during backfill and cancels if lock acquisition takes over five seconds.
+It duplicates retained export text in indexed chunks of up to 8192 UTF-8 bytes, increasing storage, backup size and import work.
+Page offsets still count UTF-16 units.
+Missing pages fall back to the retained source and rerunning the migration fills gaps.
+If the hosted role `tbrain_hosted_v1` exists, the production step requires SELECT on all seven source tables with row security disabled.
+It grants only SELECT on the four read projections and export pages in `public`.
+It grants no sandbox access.
+
 An unchanged graph checks a single version that changes in the same transaction as a graph edit.
 The first or changed snapshot still reads the graph.
 The version row and count rows can serialize concurrent writes.

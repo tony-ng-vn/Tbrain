@@ -96,9 +96,11 @@ test("session reconciliation commits evidence and checkpoints without duplicatin
     assert.equal((await run("sync-session", packet(source.id, key, turns, 8))).evidence_count, 0);
     const lookup = keys => listSessionCheckpoints(db.client, "brain_dev", source.id, keys);
     assert.deepEqual(await lookup([]), []);
-    const rows = await lookup([key, "missing"]);
+    const rows = await lookup([key, "missing", key]);
     assert.deepEqual(rows.map(row => [row.session_key, row.file_mtime_ms]), [[key, 8]]);
-    assert.ok((await lookup()).length > 1);
+    const all = await lookup();
+    assert.ok(all.length > 1);
+    assert.deepEqual(await lookup(all.map(row => row.session_key).reverse()), all);
   });
 
   await t.test("source exclusions cover earlier context at the write boundary", async () => {

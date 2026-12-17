@@ -48,9 +48,10 @@ test("resident source reads reuse text only after checking current storage", asy
   await db.client.query("insert into brain_dev.sources(id,kind,label) values($1,'test','Cache test')", [source]);
   await db.client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,$3)", [episode, source, original]);
   let unavailable = false;
-  const transfers = [];
+  const transfers = [], queries = [];
   const pool = { close: async () => {}, withClient: fn => fn({ query: async (...args) => {
     if (unavailable) throw new Error("database unavailable");
+    queries.push(args[0]);
     const result = await db.client.query(...args);
     transfers.push(Buffer.byteLength(JSON.stringify(result.rows)));
     return result;
@@ -85,9 +86,16 @@ test("resident source reads reuse text only after checking current storage", asy
   await t.test("provided source exports retain their exact text and provenance", async () => {
     const packet = fixture({ source_id: source });
     packet.coverage.kind = "source_export";
-    packet.original = { text: original, media_type: "text/plain" };
+    packet.original = { text: original, media_type: "application/jsonl" };
     const receipt = await importTransfer(db.client, "brain_dev", packet, { authorized: true, allowedSourceIds: [source] });
-    const first = await read(79, receipt.id), next = await read(159, receipt.id);
+    const first = await read(79, receipt.id);
+    await db.client.query("update brain_dev.sources set label='Updated' where id=$1", [source]);
+    const calls = queries.length;
+    const next = await read(159, receipt.id);
+    assert.equal(queries.length, calls + 1);
+    assert.doesNotMatch(queries.at(-1), /bundle|sha256/i);
+    assert.equal(next.source.label, "Updated");
+    assert.equal(next.media_type, "application/jsonl");
     assert.equal(first.origin, "provided_source_export");
     assert.equal(first.text, original.slice(79, 159));
     assert.equal(next.text, original.slice(159, 239));

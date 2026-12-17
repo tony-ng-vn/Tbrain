@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.70.6",
+  "version": "0.70.7",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "session:migrate": "node scripts/session-migrate.mjs",
     "recall:migrate": "node scripts/recall-migrate.mjs",
     "pages:migrate": "node scripts/page-indexes-migrate.mjs",
+    "exports:migrate": "node scripts/export-pages-migrate.mjs",
     "scale:migrate": "node scripts/scale-migrate.mjs",
     "clippings:sweep": "node scripts/sweep-clippings.mjs",
     "watch:sweep": "node scripts/sweep-watch-items.mjs",

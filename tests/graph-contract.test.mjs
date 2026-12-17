@@ -248,3 +248,13 @@ test("unchanged graph reads return no JSON and visible changes invalidate the ve
   await client.query("rollback to prior");
   assert.equal((await run(tag)).status, 304);
 });
+
+test("a one-sided append never inspects the unchanged graph array", async () => {
+  const { reuseGraph } = await import("../lib/graph-client.ts");
+  const stable = [{ get id() { assert.fail("revisited an unchanged graph item"); } }];
+  for (const field of ["nodes", "edges"]) {
+    const before = { nodes: [], edges: [], [field]: stable };
+    const next = { nodes: [{ id: "new" }], edges: [{ id: "new" }], [field]: stable };
+    assert.equal(reuseGraph(before, next)[field], stable);
+  }
+});

@@ -4,6 +4,27 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.7
+
+2026-12-16
+
+**Map**
+
+- Skip rescanning the unchanged half of a graph update.
+
+**Data**
+
+- Add optional indexed pages for retained exports and let the hosted reader use five projections after checking source access.
+
+**API**
+
+- Read only the requested portion of a paged export on hosted requests and validate local cache hits against the stored digest.
+- Filter impossible speakers before ranking archive searches while retaining provenance checks.
+
+**Tools**
+
+- Look up the latest session checkpoint for each requested key directly.
+
 ## v0.70.6
 
 2026-12-16
