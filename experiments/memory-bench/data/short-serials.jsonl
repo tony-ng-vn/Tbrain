@@ -1,0 +1,10 @@
+{"kind":"topic","reverse":false,"pairs":20,"checked":800,"faster":10,"before":{"median":227.227,"p95":881.156},"after":{"median":17.98,"p95":807.616}}
+{"kind":"track","reverse":false,"pairs":20,"checked":800,"faster":17,"before":{"median":86.18,"p95":188.263},"after":{"median":11.124,"p95":106.49}}
+{"kind":"case","reverse":false,"pairs":20,"checked":800,"faster":20,"before":{"median":60.036,"p95":69.378},"after":{"median":5.975,"p95":15.13}}
+{"kind":"item","reverse":false,"pairs":20,"checked":20,"faster":10,"before":{"median":5.517,"p95":10.068},"after":{"median":5.593,"p95":9.377}}
+{"kind":"topic","reverse":true,"pairs":20,"checked":800,"faster":20,"before":{"median":101.226,"p95":105.714},"after":{"median":14.012,"p95":25.813}}
+{"kind":"track","reverse":true,"pairs":20,"checked":800,"faster":20,"before":{"median":87.051,"p95":88.049},"after":{"median":6.571,"p95":7.925}}
+{"kind":"case","reverse":true,"pairs":20,"checked":800,"faster":20,"before":{"median":60.811,"p95":62.417},"after":{"median":6.071,"p95":6.706}}
+{"kind":"item","reverse":true,"pairs":20,"checked":20,"faster":11,"before":{"median":5.56,"p95":5.737},"after":{"median":5.567,"p95":5.711}}
+{"kind":"public","reverse":false,"pairs":24,"checked":34,"faster":2,"before":{"median":19.239,"p95":21.391},"after":{"median":19.57,"p95":21.213}}
+{"kind":"public","reverse":true,"pairs":24,"checked":34,"faster":5,"before":{"median":20.627,"p95":22.729},"after":{"median":21.398,"p95":24.397}}

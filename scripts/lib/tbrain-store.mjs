@@ -525,7 +525,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const selected=episode_id ? [episode_id] : options.episode_ids
     && [...new Set(options.episode_ids.map(id=>id.toLowerCase()))];
   const serial=exact && !selected && !source_id && !role && !from && !until
-    && /^([A-Za-z]{3,})([0-9]{6,})$/.exec(query);
+    && /^([A-Za-z]{3,})([0-9]{3,})$/.exec(query);
   if (exact && !selected) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
   if (serial) params.push("%"+serial[1].slice(-2)+serial[2]+"%",serial[1]);
   if (ranking) params.push(...ranking);
@@ -572,13 +572,17 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     // Only skip a common prefix if a bounded sample also suggests the
     // suffix is rare. Keep separate, constant LIKE patterns so PostgreSQL
     // can plan both index scans. Both paths check the full $1 with strpos.
+    // For three digits the five-character pattern can make PostgreSQL
+    // scan UUIDs in page order. Keep the outer sort and limit above the
+    // suffix lookup so the trigram index can narrow the candidates first.
+    const narrow=branch("(select narrow from probe) and "+short+"$9");
     return `with probe as materialized (
         select count(*) filter (where strpos(quote,$10)>0)>=4
           and count(*) filter (where quote like $9)=0 as narrow
         from (select quote,sender_deleted_at,redaction_reason from ${table} limit 64) sample
         where sender_deleted_at is null and redaction_reason is null and octet_length(quote)<=2000
       )
-      ${branch("(select narrow from probe) and "+short+"$9")}
+      ${serial[2].length===3 ? `(${narrow} offset 0)` : narrow}
       union all ${branch("not (select narrow from probe) and "+full)}
       union all ${long} ${order}`;
   }) : scan((table,condition,vector="e.fts")=>`
