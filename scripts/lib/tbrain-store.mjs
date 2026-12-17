@@ -1,5 +1,5 @@
-import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, WIDE_BRIEF_DEPTH, rerankArchive, rerankBrief } from "./archive-rerank.mjs";
+import { EMBEDDING_DIM } from "./embedding-config.mjs";
+import { modelFree, optionalQueryVector } from "./runtime-profile.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
@@ -535,8 +535,8 @@ function oneEpisode(t,slot,exact) {
   return {prefix,scan:read=>read("episode_passages","")};
 }
 
-export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
-  const options=z.object(localArchiveSearchShape).parse(input);
+export async function searchArchive(client, schema, input, { cache = null, embedQuery = optionalQueryVector, scorePassages, exclusive=false } = {}) {
+  const options=(modelFree ? z.strictObject(archiveSearchShape) : z.object(localArchiveSearchShape)).parse(input);
   const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode,deep=false,rerank=deep,brief=false,contextual=deep,focus}=options;
   const context=focus ? 12 : options.context??0;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
@@ -556,6 +556,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
+  const { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion,
+    QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, WIDE_BRIEF_DEPTH, rerankArchive, rerankBrief
+  } = brief || contextual || rerank ? await import("./archive-rerank.mjs") : {};
   const events = rerank && !brief && !contextual && eventQuestion(query,ranking[2]);
   // This preference outlives the model window. Keep it in the cache key
   // even when stop-word removal leaves the same terms and intent.

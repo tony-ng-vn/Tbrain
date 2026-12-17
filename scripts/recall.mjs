@@ -40,7 +40,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { projectedRead, completeCounts } from "./lib/read-projection.mjs";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
+import { NODE_EMBEDDING_CONFIG } from "./lib/embedding-config.mjs";
+import { modelFree, optionalQueryVector } from "./lib/runtime-profile.mjs";
 import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
 import { retrievalDefaults as cfg } from "./lib/retrieval/config.mjs";
 import { STOPWORDS, tokenize, stem } from "./lib/retrieval/text.mjs";
@@ -1187,7 +1188,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
  * CLI's job alone, never this function's.
  */
 export async function recall(question, options = {}) {
-  const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = embedQueryCached } = options;
+  const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = optionalQueryVector } = options;
   const scope = parseRecallScope(options);
   // Only fixture tests with their own sandbox client may inspect the ranker.
   const inspect = schema === "brain_dev" && process.env.NODE_TEST_CONTEXT ? options.inspectRanking : undefined;
@@ -1260,7 +1261,7 @@ async function main() {
   } finally {
     // The one place the model is torn down. A resident caller keeps it loaded
     // for the next question; this process is about to exit anyway.
-    await disposeEmbeddingModel();
+    if (!modelFree) await (await import("./lib/embeddings.mjs")).disposeEmbeddingModel();
   }
 }
 

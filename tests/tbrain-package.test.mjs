@@ -18,6 +18,18 @@ test("standalone package omits model dependencies and exposes only model-free se
   assert.equal(manifest.devDependencies,undefined);
   assert.equal(manifest.private,true);
   assert.equal(manifest.tbrainModelFree,true);
+  const lock=JSON.parse(readFileSync(join(dir,"package-lock.json")));
+  assert.deepEqual(lock.packages[""].dependencies,manifest.dependencies);
+  const rootLock=JSON.parse(readFileSync("package-lock.json"));
+  for (const [name,entry] of Object.entries(lock.packages)) {
+    if (!name) continue;
+    assert.doesNotMatch(name,/onnxruntime|@huggingface|node_modules\/next$/);
+    assert.equal(entry.integrity,rootLock.packages[name].integrity);
+  }
+  const libraries=readdirSync(join(dir,"scripts/lib"));
+  for (const name of ["embeddings","archive-rerank","archive-workers","inference-options","additive-migration","agent-launcher"]) {
+    assert.ok(!libraries.includes(name+".mjs"),name);
+  }
   // Reuse the CI dependencies for schema checks. A separate clean install
   // exercises the packaged lock without a parent node_modules directory.
   symlinkSync(resolve("node_modules"),join(dir,"node_modules"),"junction");

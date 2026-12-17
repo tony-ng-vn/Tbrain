@@ -278,8 +278,8 @@ A broad query can still rank many rows before the cutoff and a single long conve
 ### Standalone CLI and MCP without local models
 
 Use a clean Git checkout and a new directory outside the repository.
-The packaging command needs only Node and Git.
-It copies the current working copies of the tracked JavaScript library modules, five entry files and the repository lock.
+The packaging command needs Node, npm and Git.
+It copies an explicit list of tracked runtime files from the working tree and prunes a copy of the repository lock offline with install scripts disabled.
 It creates a private package manifest and refuses to overwrite an existing directory.
 Review local code changes before building.
 It does not copy credentials, configuration files, stored records, weights or the web application.
@@ -299,16 +299,16 @@ Use the full checkout for setup and migrations.
 The package is for the portable CLI and Tbrain stdio server only.
 
 The four direct dependencies are the MCP SDK, pg, Zod and chrono-node.
-The shared lock still lists application and inference dependencies.
-The standalone manifest leaves them out of the installed tree.
+The standalone files and lock omit the embedding engine, reranker, worker code and inference dependencies.
+Index status still reads the configuration needed to describe existing stored vectors.
+The full checkout retains the original semantic modes and index maintenance tools.
 Both entry points offer literal, exact and episode searches.
 Recall uses text without requesting a query embedding.
 Capture and memory writes still require their original permissions.
-The full installation keeps its optional semantic tools.
 
 A clean local install on 2026-12-17 installed 110 packages and used 37 MiB for node_modules.
 This includes neither the database nor Node.
-A synthetic CLI and MCP test searched an exact identifier, read adjacent evidence and refined by speaker and source.
+A synthetic CLI and MCP test searched an exact identifier, read adjacent evidence and refined by speaker, source and episode.
 A separate stdio test exercised authorized capture, retries, receipt readback and node recall.
 Neither test required a model download.
 To repeat them against disposable local databases, set `DATABASE_URL_DEV` and run the following from the standalone directory with `repo` set to the absolute checkout path and test dependencies installed in that checkout.

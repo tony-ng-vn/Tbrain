@@ -16,6 +16,7 @@ Changes to Tbrain.
 **Tools**
 
 - Accept --episode-id in the CLI and episode_id in the archive search tool.
+- Leave inference modules, unused helpers and unrelated lock entries out of the standalone CLI and MCP package.
 
 **Docs**
 
