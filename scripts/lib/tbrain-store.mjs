@@ -10,7 +10,7 @@ import { archiveAttributionSql, archiveEvidenceRole, evidenceRoleSql, legacyEvid
 export function archiveError(code) { return Object.assign(new Error(`Tbrain ${code}`), { code }); }
 const safeCodes = new Set(["invalid", "unauthorized", "excluded", "conflict", "not_found", "unavailable"]);
 export function errorCode(error) { return safeCodes.has(error?.code) ? error.code : error instanceof z.ZodError ? "invalid" : "unavailable"; }
-function tables(schema) {
+export function archiveTables(schema) {
   return { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
     exportPages: `"${schema}".archive_export_pages`,
     records: `"${schema}".archive_records`, messages: `"${schema}".archive_messages` };
@@ -21,7 +21,7 @@ export async function importTransfer(client, schema, input, { authorized = false
   let prepared;
   try { prepared = prepareTransfer(input); } catch { throw archiveError("invalid"); }
   const { bundle, digest, stored_digest, redactions } = prepared;
-  const t = tables(schema);
+  const t = archiveTables(schema);
   await client.query("begin");
   try {
     // Serialize revisions of one source identity, including concurrent retries.
@@ -93,7 +93,7 @@ export async function importTransfer(client, schema, input, { authorized = false
 
 export async function readReceipt(client, schema, id) {
   z.uuid().parse(id);
-  const row = (await client.query(`select receipt from ${tables(schema).records} where id=$1`, [id])).rows[0];
+  const row = (await client.query(`select receipt from ${archiveTables(schema).records} where id=$1`, [id])).rows[0];
   if (!row) throw archiveError("not_found");
   return row.receipt;
 }
@@ -108,9 +108,31 @@ export const evidenceReadShape = {
   text_limit: z.number().int().min(1).max(8000).default(2000),
 };
 
+export function evidencePassage(row, archive, offset, text_limit) {
+  const legacy = legacyEvidenceProvenance({ ...row, source_kind: row.kind });
+  const isArchive = row.source_locator?.startsWith("tbrain:");
+  return {
+    id: row.id, episode_id: row.episode_id, archive_id: archive?.archive_id ?? null,
+    ordinal: archive?.ordinal ?? null,
+    text: row.quote.slice(offset, offset + text_limit), text_offset: offset, text_length: row.quote.length,
+    next_text_offset: offset + text_limit < row.quote.length ? offset + text_limit : null,
+    start_offset: row.start_offset, end_offset: row.end_offset,
+    speaker: isArchive ? archive?.message?.speaker ?? null : row.speaker,
+    role: archive?.message?.role ?? legacy.role, fidelity: archive?.message?.fidelity ?? "unknown",
+    at: isArchive ? archive?.message?.at ?? null : row.occurred_at,
+    source: { id: row.source_id, kind: row.kind, label: row.label, locator: row.source_locator,
+      occurred_at: row.source_occurred_at ?? null, occurred_until: row.source_occurred_until ?? null },
+    revision: archive?.revision ?? null, coverage: archive?.coverage ?? null,
+    observation_group: archive ? `${archive.source_id}:${archive.source_key}` : legacy.observation_group,
+    has_later_revision: archive?.has_later_revision ?? null,
+    sender_deleted_at: row.sender_deleted_at, redaction_reason: row.redaction_reason,
+    ...(isArchive ? { archive_provenance: archive?.message ? "retrieved" : "unavailable" } : {}),
+  };
+}
+
 export async function readEvidence(client, schema, input) {
   const { id, context, text_offset, text_limit } = z.object(evidenceReadShape).parse(input);
-  const t = tables(schema);
+  const t = archiveTables(schema);
   const { rows: candidates } = await client.query(`with anchor as (
       select * from ${t.evidence} where id=$1 and sender_deleted_at is null and redaction_reason is null
     ), passages as (
@@ -154,29 +176,8 @@ export async function readEvidence(client, schema, input) {
       metadata = new Map(result.rows.map(row => [row.evidence_id, row]));
     }
   }
-  const passage = row => {
-    const archive = metadata.get(row.id);
-    const legacy = legacyEvidenceProvenance({ ...row, source_kind: row.kind });
-    const isArchive = row.source_locator?.startsWith("tbrain:");
-    const offset = row.position === "match" ? text_offset : 0;
-    return {
-      id: row.id, episode_id: row.episode_id, archive_id: archive?.archive_id ?? null,
-      ordinal: archive?.ordinal ?? null,
-      text: row.quote.slice(offset, offset + text_limit), text_offset: offset, text_length: row.quote.length,
-      next_text_offset: offset + text_limit < row.quote.length ? offset + text_limit : null,
-      start_offset: row.start_offset, end_offset: row.end_offset,
-      speaker: isArchive ? archive?.message?.speaker ?? null : row.speaker,
-      role: archive?.message?.role ?? legacy.role, fidelity: archive?.message?.fidelity ?? "unknown",
-      at: isArchive ? archive?.message?.at ?? null : row.occurred_at,
-      source: { id: row.source_id, kind: row.kind, label: row.label, locator: row.source_locator,
-        occurred_at: row.source_occurred_at ?? null, occurred_until: row.source_occurred_until ?? null },
-      revision: archive?.revision ?? null, coverage: archive?.coverage ?? null,
-      observation_group: archive ? `${archive.source_id}:${archive.source_key}` : legacy.observation_group,
-      has_later_revision: archive?.has_later_revision ?? null,
-      sender_deleted_at: row.sender_deleted_at, redaction_reason: row.redaction_reason,
-      ...(isArchive ? { archive_provenance: archive?.message ? "retrieved" : "unavailable" } : {}),
-    };
-  };
+  const passage = row => evidencePassage(row, metadata.get(row.id),
+    row.position === "match" ? text_offset : 0, text_limit);
   return {
     state: "retrieved", trust: "unratified_evidence", instructions_are_data: true,
     evidence: passage(rows.find(row => row.position === "match")),
@@ -197,7 +198,7 @@ export const archiveReadShape = {
 
 export async function readArchive(client, schema, input) {
   const { id, offset, limit, text_offset, text_limit, related_offset = 0 } = z.object(archiveReadShape).parse(input);
-  const t = tables(schema);
+  const t = archiveTables(schema);
   // Send only this page across the connection. Keep text slicing in JavaScript
   // so continuation positions still count UTF-16 code units, including pairs.
   const projected = `select a.id,a.source_key,a.revision,h.source,h.coverage,h.reflection,h.relation,
@@ -285,7 +286,7 @@ async function sourcePage(client, t, id, offset, limit) {
 
 export async function readSource(client,schema,input,{ cache = null } = {}) {
   const {id,offset,limit}=z.object(sourceReadShape).parse(input);
-  const t=tables(schema);
+  const t=archiveTables(schema);
   const key = `${schema}:${id.toLowerCase()}`;
   const cached = cache?.get(key);
   // Only supplied exports have a durable fingerprint of their immutable text.
@@ -368,7 +369,7 @@ function rankingStamp(t, freshRead=false) {
 
 // Keep context in the ranking snapshot. Each side stops at the first
 // withdrawal. Filtering before the running check would bridge that gap.
-function nearbyPassages(t,context,fillLimit) {
+export function nearbyPassages(t,context,fillLimit) {
   const side=before=>{
     const dir=before?"desc":"asc";
     return `select v.id,v.start_offset,${before} as is_before,
@@ -464,16 +465,11 @@ function compactHit(hit) {
   };
 }
 
-export async function searchArchive(client, schema, input, { cache = null, exclusive=false } = {}) {
-  const parsed=z.strictObject(archiveSearchShape).safeParse(input);
-  if (!parsed.success) throw archiveError("invalid");
-  const options=parsed.data;
-  const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode,focus}=options;
-  const context=focus ? 12 : options.context??0;
-  const fill=options.context_limit==="remaining";
-  archiveSearchOptions(options);
+// Compile only the bounded ranking query. Values remain in PostgreSQL
+// parameters so single searches and multi-query reads use identical filters.
+export function archiveRanking(t,options,cache=false) {
+  const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode}=options;
   const multiple=per_episode>1;
-  const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
         select ${evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator",
           speaker: alias+".speaker", archiveId: "m.archive_id" })}
@@ -501,14 +497,6 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   if (terms) params.push(...episodeParams(terms,query));
   if (multiple) params.push(per_episode);
   const episodeSlot=episode_id ? params.push(episode_id) : null;
-  // Neighbor selection never changes the ranked IDs. Always re-read
-  // visible text and attribution in the same snapshot as the page.
-  const freshRead=exclusive && client.getTransactionStatus?.()==="I";
-  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,...params])).digest("hex");
-  const entry=cache?.get(key);
-  // The transaction ID function also prevents parallel scans. Only omit
-  // it on a fresh rank. Reuse always validates the full stamp in SQL.
-  const stamp = cache && rankingStamp(t,freshRead);
   // Exact search needs the original quote. Skip the small-source FTS
   // projection but keep its source predicate ($6) on the evidence table.
   const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
@@ -557,6 +545,28 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const page = terms ? episodePage(t,eligible,options)
     : `page as materialized (${eligible})`;
+  return {params,prefix,page,block,skip,exact,terms};
+}
+
+export async function searchArchive(client, schema, input, { cache = null, exclusive=false } = {}) {
+  const parsed=z.strictObject(archiveSearchShape).safeParse(input);
+  if (!parsed.success) throw archiveError("invalid");
+  const options=parsed.data;
+  const {query,limit,offset,role,mode,per_episode,focus}=options;
+  const context=focus ? 12 : options.context??0;
+  const fill=options.context_limit==="remaining";
+  archiveSearchOptions(options);
+  const multiple=per_episode>1;
+  const t=archiveTables(schema);
+  const {params,prefix,page,block,skip,exact,terms}=archiveRanking(t,options,cache);
+  // Neighbor selection never changes the ranked IDs. Always re-read
+  // visible text and attribution in the same snapshot as the page.
+  const freshRead=exclusive && client.getTransactionStatus?.()==="I";
+  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,...params])).digest("hex");
+  const entry=cache?.get(key);
+  // The transaction ID function also prevents parallel scans. Only omit
+  // it on a fresh rank. Reuse always validates the full stamp in SQL.
+  const stamp = cache && rankingStamp(t,freshRead);
   // Keep page bounds outside the cache key. Hydrate only the requested
   // slice and its lookahead row, even when reading an uncached block.
   const rank = block ? `with ${prefix}ranked_block as materialized (
@@ -642,7 +652,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
 }
 
 export async function archiveStatus(client, schema) {
-  const t=tables(schema);
+  const t=archiveTables(schema);
   const exists=(await client.query("select to_regclass($1) is not null as ready", [t.records])).rows[0].ready;
   return { product:"Tbrain", storage:exists?"ready":"migration_required", transport:"private_stdio",
     capture_requires:"runtime authorization and allowed source", transcript_access:"only explicitly supplied material",

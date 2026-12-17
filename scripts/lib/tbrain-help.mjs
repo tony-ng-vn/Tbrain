@@ -3,7 +3,14 @@ import { transferSchema } from "./tbrain-transfer.mjs";
 import { outcomeReportSchema } from "./operation-feedback.mjs";
 import { archiveSearchShape, evidenceReadShape, sourceReadShape } from "./tbrain-store.mjs";
 
+import { explorationShape } from "./archive-explore.mjs";
+
 const commands = {
+  explore: {
+    usage: "explore FILE|-",
+    note: "Supply JSON from a file or stdin with searches, reads or both. Each page indexes passages from zero. Read selected IDs and refine by episode_id on the next call.",
+    schema: z.strictObject(explorationShape),
+  },
   "index-status": {
     usage: "index-status [--source-id UUID | --receipt-id UUID]",
     note: "Count stored evidence for a source_id or receipt_id, or all evidence and approved nodes. Counts include stored rows, not just visible search matches.",

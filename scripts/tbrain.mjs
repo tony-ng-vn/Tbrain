@@ -6,10 +6,12 @@ import { inspectTransfer, MAX_TRANSFER_BYTES, digest } from "./lib/tbrain-transf
 import { z } from "zod";
 import { loadEnvLocal, makeClient, schemaTables, importArchive } from "./brain.mjs";
 import { archiveSearchShape, archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchOptions, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
+import { exploreArchive, parseExploration } from "./lib/archive-explore.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
   const [command, value, ...rest] = args;
+  if (command === "explore" && value && !rest.length) return { command, value };
   if (command === "index-status") return { command, options: index.parseIndexArgs(args.slice(1)) };
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
@@ -111,6 +113,25 @@ async function importFile(input, authorize) {
   });
 }
 
+async function explorationInput(file) {
+  const max=128*1024;
+  try {
+    if (file!=="-") {
+      const info=statSync(file);
+      if (!info.isFile() || info.size>max) throw archiveError("invalid");
+      return parseExploration(JSON.parse(readFileSync(file,"utf8")));
+    }
+    const chunks=[];
+    let bytes=0;
+    for await (const chunk of process.stdin) {
+      bytes+=chunk.length;
+      if (bytes>max) throw archiveError("invalid");
+      chunks.push(chunk);
+    }
+    return parseExploration(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  } catch { throw archiveError("invalid"); }
+}
+
 async function main() {
   const help = portableHelp(process.argv.slice(2));
   if (help) return help;
@@ -118,6 +139,7 @@ async function main() {
     return traceCommand(process.argv.slice(2), operationContext.getStore().journal);
   }
   const { command, value, options } = parseArgs(process.argv.slice(2));
+  const exploration=command==="explore" ? await explorationInput(value) : null;
   if (["validate", "import"].includes(command)) {
     let input;
     try {
@@ -146,6 +168,7 @@ async function main() {
     if(command==="receipt") return await readReceipt(client,schema,value);
     if(command==="source") return await readSource(client,schema,{id:value,...options});
     if(command==="evidence") return await readEvidence(client,schema,{id:value,...options});
+    if(exploration) return await exploreArchive(client,schema,exploration);
     if(command==="search") return await searchArchive(client,schema,{query:value,...options},{exclusive:true});
     if(command==="export" || command==="verify") {
       const receipt=await readReceipt(client,schema,value);

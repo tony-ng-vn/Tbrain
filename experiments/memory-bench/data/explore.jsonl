@@ -1,0 +1,2 @@
+{"fixture":"10M-scoped","groups":12,"hits":384,"opens":96,"faster":11,"serial":{"p50_ms":27.95,"p95_ms":63.83,"calls":192,"sql":192,"searchBytes":242648,"bytes":701690},"batch":{"p50_ms":18.13,"p95_ms":24.34,"calls":24,"sql":24,"searchBytes":205832,"bytes":659342}}
+{"fixture":"LoCoMo","groups":33,"hits":1050,"opens":264,"faster":33,"serial":{"p50_ms":30.02,"p95_ms":38.74,"calls":528,"sql":528,"searchBytes":990286,"bytes":2366609},"batch":{"p50_ms":22.15,"p95_ms":31.52,"calls":66,"sql":66,"searchBytes":707826,"bytes":2068936}}

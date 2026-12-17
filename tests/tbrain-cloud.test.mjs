@@ -21,7 +21,7 @@ test("remote MCP checks the hashed key before discovery and isolates capture gra
   assert.equal((await invoke(token,"https://other.example")).status,401);
   for (capture of [false,true]) {
     const tools = (await (await invoke(token)).json()).result.tools.map(tool=>tool.name);
-    assert.ok(tools.includes("recall") && tools.includes("search_archive"));
+    assert.ok(tools.includes("recall") && tools.includes("search_archive") && tools.includes("explore_archive"));
     assert.equal(tools.includes("archive_day"),capture);
     assert.ok(!tools.includes("remember") && !tools.includes("mark_complete"));
   }

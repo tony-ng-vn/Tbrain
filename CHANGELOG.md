@@ -4,6 +4,20 @@ Changes to Tbrain.
 
 ---
 
+## v0.131.0
+
+2026-12-17
+
+**API**
+
+- Search up to eight leads and open up to ten cited passages with `explore_archive`.
+  Each query keeps its own filters, ranking and next page.
+  The existing single-search and read tools stay available.
+
+**Tools**
+
+- Use `tbrain explore FILE` or pipe a JSON request to `tbrain explore -` for the same read-only workflow.
+
 ## v0.130.1
 
 2026-12-17

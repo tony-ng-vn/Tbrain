@@ -8,7 +8,7 @@ const transfer = fixture();
 const source = transfer.source_id;
 const id = "22222222-2222-4222-8222-222222222222";
 const config = { allowCapture: true, allowedSourceIds: [source] };
-const reads = ["get_node", "index_status", "prepare_capture", "read_archive", "read_evidence", "read_receipt",
+const reads = ["explore_archive", "get_node", "index_status", "prepare_capture", "read_archive", "read_evidence", "read_receipt",
   "read_source", "recall", "search_archive", "status", "transfer_format", "validate_transfer"];
 const echo = input => input;
 
