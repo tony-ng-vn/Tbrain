@@ -18,48 +18,77 @@ const model = "Xenova/ms-marco-MiniLM-L-6-v2";
 const revision = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
 let runtime, idle, active = 0;
 
-async function load() {
+export async function loadReranker(workerSetting=process.env.TBRAIN_RERANK_WORKERS) {
   const { AutoTokenizer, AutoModelForSequenceClassification } = await import("@huggingface/transformers");
   const options = { revision, cache_dir:join(homedir(),".fuzzy-brain","models") };
   const tokenizer = await AutoTokenizer.from_pretrained(model,options);
   const network = await AutoModelForSequenceClassification.from_pretrained(model,{
     ...options,dtype:"q8",session_options:{intraOpNumThreads:2,interOpNumThreads:1},
   });
-  return {tokenizer,network};
+  // Only use a model already loaded by the pinned Transformers runtime.
+  // Missing cache files and worker failures use the same local session.
+  let workers=[];
+  if (workerSetting) {
+    const {createWorkers,workerCount}=await import("./archive-workers.mjs");
+    workers=createWorkers(workerCount(workerSetting),
+      join(options.cache_dir,model,revision,"onnx","model_quantized.onnx"));
+  }
+  return {tokenizer,network,workers};
 }
 
 async function scoreLocalPassages(query,texts) {
   clearTimeout(idle);
   active++;
   try {
-    runtime ??= load().catch(error=>{ runtime=undefined; throw error; });
-    const {tokenizer,network} = await runtime;
-    const scores = [];
-    // Fixed batches also keep quantization independent of page boundaries.
-    for (let i=0;i<texts.length;i+=5) {
-      const batch = texts.slice(i,i+5);
-      const inputs = tokenizer(batch.map(()=>query),{
-        text_pair:batch,padding:true,truncation:true,max_length:192,
-      });
-      let output;
-      try {
-        output = await network(inputs);
-        scores.push(...output.logits.data);
-      } finally {
-        for (const tensor of [...Object.values(inputs),...Object.values(output ?? {})]) tensor.dispose?.();
-      }
-    }
-    return scores;
+    runtime ??= loadReranker().catch(error=>{ runtime=undefined; throw error; });
+    return await scoreBatches(await runtime,query,texts);
   } finally {
     if (--active===0 && runtime) {
       idle = setTimeout(()=>{
         const previous = runtime;
         runtime = undefined;
-        previous.then(({network})=>network.dispose()).catch(()=>{});
+        previous.then(({network,workers})=>{
+          for (const worker of workers) worker.close();
+          return network.dispose();
+        }).catch(()=>{});
       },300_000);
       idle.unref();
     }
   }
+}
+
+// Preserve the five-passage batches. Moving even one pair between batches
+// can change quantized scores. Wait for sibling cleanup before releasing
+// the shared model on a failure.
+export async function scoreBatches({tokenizer,network,workers},query,texts) {
+  const score=async (batch,worker)=>{
+    const inputs=tokenizer(batch.map(()=>query),{
+      text_pair:batch,padding:true,truncation:true,max_length:192,
+    });
+    let output;
+    try {
+      if (worker) {
+        const result=await worker(inputs);
+        if (Array.isArray(result) && result.length===batch.length && result.every(Number.isFinite)) return result;
+      }
+      output=await network(inputs);
+      return Array.from(output.logits.data);
+    } finally {
+      for (const tensor of [...Object.values(inputs),...Object.values(output ?? {})]) tensor.dispose?.();
+    }
+  };
+  const scores=[];
+  for (let i=0;i<texts.length;) {
+    const group=[];
+    for (let lane=0;lane<=workers.length && i<texts.length;lane++,i+=5) {
+      group.push(score(texts.slice(i,i+5),i+5<texts.length ? workers[lane] : null));
+    }
+    for (const result of await Promise.allSettled(group)) {
+      if (result.status==="rejected") throw result.reason;
+      scores.push(...result.value);
+    }
+  }
+  return scores;
 }
 
 function checkScores(logits,length) {
