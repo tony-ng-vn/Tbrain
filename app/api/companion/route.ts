@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { buildSystemPrompt, readCompanionContext, runCompanionTurn } from "@/lib/companion";
+import { buildSystemPrompt, readCompanionContext, runCompanionTurn, type CompanionTiming } from "@/lib/companion";
 
 // A single turn is one paste at most; anything past this is a mistake or an
 // accident, and it would be paid for on every later turn in the session.
@@ -36,6 +36,7 @@ async function loadStyleGuide(): Promise<string> {
 // preflight that a page on another origin cannot pass, so no site open in
 // another tab can drive this.
 export async function POST(request: Request) {
+  const started = process.env.TBRAIN_TIMING === "1" ? performance.now() : null;
   if (request.headers.get("x-fuzzy-brain-companion") !== "1") {
     return NextResponse.json({ error: "missing required companion header" }, { status: 403 });
   }
@@ -63,15 +64,22 @@ export async function POST(request: Request) {
   const resumeId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : null;
 
   const style = resumeId ? "" : await loadStyleGuide();
+  const timing: CompanionTiming | undefined = started === null ? undefined : {};
   const result = await runCompanionTurn({ message, sessionId: resumeId }, {
+    timing,
     systemPrompt: () => buildSystemPrompt(style),
     context: text => readCompanionContext(pool, text),
   });
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.busy ? 409 : result.unavailable ? 503 : 502 });
+  const response = result.ok
+    ? NextResponse.json({ reply: result.reply, drafts: result.drafts, sessionId: result.sessionId })
+    : NextResponse.json({ error: result.error }, { status: result.busy ? 409 : result.unavailable ? 503 : 502 });
+  if (timing && started !== null) {
+    // Fixed metric names and elapsed milliseconds only. Omit stages that did not run.
+    const requestMs = performance.now() - started - (timing.context ?? 0) - (timing.provider ?? 0);
+    const values = [`request;dur=${Math.max(0, requestMs).toFixed(2)}`];
+    if (timing.context !== undefined) values.push(`context;dur=${timing.context.toFixed(2)}`);
+    if (timing.provider !== undefined) values.push(`provider;dur=${timing.provider.toFixed(2)}`);
+    response.headers.set("Server-Timing", values.join(", "));
   }
-  return NextResponse.json(
-    { reply: result.reply, drafts: result.drafts, sessionId: result.sessionId },
-    { status: 200 },
-  );
+  return response;
 }

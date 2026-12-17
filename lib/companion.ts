@@ -77,6 +77,18 @@ export type CompanionResult =
   | { ok: true; reply: string; drafts: NodeDraft[]; sessionId: string }
   | { ok: false; error: string; busy?: boolean; unavailable?: boolean };
 
+export type CompanionTiming = { context?: number; provider?: number };
+
+async function timed<T>(timing: CompanionTiming | undefined, stage: keyof CompanionTiming, run: () => Promise<T>): Promise<T> {
+  if (!timing) return run();
+  const start = performance.now();
+  try {
+    return await run();
+  } finally {
+    timing[stage] = performance.now() - start;
+  }
+}
+
 type ExecOpts = { cwd: string; env?: NodeJS.ProcessEnv };
 type ExecFn = (cmd: string, args: string[], opts: ExecOpts) => Promise<{ stdout: string }>;
 type SubprocessError = { code?: string; message?: string; stderr?: string; stdout?: string };
@@ -248,7 +260,13 @@ function translateError(err: unknown): string {
 // it inherits CLAUDE.md and AGENTS.md, with every tool denied.
 export async function runCompanionTurn(
   input: { message: string; sessionId?: string | null },
-  deps: { execFn?: ExecFn; systemPrompt?: () => string; context?: (message: string) => Promise<string>; cwd?: string } = {},
+  deps: {
+    execFn?: ExecFn;
+    systemPrompt?: () => string;
+    context?: (message: string) => Promise<string>;
+    cwd?: string;
+    timing?: CompanionTiming;
+  } = {},
 ): Promise<CompanionResult> {
   const message = input.message;
   if (!message?.trim()) return { ok: false, error: "Say something first." };
@@ -296,11 +314,12 @@ export async function runCompanionTurn(
 
   const run = (async (): Promise<CompanionResult> => {
     let prompt = message;
-    if (deps.context) {
+    const { context, timing } = deps;
+    if (context) {
       try {
         // A follow-up like "what changed?" may only name the topic in the previous turn.
         const previous = sessions.get(sessionId)?.at(-1);
-        const reference = await deps.context(previous ? message + "\n" + previous : message);
+        const reference = await timed(timing, "context", () => context(previous ? message + "\n" + previous : message));
         prompt = JSON.stringify({ reference, message });
       } catch {
         return { ok: false, error: "Cannot reach the brain right now.", unavailable: true };
@@ -308,7 +327,8 @@ export async function runCompanionTurn(
     }
     try {
       // Keep the final prompt positional even if it starts with a dash.
-      const { stdout } = await execFn("claude", [...args, "--", prompt], { cwd: deps.cwd ?? process.cwd(), env });
+      const { stdout } = await timed(timing, "provider", () =>
+        execFn("claude", [...args, "--", prompt], { cwd: deps.cwd ?? process.cwd(), env }));
       const payload = JSON.parse(stdout) as {
         is_error?: boolean;
         result?: string;

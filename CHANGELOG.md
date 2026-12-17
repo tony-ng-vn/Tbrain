@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.6
+
+2026-12-16
+
+**API**
+
+- Expose opt-in timing for companion context and provider calls.
+
 ## v0.65.5
 
 2026-12-16
