@@ -1185,3 +1185,43 @@ test("the exact-message replay preserves question eligibility, conversation rank
   rows[0].hits[0][1]=rows[0].hits[0][2];
   assert.throws(()=>scoreWindows(rows));
 });
+
+test("distinct evidence bounds count each annotated message at most once even inside a shared session",async()=>{
+  const {distinctBounds,nearest}=await import("../experiments/memory-bench/compare-focus.mjs");
+  assert.deepEqual(distinctBounds([{gold:[[1,2],[1,3]]},{gold:null}]),[50,33.33,20]);
+  assert.deepEqual(nearest([-2,-1,1,2],3),[-1,1,-2]);
+  assert.deepEqual(nearest([1,2,3],2),[1,2]);
+});
+
+test("focused LoCoMo excerpts preserve anchors and compare identical message counts",async()=>{
+  const {compareFocus,distinctBounds,focusTimes}=await import("../experiments/memory-bench/compare-focus.mjs");
+  assert.deepEqual(distinctBounds(),[99.35,43.15,27.3]);
+  const rows=load("focus-locomo");
+  const results=compareFocus(rows);
+  assert.equal(results.length,27);
+  assert.ok(results.every(r=>r.turns[0]===r.turns[1] && r.any[1]<=r.any[2]));
+  assert.deepEqual(results.filter(r=>r.budget===2 && r.k===1).map(r=>[r.n,...r.any,r.gains,r.losses]),
+    [[1986,1195,1362,1543,191,24],[1157,709,805,912,112,16],[829,486,557,631,79,8]]);
+  const full=results.find(r=>r.group==="overall" && r.budget===12 && r.k===5);
+  assert.deepEqual(full.all,[1634,1655,1665]);
+  assert.deepEqual(full.precision,[20.49,20.8,20.89]);
+  assert.throws(()=>compareFocus(rows.with(0,rows[1])));
+  rows[0].hits[0][2][1]=rows[0].hits[0][2][0];
+  assert.throws(()=>compareFocus(rows));
+  assert.deepEqual(focusTimes().map(t=>t.n),[217,217,217,217]);
+  assert.throws(()=>focusTimes(load("focus-times").slice(1)));
+});
+
+test("LongMemEval focus reporting keeps truncation and reserved losses visible",async()=>{
+  const {transferFocus}=await import("../experiments/memory-bench/compare-focus.mjs");
+  const rows=load("focus-expanded");
+  const scores=transferFocus(rows);
+  const top=scores.find(r=>r.group==="reserved" && r.k===1);
+  assert.deepEqual(top.all,[61,60,74]);
+  const five=scores.find(r=>r.group==="overall" && r.k===5);
+  assert.deepEqual(five.all,[324,338,448]);
+  assert.deepEqual(five.truncated,[11,17,24]);
+  assert.deepEqual([five.completeGains,five.completeLosses],[28,14]);
+  rows[0].hits[0][3][0]=0;
+  assert.throws(()=>transferFocus(rows));
+});

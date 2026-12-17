@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.109.0
+
+2026-12-17
+
+**API**
+
+- Let local blend searches choose a limited number of relevant neighbors per citation.
+- Mark gaps with signed positions and report how many visible candidates were omitted.
+
+**Tools**
+
+- Add `--focus N` as an alternative to `--context N` for blend searches.
+- Compare focused excerpts with the same number of nearby messages on LoCoMo and LongMemEval-S.
+
+**Docs**
+
+- Explain how to inspect gaps and when a contiguous window covers more supporting evidence.
+
 ## v0.108.0
 
 2026-12-17
