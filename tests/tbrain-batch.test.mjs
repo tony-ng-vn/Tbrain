@@ -760,18 +760,23 @@ test("wide event ranking uses visible openings without returning them or crossin
   const deps={cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)],
     scorePassages:async(_,texts)=>{
       calls.push(texts);
-      return texts.map((_,i)=>calls.length===2 && i===3 ? 12 : 0);
+      const openingPass=texts.some(text=>text.startsWith("Opening "));
+      return texts.map((_,i)=>openingPass && i===3 ? 12 : 0);
     }};
   const input={query:"How many quartz samples did I buy?",mode:"hybrid",wide:true,rerank:true};
   const search=opts=>searchArchive(db.client,"brain_dev",{...input,...opts},deps);
   const {hits}=await search({rerank:false});
   assert.equal(hits.length,4);
+  // The cache key includes transaction state, and unrelated commits can
+  // advance pg_current_snapshot() between autocommit statements.
+  await db.client.query("begin isolation level repeatable read read only");
   const page=await search();
   assert.deepEqual(calls,[hits.map(h=>h.text),hits.map(h=>openings.get(h.text))]);
   assert.deepEqual(page.hits,[hits[0],hits[3],hits[1],hits[2]]);
   assert.doesNotMatch(JSON.stringify(page),/Opening/);
   assert.deepEqual(await search(),page);
   assert.equal(calls.length,2);
+  await db.client.query("rollback");
   for (const opts of [{role:"assistant"},{from:"2026-09-24T12:00:00Z"},{wide:false},{query:"Quartz samples"}]) {
     calls.length=0;
     await search(opts);
