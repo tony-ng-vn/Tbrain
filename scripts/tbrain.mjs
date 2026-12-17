@@ -3,11 +3,9 @@ import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
 import { operationContext } from "./lib/operation-context.mjs";
 import { indexStatus, parseIndexArgs } from "./lib/index-status.mjs";
 import { readFileSync, statSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { inspectTransfer, MAX_TRANSFER_BYTES, digest } from "./lib/tbrain-transfer.mjs";
 import { z } from "zod";
-import { runJson } from "./lib/run-json.mjs";
-import { makeClient, schemaTables } from "./brain.mjs";
+import { makeClient, schemaTables, importArchive } from "./brain.mjs";
 import { loadEnvLocal } from "./recall.mjs";
 import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
@@ -90,6 +88,30 @@ async function traceCommand(args, journal) {
   return journal.report(report);
 }
 
+// Preserve the controlled import-transfer operation and its child trace without
+// starting another Node process. Never retry a failed or uncertain commit here.
+async function importFile(input, authorize) {
+  return runTracedCli("brain_cli", "import-transfer", ["import-transfer", "--authorize", "--json-errors"], async () => {
+    await recordTraceInput(input);
+    const schema = process.env.BRAIN_SCHEMA || "public";
+    schemaTables(schema);
+    const client = makeClient();
+    // Retain the former subprocess deadline even on a stalled connection.
+    let closing;
+    const deadline = setTimeout(() => { closing = client.end().catch(() => {}); }, 180000).unref();
+    try {
+      await client.connect();
+      return await importArchive(client, schema, input, {
+        allowCapture: authorize === true,
+        allowedSourceIds: (process.env.TBRAIN_ALLOWED_SOURCE_IDS || "").split(",").map(id => id.trim()).filter(Boolean),
+      });
+    } finally {
+      clearTimeout(deadline);
+      await (closing ?? client.end());
+    }
+  });
+}
+
 async function main() {
   const help = portableHelp(process.argv.slice(2));
   if (help) return help;
@@ -113,9 +135,7 @@ async function main() {
     }
     if (command === "validate") return prepared;
     if (!options.authorize) throw archiveError("unauthorized");
-    const result = await runJson(fileURLToPath(new URL("./brain.mjs", import.meta.url)), ["import-transfer", "--authorize", "--json-errors"], input);
-    if (result.error) throw archiveError(result.error.code);
-    return result;
+    return importFile(input, options.authorize);
   }
   const schema=process.env.BRAIN_SCHEMA||"public";
   schemaTables(schema);

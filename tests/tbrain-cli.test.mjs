@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { tempDirectory } from "./helpers/temp-directory.mjs";
 import { sandbox, offline } from "./helpers/transport.mjs";
+import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 import { searchArchive } from "../scripts/lib/tbrain-store.mjs";
 
 loadEnvLocal();
@@ -36,6 +37,8 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   assert.equal(validated.saved, false);
   assert.throws(() => portable(["import", path]), e => e.status > 0 && /unauthorized/.test(e.stderr));
   const save = extra => portable(["import", path, "--authorize"], extra);
+  assert.throws(() => save({ TBRAIN_ALLOWED_SOURCE_IDS: randomUUID() }), e => e.status > 0 && /unauthorized/.test(e.stderr));
+  assert.equal((await db.client.query("select id from brain_dev.archive_records")).rowCount, 0);
   const receipt = save();
   assert.equal(receipt.state, "committed");
   const verified = portable(["verify", receipt.id]);
@@ -47,6 +50,11 @@ test("portable CLI validates offline, imports only with consent and reads by sou
     assert.equal(replay.id, receipt.id);
     assert.equal(replay.replayed, true);
   }
+
+  cli("set-exclusions", { exclusions: [{ kind: "topic", value: "pottery" }] }, source_id);
+  assert.throws(() => save(), e => e.status > 0 && /excluded/.test(e.stderr));
+  assert.deepEqual((await db.client.query("select id from brain_dev.archive_records")).rows, [{ id: receipt.id }]);
+  cli("set-exclusions", { exclusions: [] }, source_id);
 
   const query = "pottery";
   const search = options => searchArchive(db.client, "brain_dev", { query, ...options });
@@ -64,4 +72,32 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   write(packet);
   assert.throws(() => save(), e => e.status > 0 && /conflict/.test(e.stderr) && !/PRIVATE_CONFLICT/.test(e.stderr));
   assert.throws(() => portable(["search", query], unavailable), e => e.status > 0 && /unavailable/.test(e.stderr));
+});
+
+test("portable import shares one process and records one linked writer trace", async t => {
+  const { portable, sql } = await sandbox(t);
+  const [{ id: source_id }] = await sql("insert into brain_dev.sources(kind,label) values('test','traced import') returning id");
+  const home = tempDirectory(t), directory = join(home, "traces");
+  const input = join(home, "PRIVATE_FILE.json"), starts = join(home, "starts");
+  const packet = fixture({ source_id, source_key: "PRIVATE_SOURCE_KEY" });
+  writeFileSync(input, JSON.stringify(packet));
+  const workflow = randomUUID();
+  const count = 'import { appendFileSync } from "node:fs"; appendFileSync(process.env.TEST_STARTS, "start\\n")';
+  const receipt = portable(["import", input, "--authorize"], {
+    TBRAIN_ALLOWED_SOURCE_IDS: source_id, TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory,
+    TBRAIN_WORKFLOW_ID: workflow, TEST_STARTS: starts, NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(count),
+  });
+  const { traces } = await createOperationJournal({ directory }).list({ workflow_id: workflow });
+  assert.equal(traces.length, 2);
+  const parent = traces.find(row => row.start.operation === "import");
+  const writer = traces.find(row => row.start.operation === "import-transfer");
+  assert.equal(writer.start.parent_id, parent.id);
+  assert.equal(writer.start.entry_point, "brain_cli");
+  for (const event of [parent, writer]) {
+    assert.equal(event.finish.outcome, "success");
+    assert.equal(event.finish.output.references.id, receipt.id);
+    assert.equal(event.input.input.content_omitted, true);
+  }
+  assert.doesNotMatch(JSON.stringify(traces), /PRIVATE_/);
+  assert.equal(readFileSync(starts, "utf8"), "start\n");
 });
