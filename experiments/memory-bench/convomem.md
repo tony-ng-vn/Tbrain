@@ -1,5 +1,8 @@
 # Individual messages on ConvoMem
 
+This report describes v0.102.0.
+See [updated passage ranking](passage-ranking.md) for the current results and replay commands.
+
 Use [passages mode](../../docs/tbrain.md#ranking-individual-messages) for individual messages in well-indexed conversations.
 On a sample from [Salesforce ConvoMem](https://huggingface.co/datasets/Salesforce/ConvoMem/tree/e3e9b39115b02346824c70d349350de738f8be41), Tbrain found all supporting messages in the first ten results for 378 of 387 scored questions.
 The previous local reranker found 370.
@@ -125,7 +128,7 @@ These measurements cannot establish end-to-end speed or retrieval quality at tha
 
 ## Reproduction
 
-The [manifest](data/convomem-files.json) pins the two personas, twelve original file hashes and the reference report.
+The [manifest](data/convomem-files.json) now pins three personas, eighteen original file hashes and the reference report.
 For offline scoring use the checked-in positions without any downloads.
 
 ```sh
@@ -133,6 +136,7 @@ node experiments/memory-bench/compare-convomem.mjs
 node --test tests/memory-bench.test.mjs
 ```
 
+To reproduce this historical ranking use commit `0a78fce` for the following commands.
 For live scoring use [the disposable PostgreSQL configuration](README.md#how-to-run-it) and [local models](deep-messages.md#method-and-limitations).
 Download the original files under the terms of the [dataset](https://huggingface.co/datasets/Salesforce/ConvoMem).
 The harness verifies file hashes before opening the database.

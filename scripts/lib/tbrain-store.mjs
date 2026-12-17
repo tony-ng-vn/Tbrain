@@ -487,6 +487,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     with ranked as (
       select e.id, e.episode_id, e.speaker,
         ${terms ? "e.fts," : ""}${adjacent ? "e.start_offset,e.end_offset," : ""}
+        ${mode==="passages" ? "e.embedding is null as missing,e.start_offset=0 as opening," : ""}
         ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
       where e.fts @@ websearch_to_tsquery('english',$1) ${filters} ${condition}

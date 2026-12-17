@@ -360,9 +360,15 @@ Passages mode rejects `per_episode`, `wide=true` and `rerank=true`.
 
 The reader combines up to 512 eligible keyword matches and up to 200 eligible indexed neighbors with cosine similarity of at least 0.4.
 A keyword match outside those neighbors gets a baseline of 0.4, including when its message has no embedding.
-Matching a larger share of the question adds up to 0.1.
+Matching a larger share of the question adds up to 0.1 before the adjustment for missing embeddings.
 The reader gives a 0.12 bonus to user messages for personal questions or to assistant messages for questions about prior advice.
 For other questions it gives user messages a smaller 0.06 bonus.
+When every eligible keyword candidate has an embedding, the reader gives more weight to messages containing a range of terms.
+The bonus stops at 24 distinct terms.
+Repeating a word adds nothing.
+When embeddings are missing, the reader shifts weight toward keyword coverage, the start of the conversation and unindexed assistant replies about prior advice or shared discussions.
+The shift reaches full strength when half the keyword candidates lack embeddings.
+A short correction can rank below a more detailed earlier statement.
 A speaker label can be misleading.
 Check attribution, later corrections and the surrounding messages before relying on a result.
 The same role, source and date filters apply.

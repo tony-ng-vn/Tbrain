@@ -1247,3 +1247,47 @@ test("passage search ranks individual messages and excludes withdrawn or ineligi
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
   assert.deepEqual(new Set(ranked(await run())),new Set([ids[0],ids[1],ids[4]]));
 });
+
+test("passage search balances detail with keyword evidence missing embeddings",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const {client}=db;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  const texts=["quartz","quartz sample", "quartz specimen color grade streak hardness luster crystal fracture durable transparent vein deposit glass sediment mineral geology density", "quartz grain","quartz"];
+  packet.messages.forEach((m,i)=>m.text=texts[i]);
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  for (const [i,y] of [0,0.3,0.45,0.1,0.2].entries()) {
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),ids[i]]);
+  }
+  const run=async (options={},y=0)=>(await searchArchive(client,"brain_dev",{
+    query:"quartz",mode:"passages",source_id:packet.source_id,...options,
+  },{embedQuery:async()=>vector(y)})).hits.map(h=>h.id);
+  assert.equal((await run())[0],ids[2]);
+  assert.equal((await run({query:"mineralogy"}))[0],ids[2]);
+  assert.equal((await run({source_id:undefined}))[0],ids[2]);
+  await client.query("update brain_dev.evidence set embedding=null where speaker='assistant'");
+  assert.equal((await run())[0],ids[0]);
+  assert.equal((await run({role:"user"}))[0],ids[2]);
+  const advice={query:"What did you say about quartz sample?"};
+  assert.equal((await run(advice))[0],ids[0]);
+  assert.equal((await run(advice,-0.8))[0],ids[1]);
+  await client.query("update brain_dev.evidence set embedding=null");
+  assert.equal((await run({query:"quartz specimen"}))[0],ids[2]);
+  assert.deepEqual(await run({query:"unrelated"}),[]);
+});
+
+test("passage detail stops increasing at 24 distinct terms and ignores repeats",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const words=Array.from({length:80},(_,i)=>"signal"+i);
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  for (const [i,m] of packet.messages.entries()) {
+    m.text=i===0 ? "signal0 ".repeat(80) : words.slice(0,i===2?24:80).join(" ");
+  }
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  for (const [i,y] of [0,0.3,0.2,0.3,0.25].entries()) {
+    await db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),ids[i]]);
+  }
+  const result=await searchArchive(db.client,"brain_dev",{
+    query:"signal0",mode:"passages",role:"user",
+  },{embedQuery:async()=>vector(0)});
+  assert.deepEqual(result.hits.map(h=>h.id),[ids[2],ids[4],ids[0]]);
+});

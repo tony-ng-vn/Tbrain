@@ -989,3 +989,26 @@ test("passage retrieval preserves both ConvoMem denominators and paired changes"
     }
   }
 });
+
+test("passage ranking reports gains, losses and the shortest label-preserving prefixes",async()=>{
+  const {compareRanking}=await import("../experiments/memory-bench/compare-passage-ranking.mjs");
+  const updates=load("passage-ranking");
+  const rows=compareRanking(updates);
+  assert.deepEqual(rows.map(r=>r.sample),["published","second","third","longmemeval"]);
+  assert.deepEqual(rows.map(({counts})=>counts.slice(-2).map(c=>
+    [c.n,c.gains,c.losses,Math.round(c.after.allEvidenceRecall*c.n)])),[
+    [[387,16,2,376],[387,8,0,386]],
+    [[378,21,1,369],[378,7,0,377]],
+    [[414,24,0,403],[414,11,0,412]],
+    [[470,85,11,362],[470,63,9,411]],
+  ]);
+  const {targets,prefixes}=rows[0];
+  assert.deepEqual(prefixes,{found:439,needed:579,returned:3865});
+  assert.equal(targets.length,52);
+  assert.equal(targets.filter(r=>r.met).length,42);
+  assert.ok(targets.filter(r=>!r.met).every(r=>r.metric.includes("precision")));
+  assert.throws(()=>compareRanking(updates.slice(1)));
+  assert.throws(()=>compareRanking(updates,[[]]));
+  const [sample,index,order]=updates[0];
+  assert.throws(()=>compareRanking(updates.with(0,[sample,index,order.with(1,order[0])])));
+});

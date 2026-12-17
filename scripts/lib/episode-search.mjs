@@ -278,36 +278,52 @@ export const searchBreadthSql = `set_config('hnsw.ef_search',
 // question length, so a long query cannot overwhelm cosine similarity.
 // Restrict all scoring to the same eligible rows as hybrid search.
 export function passagePage(scan,eligible,filters,setSearchBreadth) {
-  return `${weightedTerms}, lexical as (
-      select e.id,e.speaker,sum(t.weight)/(select sum(weight) from terms) as coverage
+  // A partial index can leave prior advice competing against embedded
+  // questions. Weight the lexical signals by the share of eligible word
+  // matches without vectors, saturating at half the shortlist.
+  return `${weightedTerms}, lexical as materialized (
+      select e.id,e.speaker,e.missing,e.opening,length(e.fts) as vocabulary,
+        sum(t.weight)/(select sum(weight) from terms) as coverage
       from (${eligible}) e join terms t on e.fts @@ t.term
-      group by e.id,e.speaker
+      group by e.id,e.speaker,e.missing,e.opening,length(e.fts)
+    ), coverage_gap as (
+      select least(1.0,coalesce(2.0*avg(missing::int),0))::float8 as gap from lexical
     ), distances as materialized (
       ${neighborScan(scan,filters,setSearchBreadth,true)}
     ), nearby as (
-      select id,speaker,1-distance as similarity from distances where distance<=0.6
+      select id,speaker,opening,vocabulary,1-distance as similarity from distances where distance<=0.6
       order by distance,id limit 200
-    ), page as materialized (
-      select id,coalesce(similarity,0.4)+0.1*coalesce(coverage,0)
-        + case
-          when $10='assistant' and coalesce(l.speaker,n.speaker)='assistant' then 0.12
-          when $10='personal' and coalesce(l.speaker,n.speaker) in ('tony','user') then 0.12
-          when $10 in ('neutral','discussion') and coalesce(l.speaker,n.speaker) in ('tony','user') then 0.06
-          else 0 end as score
+    ), candidates as (
+      select id,coalesce(l.speaker,n.speaker) as speaker,
+        coalesce(l.opening,n.opening) as opening,coalesce(l.vocabulary,n.vocabulary) as vocabulary,
+        coalesce(similarity,0.4) as similarity,coalesce(coverage,0) as coverage,
+        l.missing and l.speaker='assistant' and $10 in ('assistant','discussion') as advice
       from lexical l full join nearby n using(id)
+    ), page as materialized (
+      select id,similarity+0.1*coverage
+        + case
+          when $10='assistant' and speaker='assistant' then 0.12
+          when $10='personal' and speaker in ('tony','user') then 0.12
+          when $10 in ('neutral','discussion') and speaker in ('tony','user') then 0.06
+          else 0 end
+        + (1-gap)*least(vocabulary,24)/24*case
+          when speaker in ('tony','user') or $10='assistant' then 0.24 else 0.16 end
+        + gap*(case when opening then 0.08 else 0 end
+          + case when advice then 0.2+0.4*coverage else 0.15*coverage end) as score
+      from candidates cross join coverage_gap
       order by score desc,id limit $4 offset $5
     )`;
 }
 
 // Keep the nearest-neighbor ORDER BY indexable.
-function neighborScan(scan,filters,setSearchBreadth,withSpeaker=false) {
+function neighborScan(scan,filters,setSearchBreadth,withDetails=false) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
   const breadth = setSearchBreadth ? `and (select ${searchBreadthSql}) is not null` : "";
   // One long conversation can occupy every nearest slot. Consume up to
   // the search breadth on indexed reads. The small source is already
   // bounded, so let every eligible passage compete before deduplication.
   return scan((table,condition,exact)=>`
-      select e.id,e.episode_id,${withSpeaker ? "e.speaker," : ""}e.embedding <=> $11::vector as distance
+      select e.id,e.episode_id,${withDetails ? "e.speaker,e.start_offset=0 as opening,length(e.fts) as vocabulary," : ""}e.embedding <=> $11::vector as distance
       from ${table} e
       where e.embedding is not null ${exact ? "" : breadth} ${filters} ${condition}
       ${exact ? "" : "order by e.embedding <=> $11::vector limit 200"}`);
