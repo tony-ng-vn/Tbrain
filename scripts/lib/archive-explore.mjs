@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {archiveError, archiveRanking, archiveSearchOptions, archiveSearchShape,
-  archiveTables, evidencePassage, evidenceReadShape, nearbyPassages} from "./tbrain-store.mjs";
+  searchTables, evidencePassage, evidenceReadShape, nearbyPassages} from "./tbrain-store.mjs";
 import {archiveAttributionSql} from "./evidence-provenance.mjs";
 import {projectedRead} from "./read-projection.mjs";
 import {evidenceExcerpt} from "./retrieval/excerpt.mjs";
@@ -137,7 +137,8 @@ function citationIndex(passages) {
 export async function exploreArchive(client,schema,input) {
   const {searches=[],reads=[],context,text_limit,preview_chars=180,view,hit_budget}=parseExploration(input);
   const cited=view==="cited";
-  const rows=await fetchPassages(client,archiveTables(schema),searches,reads,context,cited,hit_budget);
+  const tables=await searchTables(client,schema,searches);
+  const rows=await fetchPassages(client,tables,searches,reads,context,cited,hit_budget);
   const pages=searches.map(()=>({matches:[],next_offset:null}));
   const passages=[],previews=new Map(),originals=new Map(),windows=new Map();
   const index=cited && citationIndex(passages);

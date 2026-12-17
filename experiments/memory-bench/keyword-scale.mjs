@@ -12,9 +12,11 @@ const client=new Client({host,port:+port,database:"tbrain_ten_million",
   options:"-c search_path=brain_dev,public -c statement_timeout=30000 -c default_transaction_read_only=on"});
 await client.connect();
 
+// Keep the same wrapper for the life of the connection so a capability
+// check occurs once, as it does on a resident reader.
+let statement;
+const db={query(sql,args) { statement={sql,args}; return client.query(sql,args); }};
 async function measure(api,input) {
-  let statement;
-  const db={query(sql,args) { statement={sql,args}; return client.query(sql,args); }};
   const start=performance.now();
   const page=await api.searchArchive(db,"brain_dev",input);
   return {ms:performance.now()-start,page,statement};
@@ -36,8 +38,10 @@ async function visits({sql,args}) {
 
 try {
   const {rows:[fixture]}=await client.query(`select count(*) n,
-    pg_relation_size(to_regclass('brain_dev.evidence_keyword_fts_idx')) bytes from brain_dev.evidence`);
+    pg_relation_size(to_regclass('brain_dev.evidence_keyword_fts_idx')) bytes,
+    pg_relation_size(to_regclass('brain_dev.evidence_compact_keyword_idx')) compact_bytes from brain_dev.evidence`);
   assert.equal(fixture.n,"10000000");
+  if (process.env.TBRAIN_COMPACT_KEYWORDS==="1") assert.ok(+fixture.compact_bytes>0);
   console.log(JSON.stringify(fixture));
   for (const [j,mode] of ["messages","episodes","literal"].entries()) {
     for (const [kind,max] of [["topic",1000],["track",10000],["item",10000000]]) {
@@ -50,6 +54,10 @@ try {
         for (const k of i%2?[1,0]:[0,1]) {
           arms[k]=await measure(k?current:previous,input);
           timings[k].push(arms[k].ms);
+        }
+        if (process.env.TBRAIN_COMPACT_KEYWORDS==="1") {
+          assert.ok(arms[1].statement.sql.includes("keyword_terms_v1(e.id,e.fts)"));
+          assert.ok(!arms[0].statement.sql.includes("keyword_terms_v1(e.id,e.fts)"));
         }
         assert.deepEqual(arms[1].page,arms[0].page);
         faster+=Number(arms[1].ms<arms[0].ms);

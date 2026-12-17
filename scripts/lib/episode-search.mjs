@@ -16,13 +16,15 @@ export function episodeTerms(query) {
 export function keywordScope(t,ranked) {
   const cutoff="'10000000-0000-0000-0000-000000000000'::uuid";
   const once="ts_rank_cd('word:1'::tsvector,'word'::tsquery)";
-  const index=t.evidence+"_keyword_fts_idx";
+  // The compact vector contains a subset of original lexemes. Use it
+  // just for the index lookup and still score on the original positions.
+  const vector=t.keywordTerms ? `${t.keywordTerms}(e.id,e.fts)` : "e.fts";
   const scan=read=>{
     const source="and $6::uuid is null";
     const early=read(t.evidence,`${source}
-        and to_regclass('${index}') is not null
+        ${t.keywordTerms ? "" : `and to_regclass('${t.evidence}_keyword_fts_idx') is not null`}
         and numnode(websearch_to_tsquery('english',$1))=1
-        and (e.id<${cutoff} or e.fts::text collate "C" ~ '[,ABC]')`);
+        and (e.id<${cutoff} or e.fts::text collate "C" ~ '[,ABC]')`,vector);
     return `with early as materialized (${early}),
       enough as materialized (
         select count(*)=${ranked ? "512" : "$4"} as ok from early
