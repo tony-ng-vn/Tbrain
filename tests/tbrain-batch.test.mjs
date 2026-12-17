@@ -1819,3 +1819,47 @@ test("brief search uses the attributed name on a portable record and preserves c
     await client.query("rollback");
   }
 });
+
+test("reranking brief passages isolates warm rankings and follows offsets without skipping hits",async t=>{
+  const {db:{client},packet,options}=await setup(t,14);
+  const vector=[1,...Array(767).fill(0)];
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
+  const cache=new Map();
+  let calls=0;
+  const score=async(_,texts)=>{
+    calls++;
+    return texts.map((_,i)=>i*3);
+  };
+  const load=(opts={},saved=cache,scorePassages=score)=>searchArchive(client,"brain_dev",{
+    mode:"passages",query:"Which synthetic archive message arrived?",source_id:packet.source_id,
+    brief:true,rerank:true,limit:10,...opts,
+  },{embedQuery:async()=>vector,cache:saved,scorePassages});
+  const ranks=p=>p.hits.map(h=>h.id);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const plain=await load({rerank:false});
+    const first=await load();
+    assert.equal(first.next_offset,2);
+    assert.equal(calls,1);
+    assert.deepEqual(await load({rerank:false}),plain);
+    assert.deepEqual(await load(),first);
+    const second=await load({offset:2,limit:8});
+    assert.equal(calls,1);
+    assert.deepEqual(second,await load({offset:2,limit:8},null));
+    const last=await load({offset:10});
+    assert.deepEqual(new Set([...ranks(first),...ranks(second),...ranks(last)]),new Set(ids));
+    assert.deepEqual(ranks(last),ranks(await load({offset:10,rerank:false})));
+    assert.equal(calls,2);
+    await assert.rejects(load({},null,async()=>[NaN]),{code:"unavailable"});
+    await assert.rejects(load({brief:false}),{code:"invalid"});
+    const filtered=await load({role:"assistant"},null,async(_,texts)=>{
+      assert.equal(texts.length,7);
+      assert.ok(texts.every(text=>packet.messages.some(m=>m.role==="assistant"&&m.text===text)));
+      return texts.map(()=>1);
+    });
+    assert.ok(filtered.hits.length && filtered.hits.every(h=>h.role==="assistant"));
+  } finally {
+    await client.query("rollback");
+  }
+});

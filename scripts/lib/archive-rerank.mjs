@@ -1,7 +1,7 @@
 // Opt-in local scoring for a bounded prefix of hybrid search. The model only
 // sees eligible excerpts. Never retain input text or tensors across requests.
 import { createHash } from "node:crypto";
-import { quantityQuestion } from "./episode-search.mjs";
+import { BRIEF_DEPTH, broadQuestion, quantityQuestion, speakerMatch } from "./episode-search.mjs";
 import { archiveEvidenceRole } from "./evidence-provenance.mjs";
 import { LruCache } from "./embeddings.mjs";
 import { homedir } from "node:os";
@@ -155,6 +155,26 @@ export function cachedScorer(score,capacity=32) {
 const local = cachedScorer(scoreLocalPassages);
 // The same texts can have different logits under the two batching rules.
 const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,texts,true));
+
+// Keep the same ten candidates and batch order at every offset. A
+// partial embedding index does not support the brief page cutoff.
+export async function rerankBrief(page,query,scorePassages=contextualLocal) {
+  const {rows,firstPageSize}=page;
+  if (rows.length<2 || rows[0].gap!==0) return page;
+  const head=rows.slice(0,BRIEF_DEPTH);
+  const logits=await scorePassages(query,head.map(row=>row.quote.slice(0,500)));
+  checkScores(logits,head.length);
+  const match=speakerMatch(query);
+  const ranked=head.map((row,i)=>({row,score:logits[i]+(match(row)?2:0)}))
+    .sort((a,b)=>b.score-a.score);
+
+  // Keep a second citation even for a strong lead. Close scores and
+  // multi-part questions keep at least the original brief page.
+  const clear=!broadQuestion.test(query) && ranked[0].score-ranked[1].score>=1.5;
+  const size=clear ? 2 : Math.max(3,firstPageSize??head.length);
+  return {rows:[...ranked.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],
+    firstPageSize:size<head.length ? size : null};
+}
 
 // Counts and timelines often need several indirect mentions of one event.
 // Explicit questions about a previous reply keep the advice ranking.
