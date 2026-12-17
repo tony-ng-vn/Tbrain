@@ -25,7 +25,9 @@ const multiple = !sessionsOnly && (process.argv.includes("--multiple") || per_ep
 const turnsOnly = sessionsOnly || multiple || process.argv.includes("--turns");
 const stdio = process.argv.includes("--stdio");
 if (stdio) assert.deepEqual(process.argv.slice(3),["--stdio"]);
-const hybrid = stdio || turnsOnly || process.argv.includes("--hybrid");
+const wide = process.argv.includes("--wide");
+if (wide) assert.ok(process.argv.slice(3).every(s=>s==="--wide" || s==="--all-users"));
+const hybrid = wide || stdio || turnsOnly || process.argv.includes("--hybrid");
 const modes = hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
 const runs = turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
 if (turnsOnly) runs.push({mode:"hybrid",messages:true,ranked:sessionsOnly || multiple});
@@ -71,6 +73,11 @@ try {
         from jsonb_to_recordset($1) h(id uuid,episode uuid,pos int,stop int,content text,speaker text,embedding text)`,
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
+      if (wide) {
+        const { measureWide } = await import("./wide.mjs");
+        console.log(JSON.stringify(await measureWide(client,row,byId)));
+        continue;
+      }
       if (bench) {
         console.log(JSON.stringify(await bench.measure(row,byId)));
         continue;

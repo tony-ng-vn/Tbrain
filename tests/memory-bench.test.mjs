@@ -338,3 +338,45 @@ test("stdio timings use the same opening questions and include five evidence rea
     assert.throws(()=>summarizeSearch(bad));
   }
 });
+
+test("wide search preserves the plain prefix and accounts for every reranked citation",async()=>{
+  const {compareWide}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const [index,before] of [["opening",461],["expanded",463]]) {
+    const rows=load("wide-"+index);
+    const {scores,ceiling}=compareWide(index,rows);
+    const overall=scores.filter(s=>s.group==="overall" && s.unit==="session");
+    const twenty=overall.find(s=>s.k===20 && !s.rerank);
+    assert.deepEqual([twenty.before,twenty.after,twenty.losses],[before,465,0]);
+    assert.equal(ceiling,462);
+    assert.ok(overall.every(s=>s.ndcgBefore>0 && s.ndcgBefore<=1 && s.ndcgAfter>0 && s.ndcgAfter<=1));
+    const plainTen=overall.find(s=>s.k===10 && !s.rerank);
+    assert.equal(plainTen.ndcgBefore,plainTen.ndcgAfter);
+    assert.equal(overall.find(s=>s.k===40 && !s.rerank).after,index==="opening"?468:470);
+    const messages=scores.find(s=>s.group==="overall" && s.unit==="message" && s.k===20);
+    assert.deepEqual([messages.gains,messages.losses],index==="opening"?[2,0]:[0,0]);
+    const five=overall.find(s=>s.k===5 && !s.rerank);
+    assert.equal(five.before,five.after);
+    for(const change of [
+      a=>a.pop(),a=>a[0]=a[1],a=>a[0].standard.reverse(),a=>a[0].wide.reverse(),
+      a=>a[0].order[1]=0,a=>a[0].order.pop(),a=>a[0].wide[11]=a[0].wide[10],
+      a=>a[0].wide[12][1]=-1,
+      a=>a[0].wide.find(([s])=>s===a[0].standard[11][0])[1]++,
+      a=>[a[0].order[1],a[0].order[25]]=[a[0].order[25],a[0].order[1]],
+    ]) {
+      const bad=structuredClone(rows);
+      change(bad);
+      assert.throws(()=>compareWide(index,bad));
+    }
+  }
+});
+
+test("large archive comparisons check both warm configurations and every query",async()=>{
+  const {scaleTimes}=await import("../experiments/memory-bench/compare-wide.mjs");
+  const rows=load("wide-scale");
+  assert.deepEqual(scaleTimes(rows).map(s=>[s.key,s.n]),[["track",24],["topic",24],["ceramic",24]]);
+  for(const change of [r=>r.pop(),r=>r[3]=r[0],r=>r[2].ms[0]=0,r=>r[6].hits[1]--]) {
+    const bad=structuredClone(rows);
+    change(bad);
+    assert.throws(()=>scaleTimes(bad));
+  }
+});
