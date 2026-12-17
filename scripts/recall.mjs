@@ -419,9 +419,13 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
     const { sql } = buildLaneSql(mode, layer, tables, fctx, p);
     const cte = `lane_${i}`;
     ctes.push(`${cte} as (${sql})`);
+    // Weak vectors still affect dense ranks. Only a text or edge match can
+    // admit one, and that match already carries the full passage.
+    const passage = column => mode === "vector"
+      ? `case when c.lane_score >= ${SIM_STRONG} then c.${column} end as ${column}` : `c.${column}`;
     if (layer === "evidence") {
       arms.push(`select '${mode}:evidence' as lane, c.id,
-       c.quote, c.speaker, c.occurred_at, c.episode_id, c.source_locator, c.source_kind, c.source_label, c.source_id,
+       ${passage("quote")}, c.speaker, c.occurred_at, c.episode_id, c.source_locator, c.source_kind, c.source_label, c.source_id,
        c.source_occurred_at, c.source_occurred_until,
        ${nodeNulls},
        ${edgeNulls},
@@ -430,7 +434,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
     } else {
       arms.push(`select '${mode}:node' as lane, c.id,
        ${quoteNulls}, c.occurred_at, ${provNulls},
-       c.type, c.title, c.body, c.created_at,
+       c.type, c.title, ${passage("body")}, c.created_at,
        ${edgeNulls},
        c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title
      from ${cte} c`);
@@ -578,7 +582,8 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     laneWeightsByName[laneName] = weights[mode];
     laneResults[laneName] = denseRanks(rows, (r) => r.lane_score).map(({ row, rank }) => {
       const key = candidateKey(layer, row.id);
-      rowByKey.set(key, row);
+      // A rank-only vector must never overwrite the matching text row.
+      if (mode !== "vector" || row.lane_score >= SIM_STRONG) rowByKey.set(key, row);
       const f = flagsFor(key);
       if (mode === "and") f.strongLex = true;
       if (row.exact_title === true) f.exactTitle = true;
