@@ -384,11 +384,20 @@ Ranking favors a user message for personal questions or a matching assistant rep
 For questions about counts or timelines, reranking also favors close vector matches and user reports of past activity.
 It skips the event preferences for recognized questions about a previous assistant reply or a shared discussion.
 With the default one citation per conversation, the speaker and event preferences carry less weight because the chosen message may represent only part of the discussion.
+
+With both `--wide` and `--rerank`, count and timeline questions can trigger another local scoring pass.
+The model sees up to 700 characters from the user message at the start of each of the first 20 conversations.
+This can help when the selected citation is a reply that leaves out the topic.
+If there is no eligible user opening, that position reuses its citation.
+The extra pass is skipped when no opening qualifies or when you set a role or date filter.
+Opening text never replaces the cited passage.
+The [paired comparison](../experiments/memory-bench/openings.md) measures the extra latency and changes in coverage.
+
 Use a higher per-conversation cap when you need several specific messages.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
-It orders up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.
+It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to the first 20 candidates.
 The first ten stay in their original reranked order.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.

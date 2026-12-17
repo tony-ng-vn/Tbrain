@@ -376,6 +376,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
   const reorder = offset<depth;
   const distances = reorder && eventQuestion(query,ranking[2]);
+  // A wide event search may use the start of the same conversation for
+  // ranking. Keep role- and time-constrained searches citation-only.
+  const useOpening = wide && distances && !role && !from && !until;
   // Save the lookahead at the end of the ranking window too. Two pages
   // of twenty can then share one personal ranking, even with more hits.
   const window = depth + (cache && reorder ? 1 : 0);
@@ -430,6 +433,15 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     )
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
+      ${useOpening && !warm ? `case when p.score >= -${RERANK_DEPTH} then (
+        select left(op.quote,700) from ${t.evidence} op
+        left join ${t.messages} om on om.evidence_id=op.id
+        where op.episode_id=e.episode_id and op.start_offset=0
+          and op.sender_deleted_at is null and op.redaction_reason is null
+          and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
+            speaker:"op.speaker", archiveId:"om.archive_id" })})='user'
+        order by op.end_offset limit 1
+      ) end as opening,` : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
@@ -465,7 +477,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
-      ? `Local hybrid search scores up to ${RERANK_DEPTH} passages and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
+      ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
