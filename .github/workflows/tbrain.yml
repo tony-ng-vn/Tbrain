@@ -29,6 +29,7 @@ jobs:
       BRAIN_SCHEMA: brain_dev
     steps:
       - uses: actions/checkout@v4
+      - run: bash .github/ci/prepare-postgres.sh capture start
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,8 +37,7 @@ jobs:
       - run: node --test tests/auth.test.mjs
         if: strategy.job-index == 0
       - name: Prepare dependencies and disposable PostgreSQL
-        id: prepare
-        run: bash .github/ci/prepare-postgres.sh capture
+        run: bash .github/ci/prepare-postgres.sh capture join
       - run: node --test tests/graph-contract.test.mjs
         if: strategy.job-index == 0
       - name: Initialize disposable database
@@ -65,7 +65,5 @@ jobs:
           tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs
           tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs
       - name: Stop disposable PostgreSQL
-        if: always() && steps.prepare.outputs.container != ''
-        env:
-          CONTAINER: ${{ steps.prepare.outputs.container }}
-        run: docker stop "$CONTAINER"
+        if: always()
+        run: bash .github/ci/prepare-postgres.sh capture stop
