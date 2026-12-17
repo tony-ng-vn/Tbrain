@@ -193,3 +193,28 @@ test("only identical passages in one episode and sweep page reuse inference", as
   assert.equal(rows.length, 3);
   for (const row of rows) assert.equal(row.variants, 3, row.quote);
 });
+
+test("the first batch survives an interrupted page and is skipped on resume", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  const source_id = randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Checkpoint')", [source_id]);
+  const { rows: [episode] } = await client.query("insert into brain_dev.episodes(source_id,raw) values($1,'Original') returning id", [source_id]);
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset)
+    select $1, repeat('x',n), n*100, n*100+n from generate_series(1,12) n`, [episode.id]);
+  const options = { schema: "brain_dev", scope: { source_id } };
+  const vector = () => [1, ...Array(767).fill(0)];
+  let first;
+  await assert.rejects(sweep.runEmbeddingSweep(client, { ...options, embed: async texts => {
+    if (first) throw new Error("interrupted");
+    first = texts;
+    return texts.map(vector);
+  } }), /interrupted/);
+  const status = await indexStatus(client, options.schema, options.scope);
+  assert.equal(status.evidence.indexed, first.length);
+  const resumed = await sweep.runEmbeddingSweep(client, { ...options, embed: async texts => {
+    assert.ok(texts.every(text => !first.includes(text)));
+    return texts.map(vector);
+  } });
+  assert.equal(resumed.evidence, 12 - first.length);
+});
