@@ -55,7 +55,7 @@ Neither replay measures generated answer accuracy or refusal quality.
 ## Reproduction
 
 Run `node experiments/memory-bench/compare-wide-passages.mjs --followups` to verify the stored results offline.
-For a paired run, use the [probe setup](probes.md#reproduce) and a disposable loopback test database.
+For a paired run, use commit `1424094` and the [probe setup](probes.md#reproduce) and a disposable loopback test database.
 Set `previous` to a separate checkout of `e780792` with dependencies installed.
 The ten-history replay uses exact vector search, checks the previous reader against the recorded labels and lengths, repeats each new first page with a cache, then compares the full citations across both readers.
 The recorded run reused document vectors from the same q8 batches during fixture setup.

@@ -1587,3 +1587,24 @@ test("wide continuations keep the entire first page and permute the same twenty 
     assert.throws(()=>followups(rows.with(0,bad),probes));
   }
 });
+
+test("shorter named pages retain annotated turns and keep the full replay order",async()=>{
+  const {singlePages}=await import("../experiments/memory-bench/compare-wide-passages.mjs");
+  const sizes=load("single-pages"),probes=load("single-probes");
+  const {summary,costs,shorter,deferredMatches}=singlePages(sizes,probes);
+  assert.deepEqual([shorter,deferredMatches],[190,0]);
+  const all=summary.filter(r=>r.group==="all");
+  assert.ok(all.every(r=>r.gains===0 && r.losses===0));
+  const page=all.find(r=>r.limit==="page");
+  assert.deepEqual([page.n,page.after,page.medianBefore,page.medianAfter],[1540,950,150,148]);
+  const brief=costs.find(r=>r.name==="brief");
+  assert.deepEqual([brief.any,brief.all,brief.tokenMedian],[71,62,177]);
+  const [history,q]=sizes[0];
+  for (const invalid of [[history,q+1,1],[history,q,0],[history,q,3]]) {
+    assert.throws(()=>singlePages(sizes.with(0,invalid),probes));
+  }
+  const prior=load("followup-probes");
+  const changed=probes.findIndex((r,i)=>r.brief.ids.length!==prior[i].brief.ids.length);
+  assert.notEqual(changed,-1);
+  assert.throws(()=>singlePages(sizes,probes.with(changed,prior[changed])));
+});

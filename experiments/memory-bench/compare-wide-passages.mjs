@@ -38,9 +38,13 @@ export function widePassages(changes=load("wide-passages"),probes=load("wide-pas
 
 export function followups(changes=load("followups"),probes=load("followup-probes")) {
   const previous=wideRows(load("reply-orders"));
+  return compare(followupRows(changes,previous),probes,previous);
+}
+
+export function followupRows(changes=load("followups"),previous=wideRows(load("reply-orders"))) {
   assert.equal(changes.length,previous.length);
   const positions=Array.from({length:20},(_,i)=>i);
-  const rows=previous.map((row,i)=>{
+  return previous.map((row,i)=>{
     const [index,q,permutation]=changes[i];
     const [count,order]=row.current;
     assert.deepEqual([index,q],[row.index,row.q]);
@@ -48,7 +52,24 @@ export function followups(changes=load("followups"),probes=load("followup-probes
     assert.deepEqual(permutation.slice(0,count),positions.slice(0,count));
     return {...row,current:[count,permutation.map(j=>order[j])]};
   });
-  return compare(rows,probes,previous);
+}
+
+export function singlePages(sizes=load("single-pages"),probes=load("single-probes")) {
+  const previous=followupRows();
+  assert.equal(sizes.length,previous.length);
+  let shorter=0,deferredMatches=0;
+  const rows=previous.map((row,i)=>{
+    const [index,q,size]=sizes[i];
+    const [count,order]=row.current;
+    assert.deepEqual([index,q],[row.index,row.q]);
+    if (size!==count) {
+      assert.deepEqual([count,size],[2,1]);
+      shorter++;
+      if (row.matches.includes(order[1])) deferredMatches++;
+    }
+    return {...row,current:[size,order]};
+  });
+  return {...compare(rows,probes,previous),shorter,deferredMatches};
 }
 
 function compare(rows,probes,previous) {
@@ -62,12 +83,13 @@ function compare(rows,probes,previous) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const files=process.argv.slice(2);
   const replies=files[0]==="--replies";
-  const continuation=files[0]==="--followups";
-  if (replies || continuation) files.shift();
+  const score=files[0]==="--single" ? singlePages : files[0]==="--followups" ? followups : null;
+  if (replies || score) files.shift();
   assert.ok(!files.length || files.length===2);
   const [orders,probes]=files.map(f=>readFileSync(f,"utf8").trim().split("\n").map(JSON.parse));
-  const {summary,costs}=continuation ? followups(orders,probes) : widePassages(orders??load(replies?"reply-orders":"wide-passages"),
+  const {summary,costs,...stats}=score ? score(orders,probes) : widePassages(orders??load(replies?"reply-orders":"wide-passages"),
     probes??load(replies?"reply-probes":"wide-passage-probes"),replies);
+  if (score===singlePages) console.log(stats);
   console.table(summary);
   console.table(costs);
 }
