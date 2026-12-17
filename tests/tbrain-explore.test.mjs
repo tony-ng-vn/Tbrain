@@ -113,6 +113,10 @@ test("a missing projection falls back without reading across a redaction",async 
   const cited=await exploreArchive(client,"brain_dev",{view:"cited",
     searches:[{query:"anchor",limit:1}],context:3});
   assert.deepEqual(cited.passages.map(p=>p.id),[ids[0]]);
+  const behind=await exploreArchive(client,"brain_dev",{view:"cited",opening:true,
+    searches:[{query:"distant",mode:"exact",limit:1}]});
+  assert.deepEqual(behind.passages.map(p=>p.id),[ids[2]]);
+  assert.equal(behind.passages[0].opening,null);
   assert.deepEqual(cited.passages[0].after,[]);
   assert.equal(cited.passages[0].text_length,undefined);
   assert.equal(cited.passages[0].next_text_offset,undefined);
@@ -485,5 +489,45 @@ test("a wider query still respects query, response and cited text limits",async(
   for (const input of [{searches:[{...search,limit:41}],hit_budget:1},
     {searches:[search,{query:"topaz"}]},{searches:[search],view:"cited",text_limit:1601}]) {
     await assert.rejects(exploreArchive(db,"brain_dev",input),{code:"invalid"});
+  }
+});
+
+test("cited openings share the original first passage across searches and reads in one snapshot",async t=>{
+  const {ids,explore,count,texts}=await setup(t);
+  const result=await explore({view:"cited",opening:true,context:1,
+    searches:[{query:"conclusion",mode:"exact"}],
+    reads:[{id:ids[1]},{id:ids[0],text_offset:2},{id:randomUUID()}]});
+  assert.equal(count(),1);
+  const {passages,reads,pages}=result;
+  const first=passages[reads[0]].opening;
+  assert.equal(passages[pages[0].matches[0]].opening,first);
+  assert.equal(passages[reads[1]].opening,first);
+  assert.equal(reads[2],null);
+  assert.equal(passages[reads[0]].before[0],first);
+  assert.equal(passages[first].id,ids[0]);
+  assert.equal(passages[first].text_offset,0);
+  assert.equal(passages[first].text,texts[0]);
+  assert.equal(passages[first].opening,undefined);
+  const own=await explore({view:"cited",opening:true,reads:[{id:ids[0]}]});
+  assert.equal(own.passages.length,1);
+  assert.equal(own.passages[0].opening,0);
+});
+
+test("an opening cannot cross a sender deletion",async t=>{
+  const {client,ids,explore}=await setup(t);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
+  const page=await explore({view:"cited",opening:true,reads:[{id:ids[3]},{id:ids[2]}]});
+  assert.equal(page.reads[1],null);
+  assert.deepEqual(page.passages.map(p=>p.id),[ids[3]]);
+  assert.equal(page.passages[0].opening,null);
+});
+
+test("openings require cited reads and count toward filters and text limits",async()=>{
+  const db={query(){assert.fail("invalid request reached storage");}};
+  const base={opening:true,view:"cited"},query="topaz";
+  for (const input of [{view:"preview",reads:[{id:randomUUID()}]},
+    {searches:[{query,role:"user"}]},{searches:[{query,from:"2026-01-01T00:00:00Z"}]},
+    {searches:[{query,limit:17}]},{context:1,searches:[{query,limit:9}]}]) {
+    await assert.rejects(exploreArchive(db,"brain_dev",{...base,...input}),{code:"invalid"});
   }
 });

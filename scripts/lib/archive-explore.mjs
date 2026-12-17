@@ -15,6 +15,7 @@ export const explorationShape={
   searches:z.array(search).min(1).max(8).optional().describe("Independent queries in order. Up to 40 returned hits total."),
   hit_budget:z.number().int().min(1).max(40).optional().describe("Share this many hit slots across searches. Reserve one per query. Limits remain per-query ceilings."),
   view:z.enum(["preview","cited"]).default("preview").describe("Cited opens each match with source details instead of a short preview."),
+  opening:z.boolean().optional().describe("Cited only. Also open the first passage of each matched or requested episode, unless a withdrawal intervenes. Omit role and dates."),
   preview_chars:z.number().int().min(64).max(512).optional().describe("Preview only. Defaults to 180."),
   reads:z.array(z.strictObject({id:evidenceReadShape.id,text_offset:evidenceReadShape.text_offset}))
     .min(1).max(10).optional().describe("Evidence IDs to open in order, optionally at a preview offset."),
@@ -25,18 +26,19 @@ export const explorationShape={
 export function parseExploration(input) {
   const parsed=z.strictObject(explorationShape).safeParse(input);
   if (!parsed.success) throw archiveError("invalid");
-  const {searches=[],reads=[],hit_budget,context,text_limit,view,preview_chars}=parsed.data;
+  const {searches=[],reads=[],hit_budget,context,opening=false,text_limit,view,preview_chars}=parsed.data;
   const cited=view==="cited";
   if (hit_budget!==undefined && (!searches.length || hit_budget<searches.length)) throw archiveError("invalid");
   const total=searches.reduce((sum,s)=>sum+s.limit,0);
   const hits=Math.min(total,hit_budget??total);
   const anchors=reads.length+(cited?hits:0);
   if ((!hits && !reads.length) || (context && !anchors) || hits>40
+    || (opening && !cited)
     || (cited && preview_chars!==undefined)
-    || anchors*(1+2*context)*text_limit>64000) throw archiveError("invalid");
+    || anchors*(1+2*context+Number(opening))*text_limit>64000) throw archiveError("invalid");
   for (const options of searches) {
     if (options.min_relative_score!==undefined && options.mode!=="messages") throw archiveError("invalid");
-    archiveSearchOptions({...options,context:cited?context:0});
+    archiveSearchOptions({...options,context:cited && (context || opening)});
   }
   return parsed.data;
 }
@@ -80,19 +82,34 @@ function rankedQueries(t,searches,params,budget) {
 
 // Resolve each distinct passage once, in the same snapshot as the ranks
 // and withdrawal boundaries. Lookahead IDs do not enter the attribution join.
-async function fetchPassages(client,t,searches,reads,context,cited,hit_budget) {
+async function fetchPassages(client,t,searches,reads,context,cited,hit_budget,opening) {
   const params=[reads.map(r=>r.id)];
   const ranks=rankedQueries(t,searches,params,hit_budget);
   const nearby=context ? nearbyPassages(t,context)
     : "nearby as (select null::uuid id,null::uuid anchor,false is_before where false),";
+  // Order by the original passage positions. Check the whole path back
+  // to the opening, including the opening itself, before fetching text.
+  const openings=opening ? `openings as materialized (
+      select p.id as anchor,first.id from page p join ${t.evidence} a on a.id=p.id
+      cross join lateral (
+        select id from ${t.evidence} e where e.episode_id=a.episode_id
+        order by e.start_offset,e.id limit 1
+      ) first
+      where (
+        select 1 from ${t.evidence} w where w.episode_id=a.episode_id
+          and (w.start_offset,w.id)<=(a.start_offset,a.id)
+          and (w.sender_deleted_at is not null or w.redaction_reason is not null) limit 1
+      ) is null
+    ),` : "";
   const sql=projection=>`with ranked as materialized (${ranks}),
     page as materialized (
       select id from ${t.evidence} where id=any($1::uuid[])
         and sender_deleted_at is null and redaction_reason is null
-      ${cited && context ? "union select id from ranked" : ""}
-    ), ${nearby}
+      ${cited && (context || opening) ? "union select id from ranked" : ""}
+    ), ${nearby} ${openings}
     wanted as materialized (
       select id from ranked union select id from page union select id from nearby
+      ${opening ? "union select id from openings" : ""}
     ), matched as materialized (
       select m.evidence_id,m.archive_id,m.ordinal from wanted w
       join ${t.messages} m on m.evidence_id=w.id
@@ -103,6 +120,7 @@ async function fetchPassages(client,t,searches,reads,context,cited,hit_budget) {
       a.archive_id,a.source_id as archive_source_id,a.source_key,a.revision,a.ordinal,a.message,a.coverage,
       exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision,
       (select json_agg(json_build_array(probe,pos,more)) from ranked r where r.id=e.id) as ranks,
+      ${opening ? "(select id from openings where anchor=e.id) as opening_id," : ""}
       (select json_agg(json_build_array(anchor,is_before)) from nearby n where n.id=e.id) as windows
     from wanted w join ${t.evidence} e on e.id=w.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
@@ -149,17 +167,19 @@ function citationIndex(passages) {
 }
 
 export async function exploreArchive(client,schema,input) {
-  const {searches=[],reads=[],context,text_limit,preview_chars=180,view,hit_budget}=parseExploration(input);
+  const {searches=[],reads=[],context,text_limit,preview_chars=180,view,hit_budget,opening}=parseExploration(input);
   const cited=view==="cited";
   const tables=await searchTables(client,schema,searches);
-  const rows=await fetchPassages(client,tables,searches,reads,context,cited,hit_budget);
+  const rows=await fetchPassages(client,tables,searches,reads,context,cited,hit_budget,opening);
   const pages=searches.map(()=>({matches:[],next_offset:null}));
   const passages=[],previews=new Map(),originals=new Map(),windows=new Map();
   const index=cited && citationIndex(passages);
+  const starts=opening && new Map();
   for (const row of rows) {
     const archive=row.archive_id ? {...row,source_id:row.archive_source_id} : null;
     const passage=offset=>evidencePassage(row,archive,offset,text_limit);
     originals.set(row.id,passage);
+    if (row.opening_id) starts.set(row.id,row.opening_id);
     for (const [anchor,before] of row.windows??[]) {
       if (!windows.has(anchor)) windows.set(anchor,{before:[],after:[]});
       windows.get(anchor)[before?"before":"after"].push(passage(0));
@@ -191,7 +211,12 @@ export async function exploreArchive(client,schema,input) {
     });
     // Only expand anchors. Iterating newly inserted neighbors would also
     // label them as opened or accidentally grow a requested window.
-    if (context) for (const hit of passages.slice()) {
+    if (context || opening) for (const hit of passages.slice()) {
+      if (opening) {
+        const first=originals.get(starts.get(hit.id));
+        hit.opening=first ? index.add(first(0)) : null;
+      }
+      if (!context) continue;
       const nearby=windows.get(hit.id);
       hit.before=nearby?.before.map(index.add)??[];
       hit.after=nearby?.after.map(index.add)??[];
@@ -199,7 +224,7 @@ export async function exploreArchive(client,schema,input) {
     return {...trust,view,context_limit:context,context_scope:"episode",
       ...(searches.length && {pages}),...(reads.length && {reads:opened}),
       passages,episodes:index.episodes,
-      guidance:"Matches, reads, before and after index passages from zero. Null means unavailable. Each passage's episode indexes episodes. Cite id and text_offset. Partial text includes text_length. Missing evidence is unknown."};
+      guidance:`Matches, reads, before${opening?", opening":""} and after index passages from zero. Null means unavailable. Each passage's episode indexes episodes. Cite id and text_offset. Partial text includes text_length. Missing evidence is unknown.`};
   }
   return {
     ...trust,

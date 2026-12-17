@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.144.0
+
+2026-12-17
+
+**Tools**
+
+- Open the first stored passage alongside a cited search match or read in `explore_archive` with `opening: true`.
+  A deletion or redaction between the opening and the match keeps the opening unavailable.
+
 ## v0.143.0
 
 2026-12-17

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
 import { compareDepth, summarizeQuestions } from "./deep-pages.mjs";
+import { openingTrial } from "./opening.mjs";
 import { refine } from "./refine.mjs";
 import { episodeTerms } from "../../scripts/lib/episode-search.mjs";
 
@@ -27,7 +28,8 @@ const first=follow && new Map(readFileSync(new URL("./data/episodes.jsonl",impor
   .map(line=>{const r=JSON.parse(line);return [r.id,r.episodes[0]];}));
 const deep=process.argv[3]==="--deep";
 const measurements=[];
-const agent=deep || retry || process.argv[3]==="--agent-hints";
+const opening=process.argv[3]==="--opening";
+const agent=opening || deep || retry || process.argv[3]==="--agent-hints";
 const expanded=agent || process.argv[3]==="--hints";
 const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
 assert.equal(process.argv.length,expanded || follow || refinement ? 4 : 3);
@@ -72,6 +74,10 @@ try {
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
       const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
+      if (opening) {
+        await openingTrial(client,byId,source,row,split,hints);
+        continue;
+      }
       if (deep) {
         const search={mode:"episodes",query:row.question,...(hints && {hints})};
         const pair=await compareDepth(client,search,measurements.length,async hit=>{
