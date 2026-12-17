@@ -7,7 +7,10 @@ import {evidenceExcerpt} from "./retrieval/excerpt.mjs";
 
 const search=z.strictObject(archiveSearchShape)
   .omit({context:true,context_limit:true,focus:true,view:true})
-  .extend({limit:z.number().int().min(1).max(10).default(4)});
+  .extend({
+    limit:z.number().int().min(1).max(10).default(4),
+    min_relative_score:z.number().positive().max(1).optional().describe("Messages only. Defer matches below this fraction of the first score on this page. Continue with next_offset. This is not a probability."),
+  });
 export const explorationShape={
   searches:z.array(search).min(1).max(8).optional().describe("Independent queries in order. Up to 40 returned hits total."),
   hit_budget:z.number().int().min(1).max(40).optional().describe("Share this many hit slots across searches. Reserve one per query. Limits remain per-query ceilings."),
@@ -31,7 +34,10 @@ export function parseExploration(input) {
   if ((!hits && !reads.length) || (context && !anchors) || hits>40
     || (cited && preview_chars!==undefined)
     || anchors*(1+2*context)*text_limit>64000) throw archiveError("invalid");
-  for (const options of searches) archiveSearchOptions({...options,context:cited?context:0});
+  for (const options of searches) {
+    if (options.min_relative_score!==undefined && options.mode!=="messages") throw archiveError("invalid");
+    archiveSearchOptions({...options,context:cited?context:0});
+  }
   return parsed.data;
 }
 
@@ -40,27 +46,32 @@ export function parseExploration(input) {
 // is always a separate parameter, including literal dollar signs.
 function rankedQueries(t,searches,params,budget) {
   if (!searches.length) return "select null::uuid id,0 probe,0 pos,false more where false";
+  const allocate=budget || searches.some(s=>s.min_relative_score!==undefined);
   const branches=searches.map((options,i)=>{
-    const weighted=Boolean(budget && options.mode==="messages");
+    const floor=options.min_relative_score;
+    const weighted=Boolean((budget || floor) && options.mode==="messages");
     const plan=archiveRanking(t,options,false,weighted);
     const strength=weighted ? "coalesce(priority/nullif(max(priority) over (),0),1)" : "1::numeric";
     const base=params.length;
     params.push(...plan.params);
     const sql=(plan.prefix+plan.page).replace(/\$(\d+)/g,(_,n)=>"$"+(base+Number(n)));
-    return `(with ${sql}
+    // Count before deferral so the caller can recover every skipped hit.
+    const branch=`(with ${sql}
       select id,${i} as probe,row_number() over (order by score desc,id) as pos,
-        ${budget ? `count(*) over () as available,${strength} as strength` : `count(*) over ()>${options.limit} as more`}
+        ${allocate ? `count(*) over () as available,${strength} as strength` : `count(*) over ()>${options.limit} as more`}
       from page order by score desc,id limit ${options.limit})`;
+    if (!floor) return branch;
+    return `select * from ${branch} ranked where strength >= $${params.push(floor)}::numeric`;
   }).join(" union all ");
-  if (!budget) return branches;
+  if (!allocate) return branches;
   // Strength never increases within a page. Discounting by local rank
   // therefore takes a contiguous prefix, including on continuation pages.
   // Exact, literal and episode searches share slots in round-robin order.
-  params.push(budget);
+  const cap=budget ? `order by (pos=1) desc,strength/pos desc,pos,probe limit $${params.push(budget)}` : "";
   return `select id,probe,pos,available>count(*) over (partition by probe) as more
     from (
       select * from (${branches}) candidates
-      order by (pos=1) desc,strength/pos desc,pos,probe limit $${params.length}
+      ${cap}
     ) selected`;
 }
 

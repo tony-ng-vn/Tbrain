@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.142.0
+
+2026-12-17
+
+**Tools**
+
+- Let agents defer weaker message matches in `explore_archive` with `min_relative_score`.
+  Continue from `next_offset` to check the remaining citations in the original order.
+
 ## v0.141.0
 
 2026-12-17

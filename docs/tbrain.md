@@ -434,6 +434,27 @@ For cited requests the text budget still covers every possible opened window, in
 The shared cap may shorten a page even when a later match is relevant.
 Continue each search using its own `next_offset`, or omit the shared cap for fixed page sizes.
 
+### Defer weaker message matches
+
+In `explore_archive`, set `min_relative_score` on an individual message search to read a shorter page when scores fall sharply.
+
+```json
+{"searches":[{"mode":"messages","query":"oak desk weight","limit":10,"min_relative_score":0.4}],"view":"cited"}
+```
+
+The fraction must be greater than zero and at most one.
+This example keeps all hits scoring at least 40% of the first hit on this page, subject to the limit and any shared hit budget.
+One keeps only ties for first place.
+The score measures relative ranking strength, not the probability that a passage answers the question.
+The first match may itself be irrelevant.
+The floor applies before sharing spare slots and can leave slots unused.
+The original limits still count toward the worst-case text allowance.
+
+If the evidence is incomplete, use the returned `next_offset` and omit the floor to inspect the rest in rank order.
+Keeping the floor compares against the new page leader.
+An unchanged archive and search are necessary for stable pagination.
+Other modes and ordinary `search_archive` requests do not accept this option.
+
 ### Open ranked originals immediately
 
 Use `view: "cited"` when you already know how many results you want to verify.
