@@ -39,14 +39,22 @@ export async function listSessionCheckpoints(client, schema, sourceId, keys = nu
   z.uuid().parse(sourceId);
   if (keys?.length === 0) return [];
   const params = [sourceId, SESSION_PARSER_VERSION];
-  if (keys) params.push(keys);
-  const t = tables(schema);
-  return (await client.query(`select distinct on (session_key) session_key, parser_version, file_mtime_ms,
-      file_size::float8 as file_size, checked_at, id as checkpoint_id,
-      result->'prefix' as prefix, result->'file_ctime_ms' as file_ctime_ms from ${t.checkpoints}
-      where source_id=$1 and parser_version=$2 ${keys ? "and session_key = any($3::text[])" : ""}
-      order by session_key, checked_at desc, id desc`,
-  params)).rows;
+  const { checkpoints } = tables(schema);
+  const fields = `session_key, parser_version, file_mtime_ms, file_size::float8 as file_size,
+    checked_at, id as checkpoint_id, result->'prefix' as prefix, result->'file_ctime_ms' as file_ctime_ms`;
+  if (keys) {
+    // Read the newest matching version from the source/session/time index.
+    // Keep id as the deterministic tie breaker for equal timestamps.
+    return (await client.query(`select ${fields}
+      from unnest($3::text[]) as requested(key)
+      cross join lateral (
+        select * from ${checkpoints}
+        where source_id=$1 and parser_version=$2 and session_key=requested.key
+        order by checked_at desc, id desc limit 1
+      ) latest order by session_key`, [...params, [...new Set(keys)]])).rows;
+  }
+  return (await client.query(`select distinct on (session_key) ${fields} from ${checkpoints}
+    where source_id=$1 and parser_version=$2 order by session_key, checked_at desc, id desc`, params)).rows;
 }
 
 export async function syncSession(client, schema, input) {
