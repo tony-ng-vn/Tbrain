@@ -6,6 +6,8 @@ Message search scores individual matches directly and drops the length penalty t
 It shares the existing positive terms, speaker preferences and 512-candidate limit.
 Literal, exact and episode rankings stay unchanged.
 
+For the optional v0.129.0 policy that uses spare slots for adjacent evidence, see [filling short pages](remaining.md).
+
 ## How close is the result?
 
 On 2026-12-17 we checked the [published report](https://github.com/Markgatcha/memos/blob/a2e30a68004fa5746297387bbee82e3f1966f558/docs/artifacts/convomem-525-retrieval.json) against the current file on the publisher's main branch.

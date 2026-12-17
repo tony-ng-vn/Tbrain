@@ -264,3 +264,21 @@ test("message search clears the ConvoMem complete-evidence thresholds with all 3
   const precision=metrics.find(r=>r.metric==="precision10");
   assert.ok(precision.messages<precision.episodes);
 });
+
+test("remaining context recovers complete sets at ten with a precision cost",async()=>{
+  const {messageComparison}=await import("../experiments/memory-bench/compare-convomem.mjs");
+  const before=messageComparison();
+  const after=messageComparison({remaining:true});
+  assert.equal(after.filter(r=>r.messages>=r.goal).length,30);
+  const score=(rows,name)=>rows.find(r=>r.metric===name).messages;
+  assert.equal(Math.round(score(after,"allEvidenceRecall10")*387/100),371);
+  assert.ok(score(after,"precision10")<score(before,"precision10"));
+  for (const category of ["user","abstention"]) {
+    for (const key of ["allEvidenceRecallAt10","evidenceRecallAt10","hitAt10"]) {
+      assert.equal(score(after,category+"."+key),100);
+    }
+  }
+  const pages=load("convomem-remaining");
+  assert.equal(pages.length,113);
+  assert.equal(pages.reduce((n,r)=>n+r.neighbors.length,0),380);
+});

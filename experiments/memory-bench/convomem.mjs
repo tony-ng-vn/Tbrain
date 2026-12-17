@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
-const [dir,sample]=process.argv.slice(2);
-const part=["published","second","third","fourth","fifth","sixth"].indexOf(sample);
+const [dir,sample,extra]=process.argv.slice(2);
+assert.ok(extra===undefined || extra==="--remaining");
+const part=["published","second","third","fourth","fifth","sixth","seventh"].indexOf(sample);
 assert.ok(dir && part>=0);
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 function verified(file,expected) {
@@ -41,8 +42,8 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522,515,514,517,522][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394][part]);
+assert.equal(cases.length,[525,522,515,514,517,522,513][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394,395][part]);
 
 function uuid(label) {
   const h=hash(label);
@@ -89,6 +90,32 @@ async function search(client,passages,query,options) {
   return ranks;
 }
 
+// Keep search hits first. Only evaluate additional IDs after all ranked
+// matches, in the order the context budget is spent. Reopen each one.
+async function remaining(client,passages,query,messages) {
+  const {hits}=await searchArchive(client,"brain_dev",
+    {query,source_id:source,mode:"messages",limit:10,context:3,context_limit:"remaining"});
+  assert.deepEqual(hits.map(h=>h.id),messages.map(i=>passages[i].id));
+  const neighbors=[];
+  for (const hit of hits) {
+    const around=[...hit.before??[],...hit.after??[]];
+    const distance=h=>Math.abs(h.relative_position);
+    around.sort((a,b)=>distance(a)-distance(b)||a.relative_position-b.relative_position);
+    for (const item of around) {
+      const i=passages.findIndex(p=>p.id===item.id);
+      assert.ok(i>=0 && !messages.includes(i) && !neighbors.includes(i));
+      assert.equal(passages[i].episode,hit.episode_id);
+      assert.equal(passages[i].quote.startsWith(item.text),true);
+      const {evidence}=await readEvidence(client,"brain_dev",{...item.read.arguments,text_limit:4000});
+      assert.equal(evidence.id,item.id);
+      assert.equal(evidence.text,passages[i].quote.slice(0,4000));
+      neighbors.push(i);
+    }
+  }
+  assert.ok(messages.length+neighbors.length<=10);
+  return neighbors;
+}
+
 const {client,close}=await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
@@ -100,7 +127,8 @@ try {
       const passages=await seed(client,conversations);
       const episodes=await search(client,passages,question,{mode:"episodes",per_episode:5});
       const messages=await search(client,passages,question,{mode:"messages"});
-      console.log(JSON.stringify({index,category,size,gold,reported,episodes,messages}));
+      const neighbors=extra ? await remaining(client,passages,question,messages) : undefined;
+      console.log(JSON.stringify({index,category,size,gold,reported,episodes,messages,neighbors}));
     } finally { await client.query("rollback"); }
   }
 } finally { await close(); }

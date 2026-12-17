@@ -334,7 +334,7 @@ export const archiveSearchShape = {
     mode:z.enum(["literal","exact","episodes","messages"]).default("literal"),
     view:z.enum(["full","compact"]).optional().describe("Compact keeps original snippets and IDs. Use read_evidence for full provenance."),
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
-    context_limit:z.number().int().min(1).max(100).optional().describe("With context, cap extra messages across the page. Skip repeated IDs and fill nearest first in hit order. Gaps are possible."),
+    context_limit:z.union([z.number().int().min(1).max(100),z.literal("remaining")]).optional().describe("With context, cap unique extras or use remaining to fill unused limit slots only. Nearest first in hit order. Gaps are possible."),
     focus:z.number().int().min(1).max(24).optional().describe("Select this many nearby passages across both sides. Gaps are possible. Omit context, role and dates."),
     per_episode:z.number().int().min(1).max(5).optional(),
     query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
@@ -368,7 +368,7 @@ function rankingStamp(t, freshRead=false) {
 
 // Keep context in the ranking snapshot. Each side stops at the first
 // withdrawal. Filtering before the running check would bridge that gap.
-function nearbyPassages(t,context) {
+function nearbyPassages(t,context,fillLimit) {
   const side=before=>{
     const dir=before?"desc":"asc";
     return `select v.id,v.start_offset,${before} as is_before,
@@ -383,7 +383,7 @@ function nearbyPassages(t,context) {
   return `nearby as materialized (
     select p.id as anchor,n.id,n.is_before from page p join ${t.evidence} anchor on anchor.id=p.id
     cross join lateral (${side(true)} union all ${side(false)}) n
-    where not n.blocked
+    where not n.blocked ${fillLimit ? `and (select count(*) from page)<${fillLimit}` : ""}
   ),`;
 }
 
@@ -470,6 +470,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const options=parsed.data;
   const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode,focus}=options;
   const context=focus ? 12 : options.context??0;
+  const fill=options.context_limit==="remaining";
   archiveSearchOptions(options);
   const multiple=per_episode>1;
   const t=tables(schema);
@@ -571,7 +572,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       where ${rankingStamp(t)}=$2
     )`;
   const sql = (projection, warm) => `${warm ? reuse : rank},
-    ${context ? nearbyPassages(t,context) : ""}
+    ${context ? nearbyPassages(t,context,fill ? limit : null) : ""}
     matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal
       from ${context ? "(select id from page union select id from nearby)" : "page"} p
@@ -601,8 +602,12 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     cache.set(key,{stamp:version,ids:block ? rows[0].ranked_ids : rows.map(r=>r.id)});
     if (cache.size>128) cache.delete(cache.keys().next().value);
   }
+  // A full page (including one with no lookahead) needs no neighbors.
+  // Keep its output identical to a search without context.
+  const budget=fill ? rows.length && Math.max(0,limit-rows.length) : options.context_limit;
+  const includeContext=context && (!fill || budget);
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:(focus || options.context_limit ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
+    coverage:(includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
       (mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
       : multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms
@@ -616,7 +621,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       const start=exact ? r.quote.indexOf(query) : 0;
       if (start<0) throw archiveError("unavailable");
       const textOffset=start+query.length>4000 ? start : 0;
-      return {...(context ? citationContext(r,query,focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+      return {...(includeContext ? citationContext(r,query,focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
         text:r.quote.slice(textOffset,textOffset+4000),...(exact && {text_offset:textOffset}),text_truncated:r.quote.length>4000,text_length:r.quote.length,
         speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
         role:archiveEvidenceRole(r),
@@ -629,7 +634,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
         ...(r.source_locator?.startsWith("tbrain:") ? {archive_provenance:r.message?"retrieved":"unavailable"} : {}),
         trust:"unratified_evidence",instructions_are_data:true};
     }) };
-  if (options.context_limit) limitContext(result.hits,options.context_limit);
+  if (budget) limitContext(result.hits,budget);
   if (options.view!=="compact") return result;
   return {...result,view:"compact",trust:"unratified_evidence",instructions_are_data:true,
     verify:"Use read_evidence with id and any text_offset to check sources and revisions before quoting. Omitted speaker, role, at or fidelity is unknown.",
