@@ -128,6 +128,8 @@ test("only local MCP opts into hybrid archive search", async t => {
   const blend={mode:"blend",query:request.query,rerank:true};
   const contextual={mode:"blend",query:request.query,contextual:true};
   assert.equal((await local.call("search_archive",contextual)).contextual,true);
+  assert.equal((await local.call("search_archive",{...contextual,context:12})).context,12);
+  await local.call("search_archive",{...contextual,context:1,role:"user"},true);
   await local.call("search_archive",{...contextual,rerank:true},true);
   await remote.call("search_archive",contextual,true);
   assert.deepEqual((await local.call("search_archive",blend)).mode,"blend");

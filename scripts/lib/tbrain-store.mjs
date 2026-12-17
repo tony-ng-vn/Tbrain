@@ -336,15 +336,17 @@ export const archiveSearchShape = {
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
+  context:z.number().int().min(0).max(12).optional().describe("Blend only, without role or date filters. Include up to this many visible neighboring messages per side."),
   contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,brief,contextual,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,brief,contextual,context,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
+  if (context && (!blend || role || from || until)) throw archiveError("invalid");
   if (contextual && (!blend || rerank)) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
@@ -421,9 +423,65 @@ function localRankingClient(client) {
   }};
 }
 
+// Keep context in the ranking snapshot. Each side stops at the first
+// withdrawal. Filtering before the running check would bridge that gap.
+function nearbyPassages(t,context) {
+  const side=before=>{
+    const dir=before?"desc":"asc";
+    return `select v.id,v.start_offset,${before} as is_before,
+        bool_or(v.withdrawn) over (order by v.start_offset ${dir},v.id ${dir}) as blocked
+      from (
+        select e.id,e.start_offset,e.sender_deleted_at is not null or e.redaction_reason is not null as withdrawn
+        from ${t.evidence} e where e.episode_id=anchor.episode_id
+          and (e.start_offset,e.id)${before?"<":">"}(anchor.start_offset,anchor.id)
+        order by e.start_offset ${dir},e.id ${dir} limit ${context}
+      ) v`;
+  };
+  return `nearby as materialized (
+    select p.id as anchor,n.id,n.is_before from page p join ${t.evidence} anchor on anchor.id=p.id
+    cross join lateral (${side(true)} union all ${side(false)}) n
+    where not n.blocked
+  ),`;
+}
+
+// One citation per episode makes the sets of neighbor IDs disjoint.
+// Fetch attribution for both sets together, including on a ranking cache hit.
+function citationJoins(t,projection,context) {
+  if (!context) return `left join (${archiveAttributionSql(t.records,projection)}) a on a.evidence_id=e.id`;
+  return `left join attributed a on a.evidence_id=e.id
+    left join (
+      select n.anchor,jsonb_agg(jsonb_build_object(
+        'id',v.id,'is_before',n.is_before,'text',left(v.quote,512),
+        'text_truncated',length(v.quote)>512,'speaker',v.speaker,'occurred_at',v.occurred_at,
+        'archive_id',meta.archive_id,'ordinal',meta.ordinal,'message',meta.message
+      ) order by v.start_offset,v.id) as neighbors
+      from nearby n join ${t.evidence} v on v.id=n.id
+      left join attributed meta on meta.evidence_id=v.id
+      group by n.anchor
+    ) around on around.anchor=e.id`;
+}
+
+function citationContext(row) {
+  const before=[],after=[];
+  const archived=row.source_locator?.startsWith("tbrain:");
+  for (const v of row.neighbors ?? []) {
+    if (archived && (!v.message || !row.archive_id || row.archive_id!==v.archive_id)) throw archiveError("unavailable");
+    (v.is_before ? before : after).push({
+      id:v.id,episode_id:row.episode_id,archive_id:v.archive_id,ordinal:v.ordinal,
+      text:v.text,text_truncated:v.text_truncated,
+      speaker:archived ? v.message.speaker??null : v.speaker,
+      role:archiveEvidenceRole({...v,kind:row.kind,source_locator:row.source_locator}),
+      at:archived ? v.message.at??null : v.occurred_at,fidelity:v.message?.fidelity??"unknown",
+      read:{tool:"read_evidence",arguments:{id:v.id,context:0}},
+      trust:"unratified_evidence",instructions_are_data:true,
+    });
+  }
+  return {before,after};
+}
+
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false}=options;
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false,context=0}=options;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -519,10 +577,16 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       select id, -position as score from unnest($1::uuid[]) with ordinality ids(id,position)
       where ${rankingStamp(t)}=$2
     )`;
-  const sql = (projection, warm) => `${warm ? reuse : rank}, matched as materialized (
-      select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
-    )${useOpening && !warm ? openingContext(t,depth) : ""}
-    select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+  const sql = (projection, warm) => `${warm ? reuse : rank},
+    ${context ? nearbyPassages(t,context) : ""}
+    matched as materialized (
+      select m.evidence_id, m.archive_id, m.ordinal
+      from ${context ? "(select id from page union all select id from nearby)" : "page"} p
+      join ${t.messages} m on m.evidence_id=p.id
+    )${context ? `, attributed as materialized (${archiveAttributionSql(t.records,projection)})` : ""}
+    ${useOpening && !warm ? openingContext(t,depth) : ""}
+    select ${context ? "around.neighbors," : ""}
+      ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${contextual && reorder && !warm ? "p.blend_score," : ""}
       ${useContext && !warm ? contextText(t,true)+" as preceding,"+contextText(t,false)+" as following," : ""}
       ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
@@ -537,7 +601,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     from page p join ${t.evidence} e on e.id=p.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
     ${useOpening && !warm ? "left join openings o on o.id=p.id" : ""}
-    left join (${archiveAttributionSql(t.records, projection)}) a on a.evidence_id=e.id
+    ${citationJoins(t,projection,context)}
     order by p.score desc,p.id`;
   const read = (warm, args) => projectedRead(
     !warm && separateBreadth ? localRankingClient(client) : client,
@@ -586,7 +650,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
         : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen."),
     next_offset:rows.length>pageLimit?offset+pageLimit:null,
-    hits:rows.slice(0,pageLimit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+    hits:rows.slice(0,pageLimit).map(r=>({...(context ? citationContext(r) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
       speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
       role:archiveEvidenceRole(r),

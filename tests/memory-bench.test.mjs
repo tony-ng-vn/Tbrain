@@ -1155,3 +1155,33 @@ test("balanced contextual scoring accounts for swapped first hits and lost openi
   assert.ok(sessions.filter(r=>r.k===10).every(r=>r.gains+r.losses===0));
   assert.throws(()=>scoreBalanced([[]]));
 });
+
+test("citation windows count covered messages separately from matching results",async()=>{
+  const {windowMetrics}=await import("../experiments/memory-bench/compare-windows.mjs");
+  const row={hits:[[1,0,10],[2,9,10],[3,4,10]],gold:[[1,0],[1,1],[2,6],[4,0]]};
+  assert.deepEqual(windowMetrics(row,0,3),{hit:1,recall:0.25,precision:1/3,turns:3});
+  assert.deepEqual(windowMetrics(row,3,3),{hit:1,recall:0.75,precision:2/3,turns:15});
+  assert.deepEqual(windowMetrics({...row,gold:null},12,3),{hit:0,recall:0,precision:0,turns:30});
+});
+
+test("the exact-message replay preserves question eligibility, conversation ranks and budget limits",async()=>{
+  const {scoreWindows,windowBounds,windowTimes}=await import("../experiments/memory-bench/compare-windows.mjs");
+  const rows=load("windows"),scores=scoreWindows(rows);
+  const top=scores.filter(r=>r.radius===12 && r.k===1);
+  assert.deepEqual(top.map(r=>[r.group,r.n,r.hits,r.hit]),[
+    ["full",1986,1543,77.69],["resolved",1973,1543,78.21],["first six",1157,912,78.82],["last four",829,631,76.12],
+  ]);
+  assert.equal(top[0].hitTarget,77.5);
+  assert.equal(top[0].recall,72.01);
+  assert.deepEqual(scores.filter(r=>r.group==="full" && r.k===1).map(r=>r.hits),[849,1175,1393,1429,1521,1543]);
+  assert.deepEqual(windowBounds(rows).map(r=>[r.precisionCeiling,r.currentSessionsHitCeiling]),
+    [[99.35,78.55],[40.67,90.89],[25.2,94.06]]);
+  assert.deepEqual(windowTimes().map(r=>[r.n,r.calls]),[[217,1],[217,1],[217,1],[217,6]]);
+  assert.throws(()=>windowTimes(load("window-times").slice(1)));
+  assert.throws(()=>scoreWindows(rows.with(1,rows[0])));
+  const broken=structuredClone(rows[0]);
+  broken.hits.reverse();
+  assert.throws(()=>scoreWindows(rows.with(0,broken)));
+  rows[0].hits[0][1]=rows[0].hits[0][2];
+  assert.throws(()=>scoreWindows(rows));
+});

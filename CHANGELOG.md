@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.108.0
+
+2026-12-17
+
+**API**
+
+- Include separately attributed neighboring messages in local blend results on request.
+- Stop each side at a deleted or redacted message and reject expansion with role or time filters.
+
+**Tools**
+
+- Add `--context N` to blend search for up to twelve messages on each side of a citation.
+- Measure support for exact messages across 1,986 LoCoMo questions and compare response sizes and search times.
+
+**Docs**
+
+- Explain context limits, first-result coverage and the precision ceiling for one result per conversation.
+
 ## v0.107.0
 
 2026-12-17
