@@ -3,7 +3,8 @@
 The exact scan recovered all required sessions at five for 436 of 470 questions.
 The partial index covered 22,354 of 231,595 passages across the 470 histories.
 The [GBrain wave B0 report](https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md) records 451 on this file with a hosted reranker.
-The target is 461 at five.
+[Attemory large](https://github.com/AttemorySystem/attemory/blob/main/benchmarks/LongMemEval.md) reports 96.38% on the cleaned split.
+The target is 462 at five.
 These protocols differ and we did not reproduce the external run.
 
 | Reader | All at 5 | Any at 5 | All at 10 | All at 20 | Gains / losses at 5 |

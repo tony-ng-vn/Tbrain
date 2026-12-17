@@ -2,7 +2,7 @@
 
 Snapshot taken on 2026-12-16.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 499 external result rows, including variants and controls, with 8,817 scored values across 165 target groups.
+There are 503 external result rows, including variants and controls, with 8,829 scored values across 167 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
@@ -25,14 +25,15 @@ Those questions still matter for a separate abstention test.
 | GBrain 0.48.4.0 without reranker, reported | 439 | 464 | - | - |
 | GBrain 0.48.4.0 default, reported | 449 | 469 | - | - |
 | GBrain wave B0 default, reported | 451 | 467 | 464 | - |
-| Half the fewest misses per column | 461 | 470 | 467 | - |
+| Target from strongest published score | 462 | 470 | 467 | - |
 
 [GBrain's report](https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md) identifies the same file hash and cutoff.
 Its default uses hosted OpenAI embeddings and Voyage reranking.
 The no-reranker any-hit count is inferred from 98.72% of 470.
 No external result here was independently reproduced.
 The [wave B comparison](https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md) uses Voyage embeddings and a hosted reranker.
-It raises the strict target to at most nine misses against 19.
+The [Attemory report](https://github.com/AttemorySystem/attemory/blob/main/benchmarks/LongMemEval.md) gives a stronger 96.38% session result with Qwen3.5 9B.
+Halving its reported error rate requires 98.19%, or at least 462 complete hits out of 470.
 The earlier run still has the strongest any-hit result.
 Three questions each require six sessions, so 467 is the strict top-five ceiling.
 All-five and any-five use different denominators of success on the same 470 questions.

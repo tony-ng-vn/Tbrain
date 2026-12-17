@@ -83,6 +83,9 @@ Coding resource tiers are ordinal and cannot support a numeric speedup claim.
   GBrain uses retrieval hit counts, while the QA rows depend on reader and grading choices.
   Its wave B rows use 470 questions and store nDCG at ten as a fraction.
   The target calculation converts that fraction to a percentage and keeps it separate from nDCG at five.
+  Attemory reports fractions for all supporting sessions at five and all supporting turns at five and fifty.
+  We keep the published precision and compare only the session score with other session runs.
+  Its report names the cleaned split and denominator without a file digest.
   MemoryHub's majority-of-five figure must be kept separate from single-run results.
   The 94.87 Mastra figure is a reported score and must not be reverse-engineered into a count out of 500.
 
