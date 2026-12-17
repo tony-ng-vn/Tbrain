@@ -218,3 +218,46 @@ test("the first batch survives an interrupted page and is skipped on resume", as
   } });
   assert.equal(resumed.evidence, 12 - first.length);
 });
+
+test("duplicate rows leave room for distinct inputs in a bounded inference batch", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  const { rows: [{ id: source_id }] } = await client.query(
+    "insert into brain_dev.sources(kind,label) values('test','Packed inputs') returning id");
+  const { rows: [{ id: episode }] } = await client.query(
+    "insert into brain_dev.episodes(source_id,raw) values($1,'Example') returning id", [source_id]);
+  const quotes = ["one", "four", "three", "strong", "another", "complete", "breakfast", "acquainted"];
+  const page = quotes.flatMap(text => Array(8).fill(text));
+  const rows = [...page, ...page];
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,ingested_at)
+    select $1, text, n*100, n*100+length(text), now()+n*interval '1 second'
+    from unnest($2::text[]) with ordinality fixture(text,n)`, [episode, rows]);
+  const calls = [];
+  const embed = async texts => {
+    calls.push(texts);
+    return texts.map(text => [text.length, ...Array(767).fill(0)]);
+  };
+  const result = await sweep.runEmbeddingSweep(client, { schema: "brain_dev", scope: { source_id }, embed });
+  assert.equal(result.evidence, rows.length);
+  const expected = WEIGHTS_DTYPE === "q8" ? quotes.map(q => [q]) : [quotes.slice(0, 1), quotes.slice(1, 5), quotes.slice(5)];
+  assert.deepEqual(calls, [...expected, ...expected]);
+  assert.equal((await client.query(`select count(*)::int as bad from brain_dev.evidence
+    where (embedding::real[])[1] is distinct from length(quote)`)).rows[0].bad, 0);
+});
+
+test("excluded or unauthorized transfers cannot feed passage inference", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  const source_id = randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label,exclusions) values($1,'test','Private',$2)",
+    [source_id, JSON.stringify([{ kind: "topic", value: "pottery" }])]);
+  const transfer = fixture({ source_id });
+  await assert.rejects(importTransfer(client, "brain_dev", transfer), { code: "unauthorized" });
+  await assert.rejects(importTransfer(client, "brain_dev", transfer, {
+    authorized: true, allowedSourceIds: [source_id],
+  }), { code: "excluded" });
+  const embed = () => assert.fail("excluded transfer was passed to the model");
+  const result = await sweep.runEmbeddingSweep(client, { schema: "brain_dev", scope: { source_id }, embed });
+  assert.equal(result.evidence, 0);
+  assert.equal((await indexStatus(client, "brain_dev", { source_id })).evidence.total, 0);
+});
