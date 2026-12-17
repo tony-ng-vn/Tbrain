@@ -46,3 +46,14 @@ node experiments/memory-bench/exact.mjs "$socket" "$port" > "$dir/exact.jsonl"
 ```
 
 The [agent workflow](../../docs/tbrain.md#find-exact-wording-and-follow-its-source) covers iterative search and browsing.
+
+## Standalone package
+
+We repeated the check with the [standalone CLI and MCP distribution](../../docs/tbrain.md#standalone-cli-and-mcp-without-local-models) from v0.122.0.
+The extracted archive was installed offline using npm ci with install scripts disabled.
+Transformers, ONNX Runtime, Next.js and React did not resolve from the package.
+We copied just the exact benchmark script to the same relative path under that installation and ran the command above with a separate home directory.
+
+The [standalone replay](data/exact-standalone.jsonl) found all 20 identifiers and verified all 20 citations on the same ten-million-passage database.
+The nearest-rank median was 77.84 ms, p95 was 84.94 ms and the slowest query took 248.33 ms.
+The runs were separate and reused the same data, so the differences do not establish a speedup.
