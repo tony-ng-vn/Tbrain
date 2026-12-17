@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.60.1
+
+2026-12-16
+
+**Tools**
+
+- Plan short lexical fragment queries once per term and preserve scoped candidate selection.
+
 ## v0.60.0
 
 2026-12-16

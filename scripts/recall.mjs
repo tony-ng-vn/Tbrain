@@ -278,14 +278,17 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     orderBy = "lane_score desc";
   } else if (mode === "or") {
     const q = p.bind(ctx.orQuery);
-    const lex = p.bind(ctx.lexemes);
-    const bar = p.bind(ctx.fragmentBar);
     laneScore = `ts_rank_cd(${a}.fts, to_tsquery('english', ${q}), ${TEXT_LENGTH_NORMALIZATION})`;
     // A row counts as a fragment only when it holds at least two of the
     // question's lexemes (all of them for a one-word question): one stray
     // shared word inside a big machine span is corpus noise, not a fragment.
-    where = `${a}.fts @@ to_tsquery('english', ${q})
-      and (select count(*) from unnest(${lex}::text[]) ql where ${a}.fts @@ to_tsquery('english', ql)) >= ${bar}`;
+    // Bind each of the at most twelve terms directly. PostgreSQL can fold
+    // their tsqueries once and intersect GIN postings for short questions.
+    // Keep the individual checks even for stopwords and repeated stems.
+    const terms = ctx.lexemes.map(term => `${a}.fts @@ to_tsquery('english', ${p.bind(term)})`);
+    const fragments = terms.length <= 2 ? terms.join(" and ")
+      : terms.map(test => `(${test})::int`).join(" + ") + " >= 2";
+    where = `${a}.fts @@ to_tsquery('english', ${q}) and (${fragments})`;
     orderBy = "lane_score desc";
   } else if (mode === "vector") {
     laneScore = `1 - (${a}.embedding <=> ${vecParam}::vector)`;
@@ -471,7 +474,6 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
 
   const contentTerms = [...new Set(features.terms.filter((t) => !STOPWORDS.has(t)))].slice(0, MAX_QUERY_TERMS);
   const orQuery = contentTerms.map(quoteLexeme).join(" | ") || null;
-  const fragmentBar = Math.min(2, contentTerms.length);
   // Rare words go back to the reranker as the words the person typed, not as
   // this file's stems: to_tsquery stems them again, and Postgres's stemmer is
   // the one that has to agree with the stored tsvector.
@@ -499,7 +501,6 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     trigramQuery: contentTerms.join(" "),
     orQuery,
     lexemes: contentTerms,
-    fragmentBar,
     vecLiteral: queryVec ? `[${queryVec.join(",")}]` : null,
     rareQuery,
     span,
