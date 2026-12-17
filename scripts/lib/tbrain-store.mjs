@@ -427,6 +427,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
   const events = rerank && eventQuestion(query,ranking[2]);
+  // This preference outlives the model window. Keep it in the cache key
+  // even when stop-word removal leaves the same terms and intent.
+  const history = Boolean(rerank && per_episode>5 && ranking[2]==="personal" &&
+    (events || /\bdid (?:i|we)\b/i.test(query)));
   // Keep role- and time-constrained searches citation-only.
   const withOpenings = wide && events && !role && !from && !until;
   const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings) : 0;
@@ -461,7 +465,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // personal tail, so a deeper ranking can serve a shallower request.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,history,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -487,7 +491,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple, deep:per_episode>5, wide, blend, adjacent })
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
+      deep:per_episode>5, history:history && (reorder ? take : offset+take)>40, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (

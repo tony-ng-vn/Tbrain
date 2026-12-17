@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.95.0
+
+2026-12-17
+
+**API**
+
+- Favor user reports after the first forty results when reranking personal history questions with a local cap above five.
+- Keep earlier results, search filters and the per-conversation cap unchanged.
+
+**Tools**
+
+- Check supporting messages at fifty results and verify the full first forty against the previous local reader.
+
+**Docs**
+
+- Describe the ranking tradeoff for later pages and report coverage and timing checks.
+
 ## v0.94.0
 
 2026-12-17

@@ -456,6 +456,10 @@ Messages without an embedding can still match by keyword and receive a model sco
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
 It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to 20 candidates.
 The first ten stay in their original reranked order.
+With local hybrid reranking and a cap above five, a personal count or timeline question or one containing "did I" or "did we" also favors user reports after position forty.
+A user message that starts the conversation gets the strongest preference.
+The [later page comparison](../experiments/memory-bench/personal-tail.md) keeps the first forty results fixed.
+A relevant assistant response can move lower, so use the role filter when you need a reply.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.
 Use the role filter when the speaker matters.
