@@ -119,6 +119,18 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
 const moneyTopic = /\b(costs?|paid|prices?|money|dollars?|euros?|budget|cheaper|expensive)\b/i;
 const moneyAction = /\bhow much (?:more |less )?(?:did|have) (?:i|we) (?:earn|spend|save|make|raise|pay|spent|earned|saved|made|raised)\b/i;
 
+// Comparing amounts needs a monetary cue. "How much more time did I
+// spend" and "how old is my car" do not ask for prices or personal ages.
+const personalAge = /\b(?:how old (?:am|was|will|would|should|are|were) (?:i|we)|(?:older|younger) (?:am|was|are|were) (?:i|we)|my age|age of (?:me|us)|what age (?:was|am|will) i|years will i be)\b/i;
+const compareAmounts = /\b(?:total|most(?! recent)|difference|more|less|higher|lower)\b/i;
+export function quantityQuestion(query,intent,perEpisode) {
+  if (intent!=="personal" || !(perEpisode>1)) return null;
+  if (personalAge.test(query)) return "age";
+  if (compareAmounts.test(query) && (moneyTopic.test(query) || moneyAction.test(query) ||
+      /\b(?:pay|income|salary|refund|expenses?)\b/i.test(query))) return "amount";
+  return null;
+}
+
 export function historyPreference(query,events) {
   if (!events && !/\bdid (?:i|we)\b/i.test(query)) return null;
   if (moneyTopic.test(query) || moneyAction.test(query)) return "amount";

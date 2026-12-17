@@ -329,7 +329,9 @@ test("only idle exclusive connections can omit the transaction check while ranki
   }
 });
 
-test("recommendation pages consider forty on short reads and retain stable cache boundaries",async t=>{
+// Equal lengths and ordered IDs place selected turns on later pages.
+async function quartzHistory(t,turn,episodes,match,other) {
+  assert.equal(match.length,other.length);
   const {client,close}=await createTbrainTestDatabase();
   t.after(close);
   await client.query(`with source as (
@@ -341,8 +343,13 @@ test("recommendation pages consider forty on short reads and retain stable cache
       from episodes,generate_series(1,5) i
     ) insert into brain_dev.evidence(id,episode_id,quote,start_offset,end_offset,speaker)
       select (lpad(i::text,8,'0')||'-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,id,
-        case when i=3 and n in (5,6) then 'I prefer quartz' else 'I review quartz' end,
-        i*20,i*20+15,'tony' from numbered`);
+        case when i=$1 and n=any($2::int[]) then $3::text else $4::text end,
+        i*20,i*20+$5,'tony' from numbered`,[turn,episodes,match,other,match.length]);
+  return client;
+}
+
+test("recommendation pages consider forty on short reads and retain stable cache boundaries",async t=>{
+  const client=await quartzHistory(t,3,[5,6],"I prefer quartz","I review quartz");
   const models={embedQuery:async()=>[1,...Array(767).fill(0)],
     scorePassages:async(_,texts)=>{assert.equal(texts.length,20);return texts.map(()=>0);}};
   const cache=new Map();
@@ -367,4 +374,55 @@ test("recommendation pages consider forty on short reads and retain stable cache
   await client.query("commit");
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[short.hits[3].id]);
   assert.ok(!(await read(0,5)).hits.some(h=>h.id===short.hits[3].id));
+});
+
+test("age evidence beyond forty has the same rank on short, cached and overlapping pages",async t=>{
+  const client=await quartzHistory(t,4,[7],"I turned 34 quartz","I tested 34 quartz");
+  let calls=0;
+  const models={embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>{calls++;assert.equal(texts.length,20);return texts.map(()=>0);}};
+  const cache=new Map();
+  const read=(offset,limit,options={},saved=cache)=>searchArchive(client,"brain_dev",
+    {query:"How old was I when I found quartz?",mode:"hybrid",per_episode:12,rerank:true,offset,limit,...options},
+    {...models,cache:saved});
+  await client.query("begin isolation level repeatable read read only");
+  const last=await read(40,20,{rerank:false},null);
+  const pos=last.hits.findIndex(h=>h.text==="I turned 34 quartz");
+  assert.ok(pos>=0 && pos<10,String(pos));
+  const first=await read(0,5);
+  assert.equal(first.hits[4].text,"I turned 34 quartz");
+  assert.match(first.coverage,/orders up to 50/);
+  const hits=[];
+  for (const offset of [0,10,20,30,40]) {
+    const page=await read(offset,10);
+    hits.push(...page.hits);
+    assert.equal(page.next_offset,offset+10);
+  }
+  assert.equal(calls,1);
+  const end=await read(50,10);
+  assert.equal(end.next_offset,null);
+  hits.push(...end.hits);
+  assert.equal(new Set(hits.map(h=>h.id)).size,60);
+  for (const offset of [0,3,18,37,40,45,49,50]) {
+    assert.deepEqual((await read(offset,8,{},null)).hits,hits.slice(offset,offset+8));
+  }
+  assert.deepEqual((await read(0,5,{role:"assistant"})).hits,[]);
+  await client.query("commit");
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[first.hits[4].id]);
+  assert.ok(!(await read(0,5)).hits.some(h=>h.id===first.hits[4].id));
+});
+
+test("price comparisons protect user openings even without an event question",async t=>{
+  const client=await quartzHistory(t,4,[1,2],"I paid $44 quartz","I paid 144 quartz");
+  const input={query:"Which quartz cost me more money?",mode:"hybrid",per_episode:5,rerank:true,limit:5};
+  const models={embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>texts.map(()=>0)};
+  const original=await searchArchive(client,"brain_dev",{...input,query:"Which quartz cost me money?"},models);
+  const updated=await searchArchive(client,"brain_dev",input,models);
+  assert.deepEqual(updated.hits.map(h=>h.episode_id),original.hits.map(h=>h.episode_id));
+  const replacement=updated.hits.findIndex(h=>h.text==="I paid $44 quartz");
+  assert.ok(replacement>0);
+  const id=original.hits[replacement].id;
+  await client.query("update brain_dev.evidence set start_offset=0,end_offset=17 where id=$1",[id]);
+  const guarded=await searchArchive(client,"brain_dev",input,models);
+  assert.equal(guarded.hits[replacement].id,id);
 });

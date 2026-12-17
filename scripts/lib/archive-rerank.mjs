@@ -1,6 +1,7 @@
 // Opt-in local scoring for a bounded prefix of hybrid search. The model only
 // sees eligible excerpts. Never retain input text or tensors across requests.
 import { createHash } from "node:crypto";
+import { quantityQuestion } from "./episode-search.mjs";
 import { archiveEvidenceRole } from "./evidence-provenance.mjs";
 import { LruCache } from "./embeddings.mjs";
 import { homedir } from "node:os";
@@ -9,6 +10,7 @@ import { join } from "node:path";
 export const RERANK_DEPTH = 20;
 const PRESERVE = 10;
 const EXTENDED_DEPTH = 40;
+export const QUANTITY_DEPTH = 50;
 const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|took|started|have|\w+ed)|ago|last|recently|yesterday|today)\b/i;
 
 // Exclude "I just need" from the regular past-tense suffix match.
@@ -238,6 +240,40 @@ function includeCountAsides(ranked) {
   promotePair(ranked,choices,keep);
 }
 
+const ageClue = /\b(?:i (?:just |recently )?turned|age of|at age) \d{1,3}\b|\b\d{1,3}[ -]years?[ -]old\b/i;
+const priceClue = /[$\u00a3\u20ac]\s*\d|\d[\d.,]*\s*(?:dollars?|usd|euros?|gbp|eur)\b/i;
+
+// Swap individual pairs to avoid shifting every intermediate cutoff.
+// An age can come from another conversation. For prices, keep the
+// conversation in each slot and prefer an opening over a follow-up.
+function includeQuantities(rows,kind) {
+  const price=kind==="amount";
+  const clue=price ? priceClue : ageClue;
+  const matches=row=>clue.test(row.quote.slice(0,700));
+  const targets=[];
+  for (let i=4;i>=(price ? 1 : 3);i--) {
+    if (!(price && rows[i].is_opening) && !matches(rows[i])) targets.push(i);
+  }
+  if (!targets.length) return;
+  const candidates=[];
+  for (let i=5;i<Math.min(rows.length,QUANTITY_DEPTH);i++) {
+    const row=rows[i];
+    if (row.episode_id!=null && matches(row) && archiveEvidenceRole(row)==="user") candidates.push(i);
+  }
+  if (price) candidates.sort((a,b)=>Number(!!rows[b].is_opening)-Number(!!rows[a].is_opening));
+  const used=new Set();
+  for (const i of candidates) {
+    const id=rows[i].episode_id;
+    if (used.has(id)) continue;
+    const slot=targets.findIndex(j=>!price || rows[j].episode_id===id);
+    if (slot<0) continue;
+    const [j]=targets.splice(slot,1);
+    [rows[i],rows[j]]=[rows[j],rows[i]];
+    used.add(id);
+    if (!targets.length) break;
+  }
+}
+
 export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
   if (rows.length<3) return rows;
   const events = eventQuestion(query,intent);
@@ -330,5 +366,8 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   });
   tail.sort((a,b)=>b.score-a.score);
   const personal=[...ordered.slice(0,PRESERVE),...tail.map(entry=>entry.row),...ordered.slice(EXTENDED_DEPTH)];
-  return recommendationQuestion(query,intent,perEpisode) ? selectPreferences(personal) : personal;
+  const quantity=quantityQuestion(query,intent,perEpisode);
+  if (quantity) includeQuantities(personal,quantity);
+  else if (recommendationQuestion(query,intent,perEpisode)) return selectPreferences(personal);
+  return personal;
 }

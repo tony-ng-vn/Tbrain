@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.101.0
+
+2026-12-17
+
+**API**
+
+- Consider up to fifty eligible messages for personal age questions and spending comparisons with multiple local hybrid citations per conversation.
+- Keep the first result and the twenty-message scoring budget, and keep each price comparison citation in its original conversation.
+
+**Tools**
+
+- Check citation swaps across both indexing budgets and caps and report complete evidence gains and losses through fifty results.
+
+**Docs**
+
+- Describe how age and currency clues affect early evidence and the cost on short pages.
+
 ## v0.100.0
 
 2026-12-17
