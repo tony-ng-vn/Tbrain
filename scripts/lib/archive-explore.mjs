@@ -130,7 +130,7 @@ async function fetchPassages(client,t,searches,reads,context,cited,hit_budget,op
   return (await projectedRead(client,sql(t),sql(null),params,true)).rows;
 }
 
-function excerpt(quote,{query,mode,hints},limit) {
+function excerpt(quote,{query="",mode,hints},limit) {
   if (mode!=="exact") return evidenceExcerpt(quote,hints ? query+" "+hints : query,limit);
   const start=quote.indexOf(query);
   if (start<0) throw archiveError("unavailable");

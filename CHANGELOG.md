@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.146.0
+
+2026-12-17
+
+**Tools**
+
+- Browse one episode in source order without guessing search terms.
+  CLI and MCP clients can filter visible passages by role, date or source and follow each page by offset.
+
 ## v0.145.1
 
 2026-12-17

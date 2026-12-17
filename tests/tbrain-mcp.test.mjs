@@ -104,7 +104,12 @@ test("only authorized capture borrows a connection and storage messages stay pri
 test("the same text search schema applies to every MCP client",async t=>{
   const client=await connect(t,createTbrainServer({searchArchive:echo}));
   const tool=(await client.list()).find(t=>t.name==="search_archive");
-  assert.deepEqual(tool.inputSchema.properties.mode.enum,["literal","exact","episodes","messages"]);
+  assert.deepEqual(tool.inputSchema.properties.mode.enum,["literal","exact","episodes","messages","browse"]);
+  const browse={mode:"browse",episode_id:id};
+  assert.equal((await client.call("search_archive",browse)).episode_id,id);
+  for (const invalid of [{},{episode_id:id},{mode:"browse"},{...browse,query:"x"}]) {
+    await client.call("search_archive",invalid,true);
+  }
   const request={query:"orchard",mode:"episodes",per_episode:5};
   assert.equal((await client.call("search_archive",{...request,context:2})).context,2);
   assert.equal((await client.call("search_archive",{...request,focus:3})).focus,3);
