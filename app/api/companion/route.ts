@@ -1,3 +1,4 @@
+import { searchStories } from "../../../lib/cloud-search.mjs";
 import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -39,12 +40,11 @@ async function loadStyleGuide(): Promise<string> {
 export async function POST(request: Request) {
   const denied = cloudAuth().deny(request);
   if (denied) return denied;
-  if (cloudAuth().hosted) return Response.json({ error: "Local feature only" }, { status: 403 });
   const started = process.env.TBRAIN_TIMING === "1" ? performance.now() : null;
   if (request.headers.get("x-fuzzy-brain-companion") !== "1") {
     return NextResponse.json({ error: "missing required companion header" }, { status: 403 });
   }
-  if (!isLocalRequest(request)) {
+  if (!cloudAuth().hosted && !isLocalRequest(request)) {
     return NextResponse.json({ error: "the companion is available on localhost only" }, { status: 403 });
   }
 
@@ -64,6 +64,13 @@ export async function POST(request: Request) {
       { error: `that is longer than one turn can carry (${MAX_MESSAGE_CHARS} characters)` },
       { status: 400 },
     );
+  }
+  if (cloudAuth().hosted) {
+    try {
+      return Response.json(await searchStories(pool, message), { headers: { "Cache-Control": "no-store" } });
+    } catch {
+      return Response.json({ error: "Search unavailable" }, { status: 503 });
+    }
   }
   const resumeId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : null;
 

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.0
+
+2026-12-16
+
+**Tools**
+
+- Run hosted story search, verbatim drafting, approved transfer imports and indexed passage similarity without a local CLI or inference service.
+
 ## v0.69.1
 
 2026-12-16
