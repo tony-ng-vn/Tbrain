@@ -365,7 +365,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const hybrid = mode === "hybrid";
   const terms = mode === "literal" ? null : episodeTerms(query);
   const params = [terms ? terms.join(" OR ") : query,from,until,limit+1,offset,source_id,role];
-  if (terms) params.push(...episodeParams(terms));
+  if (terms) params.push(...episodeParams(terms,query));
   if (hybrid) {
     try {
       const vector = await embedQuery(query);

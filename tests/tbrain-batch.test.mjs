@@ -300,3 +300,27 @@ test("hybrid lookup widens only the current autocommit statement", async t => {
     assert.equal(await setting(),"64");
   } finally { await db.client.query("rollback"); }
 });
+
+test("episode citations distinguish my question from your advice without crossing speaker filters", async t => {
+  const { db, packet, options } = await setup(t, 4);
+  packet.messages[0].text = "Which clay did you suggest?";
+  packet.messages[1].text = "I suggest the white clay.";
+  packet.messages[2].text = "We chose the white clay last week.";
+  packet.messages[3].text = "Good luck.";
+  const saved = await importTransfer(db.client,"brain_dev",packet,options);
+  const cache = new Map();
+  const search = async (query,role=null) => {
+    const page = await searchArchive(db.client,"brain_dev",{query,mode:"episodes",role},{cache});
+    const hit = page.hits[0];
+    assert.equal(hit.id,hit.read.arguments.id);
+    assert.equal(hit.id,saved.evidence_ids[hit.ordinal]);
+    return hit;
+  };
+  // Both questions reduce to the same two positive terms.
+  assert.equal((await search("Which clay did I suggest?")).ordinal,0);
+  assert.equal((await search("Which clay did you suggest?")).ordinal,1);
+  assert.equal((await search("Which clay did you suggest?","user")).ordinal,0);
+  assert.equal((await search("Which clay did I suggest?","assistant")).ordinal,1);
+  assert.equal((await search("Which clay did I choose?")).ordinal,2);
+  assert.equal((await search("Which clay did I suggest?")).ordinal,0);
+});
