@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.5
+
+2026-12-16
+
+**Tools**
+
+- Load local inference only when an embedding is requested.
+
 ## v0.66.4
 
 2026-12-16
