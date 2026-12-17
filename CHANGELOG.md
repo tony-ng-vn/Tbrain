@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.106.0
+
+2026-12-17
+
+**API**
+
+- Let local blend search rescore the first ten conversations using each citation and its visible neighbors.
+- Keep scoring limited to the cited messages when a role or date filter applies.
+
+**Tools**
+
+- Add `--contextual` to blend search and compare conversation rankings on LoCoMo and LongMemEval-S.
+
+**Docs**
+
+- Explain when contextual scoring can replace the leading result and how to verify the cited text.
+
+---
+
 ## v0.105.0
 
 2026-12-17

@@ -371,3 +371,28 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   else if (recommendationQuestion(query,intent,perEpisode)) return selectPreferences(personal);
   return personal;
 }
+
+export const CONTEXT_DEPTH = 10;
+
+// Bound the pair input and keep the cited message ahead of its neighbors
+// in the character budget. Never return neighbor text as the citation.
+function excerpt({quote,preceding,following}) {
+  const center=quote.slice(0,700);
+  const room=700-center.length;
+  const before=preceding && room>1 ? preceding.slice(-Math.min(240,room-1))+"\n" : "";
+  const after=following && room>before.length+1 ? "\n"+following.slice(0,room-before.length-1) : "";
+  return before+center+after;
+}
+
+export async function rankContext(rows,query,scorePassages=local) {
+  if (rows.length<2) return rows;
+  const head=rows.slice(0,CONTEXT_DEPTH);
+  const logits=await scorePassages(query,head.map(excerpt));
+  checkScores(logits,head.length);
+  const mean=logits.reduce((s,x)=>s+x,0)/head.length;
+  const sd=Math.sqrt(logits.reduce((s,x)=>s+(x-mean)**2,0)/head.length);
+  if (sd<1e-9) return rows;
+  const ranked=head.map((row,i)=>({row,score:row.blend_score+0.7*(logits[i]-mean)/sd}));
+  ranked.sort((a,b)=>b.score-a.score);
+  return [...ranked.map(hit=>hit.row),...rows.slice(CONTEXT_DEPTH)];
+}

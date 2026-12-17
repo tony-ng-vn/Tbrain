@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, CONTEXT_DEPTH, rankContext, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -336,15 +336,16 @@ export const archiveSearchShape = {
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
-  brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
+  contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,brief,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,brief,contextual,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
+  if (contextual && (!blend || rerank)) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
@@ -365,6 +366,17 @@ function rankingStamp(t, freshRead=false) {
     and not pg_is_in_recovery() and not (${policies})
     then json_build_array(current_database(),current_user,session_user,
       current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
+}
+
+// Inspect just the immediately adjacent row in each direction. Suppress
+// a withdrawn neighbor without reaching across it to an earlier message.
+function contextText(t,before) {
+  const direction=before?"desc":"asc";
+  return `(select case when v.sender_deleted_at is null and v.redaction_reason is null
+      then ${before?"right":"left"}(v.quote,${before?240:700}) end
+    from ${t.evidence} v where p.score>=-${CONTEXT_DEPTH} and v.episode_id=e.episode_id
+      and (v.start_offset,v.id)${before?"<":">"}(e.start_offset,e.id)
+    order by v.start_offset ${direction},v.id ${direction} limit 1)`;
 }
 
 // page.score is the negative position before reranking. Resolve at most
@@ -411,7 +423,7 @@ function localRankingClient(client) {
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false}=options;
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false}=options;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -437,8 +449,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const withOpenings = wide && events && !role && !from && !until;
   const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
   const quantity = rerank && quantityQuestion(query,ranking[2],per_episode);
-  const depth = brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
+  const depth = contextual ? CONTEXT_DEPTH : brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
+  const useContext = contextual && reorder && !role && !from && !until;
   const distances = reorder && events;
   const needOpeningFlag = reorder && multiple && (events || quantity==="amount");
   const useOpening = reorder && withOpenings;
@@ -470,7 +483,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,contextual,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -499,7 +512,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
   const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth)
     : terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
-      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent })
+      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, contextual:contextual && reorder })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -510,6 +523,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
     )${useOpening && !warm ? openingContext(t,depth) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+      ${contextual && reorder && !warm ? "p.blend_score," : ""}
+      ${useContext && !warm ? contextText(t,true)+" as preceding,"+contextText(t,false)+" as following," : ""}
       ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       ${needOpeningFlag && !warm ? "e.start_offset=0 as is_opening," : ""}
@@ -543,7 +558,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       ({rows,firstPageSize}=briefPassages(rows,query,ranking[2]));
     } else if (reorder) {
       try {
-        rows = await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
+        rows = contextual ? await rankContext(rows,query,scorePassages)
+          : await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
     if (cache && version && version.length <= 2048) {
@@ -555,7 +571,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   }
   const pageLimit = brief && offset===0 && firstPageSize ? Math.min(firstPageSize,limit) : limit;
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
+    coverage:contextual ? "Contextual blend can reorder the first ten conversations, including the first hit. " +
+      (role || from || until ? "Filters restrict scoring to the citation. " : "Scoring can include one visible message on each side. ") +
+      "Read each citation in context. Missing evidence is unknown."
+      : brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
       : mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
       : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`

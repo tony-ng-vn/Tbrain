@@ -57,6 +57,8 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   cli("set-exclusions", { exclusions: [] }, source_id);
 
   const query = "pottery";
+  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual"],unavailable),e=>/unavailable/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual","--rerank"],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages","--brief"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","hybrid","--brief"],unavailable),e=>/invalid/.test(e.stderr));
