@@ -17,7 +17,6 @@ const EDGE_1 = "33333333-3333-4333-8333-333333333333";
 const EPISODE = "44444444-4444-4444-8444-444444444444";
 
 const QUESTION = "where is the kite festival";
-const embedQuery = async () => Array(768).fill(0.01);
 
 const vocabRows = [
   { term: "kite", total: 100, df: 5 },
@@ -104,7 +103,7 @@ function stubClient({ failFused = false, vocab = vocabRows } = {}) {
 
 test("an ordinary question costs exactly three round trips", async () => {
   const client = stubClient();
-  const result = await recall(QUESTION, { client, schema: "brain_dev", embedQuery });
+  const result = await recall(QUESTION, { client, schema: "brain_dev" });
 
   const kinds = kindsOf(client);
   assert.deepEqual(kinds, ["vocab", "fused", "hop"], `statements issued: ${kinds.join(", ")}`);
@@ -124,12 +123,12 @@ test("an ordinary question costs exactly three round trips", async () => {
 
 test("a failing fused statement falls back to per-lane queries and still answers", async () => {
   const client = stubClient({ failFused: true });
-  const result = await recall(QUESTION, { client, schema: "brain_dev", embedQuery });
+  const result = await recall(QUESTION, { client, schema: "brain_dev" });
 
   assert.match(result.note, /fused retrieval failed/);
   const fused = client.calls.filter(({ sql }) => / as lane\b/.test(sql)).length;
   assert.equal(fused, 1, "the fused statement is tried once, never retried");
-  // Per-lane statements carry no lane tag; with and/or/vector active over two
+  // Per-lane statements carry no lane tag; with and/or active over two
   // layers plus two edge lanes, the fallback issues more statements than the
   // fused path ever does.
   assert.ok(client.calls.length > 3, `fallback issued only ${client.calls.length} statements`);
@@ -146,30 +145,18 @@ test("question words probed once stay known for ten minutes", async (t) => {
   const question = "who repaired the cedar hinge box";
 
   const first = stubClient({ vocab });
-  await recall(question, { client: first, schema: "brain_dev", embedQuery });
+  await recall(question, { client: first, schema: "brain_dev" });
   assert.deepEqual(kindsOf(first), ["vocab", "fused", "hop"]);
 
   t.mock.timers.tick(60_000);
   const second = stubClient({ vocab });
-  await recall(question, { client: second, schema: "brain_dev", embedQuery });
+  await recall(question, { client: second, schema: "brain_dev" });
   assert.deepEqual(kindsOf(second), ["fused", "hop"], "warm words skip the probe");
 
   t.mock.timers.tick(10 * 60_000);
   const third = stubClient({ vocab });
-  await recall(question, { client: third, schema: "brain_dev", embedQuery });
+  await recall(question, { client: third, schema: "brain_dev" });
   assert.deepEqual(kindsOf(third), ["vocab", "fused", "hop"], "the memory expires");
-});
-
-test("a cold vocabulary probe starts while embedding is pending", async () => {
-  const client = stubClient();
-  let release;
-  const blocked = new Promise(resolve => { release = resolve; });
-  const answer = recall("marigold", { client, schema: "brain_dev", embedQuery: () => blocked });
-  await new Promise(resolve => setImmediate(resolve));
-  const started = kindsOf(client);
-  release(null);
-  await answer;
-  assert.deepEqual(started, ["vocab"]);
 });
 
 test("hop attachment preserves parallel edges and returns a self-loop once", async () => {
@@ -179,7 +166,7 @@ test("hop attachment preserves parallel edges and returns a self-loop once", asy
     ? { rows: [...hopRows, { ...hopRows[0], why: "another reason" },
         { ...hopRows[0], target: NODE_A, why: "self" }] }
     : query(sql, values);
-  const answer = await recall(QUESTION, { client, schema: "brain_dev", embedQuery });
+  const answer = await recall(QUESTION, { client, schema: "brain_dev" });
   const reasons = id => answer.hits.find(h => h.node_id === id).edges.map(e => e.why);
   assert.deepEqual(reasons(NODE_A), [hopRows[0].why, "another reason", "self"]);
   assert.deepEqual(reasons(NODE_B), [hopRows[0].why, "another reason"]);
@@ -188,7 +175,7 @@ test("hop attachment preserves parallel edges and returns a self-loop once", asy
 test("fragment filtering leaves no per-row query parser in the fused plan", async () => {
   for (const words of ["kite", "kite festival", "kite festival fireworks"]) {
     const client = stubClient();
-    await recall(words, { client, schema: "brain_dev", embedQuery });
+    await recall(words, { client, schema: "brain_dev" });
     const { sql } = client.calls.find(({ sql }) => / as lane\b/.test(sql));
     assert.doesNotMatch(sql, /from unnest\(.*\) ql/);
   }

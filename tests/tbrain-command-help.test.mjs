@@ -63,9 +63,9 @@ test("invalid commands and options point to offline help without echoing input",
   })));
 });
 
-test("search help explains how to continue a single wide passage result",()=>{
+test("search help explains model-free follow-ups",()=>{
   const {note}=portableHelp(["search","--help"]);
-  assert.match(note,/--brief --rerank --wide/);
-  assert.match(note,/one citation.*next_offset/);
-  assert.doesNotMatch(note,/Omit --per-episode and --wide/);
+  assert.match(note,/--episode-id/);
+  assert.match(note,/--context.*--focus/);
+  assert.match(note,/next_offset/);
 });

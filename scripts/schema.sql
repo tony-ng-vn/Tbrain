@@ -211,21 +211,6 @@ create table if not exists evidence (
 
 create index if not exists evidence_episode_idx on evidence (episode_id);
 
--- === Retrieval columns (Phase 3) ===
--- Embeddings + full-text over evidence (and nodes, nearly free) so recall
--- can find spans across everything ingested. Additive only: no existing
--- column, row, or constraint above changes.
-
--- pgvector; WITH SCHEMA public so the vector type resolves from both
--- public and brain_dev through the migration's search_path.
-create extension if not exists vector with schema public;
-
--- embedding is DERIVED data: nullable on purpose, filled after the fact by
--- scripts/embed-sweep.mjs so every write path stays lean and model-free.
--- Recall tolerates nulls -- full-text still finds unswept rows.
-alter table evidence add column if not exists embedding vector(768);
-alter table nodes add column if not exists embedding vector(768);
-
 -- Generated full-text projections. left() caps the indexed text because
 -- tsvector has a 1MB hard limit and real spans already reach 365k chars
 -- (pasted transcripts); a pathological span must never be able to fail an
@@ -244,10 +229,6 @@ alter table nodes add column if not exists fts tsvector
 create index if not exists evidence_fts_idx on evidence using gin (fts);
 create index if not exists nodes_fts_idx on nodes using gin (fts);
 
--- HNSW cosine indexes for the vector lane; null embeddings simply never
--- enter the index, which is how unswept rows stay invisible to it.
-create index if not exists evidence_embedding_idx on evidence using hnsw (embedding vector_cosine_ops);
-create index if not exists nodes_embedding_idx on nodes using hnsw (embedding vector_cosine_ops);
 
 -- === Ratified-why search and the trigram lane (Phase 3, recall v2) ===
 -- Additive only, same discipline as the retrieval columns above: no existing
@@ -264,8 +245,7 @@ create index if not exists edges_fts_idx on edges using gin (fts);
 
 -- pg_trgm powers recall's trigram lane, which is how a mistyped question still
 -- finds its answer. WITH SCHEMA public so the operators resolve from both
--- public and brain_dev through the migration's search_path, exactly like
--- vector above.
+-- public and brain_dev through the migration's search_path.
 create extension if not exists pg_trgm with schema public;
 
 -- Trigram indexes for that lane. The `left(...)` caps are not cosmetic: a
@@ -273,7 +253,7 @@ create extension if not exists pg_trgm with schema public;
 -- characters, and the evidence store already holds tens of thousands of rows.
 -- Capping the indexed prefix bounds the index instead of the corpus. Recall's
 -- trigram predicate reads the SAME capped expression, so the index is usable;
--- text past the cap is reachable through full text and vectors, just not
+-- text past the cap is reachable through full text, but not
 -- through trigrams.
 create index if not exists evidence_quote_trgm_idx
   on evidence using gin (left(quote, 2000) gin_trgm_ops);

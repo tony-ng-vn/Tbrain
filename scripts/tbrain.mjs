@@ -5,8 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { inspectTransfer, MAX_TRANSFER_BYTES, digest } from "./lib/tbrain-transfer.mjs";
 import { z } from "zod";
 import { loadEnvLocal, makeClient, schemaTables, importArchive } from "./brain.mjs";
-import { modelFree } from "./lib/runtime-profile.mjs";
-import { archiveSearchShape, archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, localArchiveSearchShape, archiveSearchOptions, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
+import { archiveSearchShape, archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchOptions, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
@@ -15,7 +14,7 @@ function parseArgs(args) {
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
-    search: ["mode", "per-episode", "rerank", "wide", "brief", "deep", "contextual", "context", "focus", "from", "until", "source-id", "episode-id", "role", "offset", "limit"],
+    search: ["mode", "per-episode", "context", "focus", "from", "until", "source-id", "episode-id", "role", "offset", "limit"],
     read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],
     evidence: ["context", "text-offset", "text-limit"], import: ["authorize"],
   };
@@ -32,13 +31,13 @@ function parseArgs(args) {
     }
     const name = token.slice(2), key = name.replaceAll("-", "_");
     if (!(flagNames[command] ?? []).includes(name) || key in options) throw archiveError("invalid");
-    if (name === "authorize" || name === "rerank" || name === "wide" || name === "brief" || name === "contextual" || name === "deep") { options[key] = true; continue; }
+    if (name === "authorize") { options[key] = true; continue; }
     const input = rest[++i];
     if (input === undefined || input.startsWith("--")) throw archiveError("invalid");
     options[key] = ["per_episode", "offset", "limit", "context", "focus", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
   if (command === "search") {
-    const shape=modelFree ? z.strictObject(archiveSearchShape) : z.object(localArchiveSearchShape);
+    const shape=z.strictObject(archiveSearchShape);
     archiveSearchOptions(shape.parse({ query: value, ...options }));
   }
   if (command === "evidence") z.object(evidenceReadShape).parse({ id: value, ...options });
@@ -163,8 +162,6 @@ async function main() {
 
 const args = process.argv.slice(2);
 const operation = !args.length || args[0] === "help" || args.some(arg => ["--help", "-h"].includes(arg)) ? "help" : args[0];
-// Index configuration depends on the embedding runtime. Preserve its environment
-// precedence, but keep unrelated commands and offline help independent of it.
 const index = operation === "index-status" ? await import("./lib/index-status.mjs") : null;
 loadEnvLocal();
 runTracedCli("tbrain_cli", operation, args, main).then(result=>console.log(JSON.stringify(result,null,2))).catch(error=>{

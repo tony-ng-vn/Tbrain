@@ -4,6 +4,28 @@ Changes to Tbrain.
 
 ---
 
+## v0.124.0
+
+2026-12-17
+
+**Data**
+
+- Use PostgreSQL text and trigram indexes on fresh installs while preserving existing data and reading revisions on upgrades.
+
+**API**
+
+- Retire hybrid, blend and passages searches and the hosted related_evidence tool.
+- Browse adjacent or selected messages with literal, exact and episode searches and request up to five matches per episode.
+- Return stored row counts from index_status and retire the pending_index feedback option.
+
+**Tools**
+
+- Remove local inference, embedding jobs, reranking workers and their dependencies from the full checkout.
+
+**Docs**
+
+- Separate retired benchmark reports and original results from the active model-free replays and public targets.
+
 ## v0.123.0
 
 2026-12-17

@@ -1,13 +1,12 @@
 import { z } from "zod";
 import { transferSchema } from "./tbrain-transfer.mjs";
 import { outcomeReportSchema } from "./operation-feedback.mjs";
-import { modelFree } from "./runtime-profile.mjs";
-import { archiveSearchShape, localArchiveSearchShape, evidenceReadShape, sourceReadShape } from "./tbrain-store.mjs";
+import { archiveSearchShape, evidenceReadShape, sourceReadShape } from "./tbrain-store.mjs";
 
 const commands = {
   "index-status": {
     usage: "index-status [--source-id UUID | --receipt-id UUID]",
-    note: "Inspect stored and missing search vectors. Choose either one source or one archive receipt, or omit both for evidence and approved nodes. A complete index does not guarantee a useful answer.",
+    note: "Count stored evidence for a source_id or receipt_id, or all evidence and approved nodes. Counts include stored rows, not just visible search matches.",
   },
   "trace-status": {
     usage: "trace-status",
@@ -56,14 +55,10 @@ const commands = {
     usage: "export ID",
     note: "Return the complete stored transfer after checking its digest against the receipt. Supply a receipt UUID. The output contains source text; keep exported files in private storage.",
   },
-  search: modelFree ? {
-    usage: "search QUERY [--mode literal|exact|episodes] [--per-episode N] [--from ISO] [--until ISO] [--source-id UUID] [--episode-id UUID] [--role ROLE] [--offset N] [--limit N]",
-    note: "Search without models. Use --episode-id with a previous hit to narrow a follow-up. Use literal for web-search syntax, exact for case-sensitive substrings after trimming or episodes for scattered terms. Only episodes accepts --per-episode (1 to 5). Follow read instructions and next_offset. Missing evidence is unknown.",
+  search: {
+    usage: "search QUERY [--mode literal|exact|episodes] [--per-episode N] [--context N | --focus N] [--from ISO] [--until ISO] [--source-id UUID] [--episode-id UUID] [--role ROLE] [--offset N] [--limit N]",
+    note: "Search without models. Use --episode-id with a previous hit to narrow a follow-up. Use literal for web-search syntax, exact for case-sensitive substrings after trimming or episodes for scattered terms. Only episodes accepts --per-episode (1 to 5). Use --context for adjacent messages or --focus for selected neighbors, without role or date filters. Follow read instructions and next_offset. Missing evidence is unknown.",
     schema: z.object(archiveSearchShape),
-  } : {
-    usage: "search QUERY [--mode literal|exact|episodes|hybrid|blend|passages] [--per-episode N] [--rerank] [--wide] [--brief] [--contextual] [--deep] [--context N|--focus N] [--from ISO] [--until ISO] [--source-id UUID] [--episode-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
-    note: "Search source evidence with PostgreSQL web-search syntax. Use --episode-id with literal, exact or episodes to search one previous hit's episode. Use --mode exact to match a case-sensitive substring including punctuation after trimming the query. Literal, exact and episodes use no models. Narrow by source or role and follow each read instruction. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Use --mode hybrid to include indexed paraphrases with the local model. In hybrid mode with one citation per episode, --wide admits weaker matches and up to 40 episodes per method. Use --mode blend to rank the same wide candidates by keyword strength and similarity with one citation per episode. This can change the first hit. Only in blend mode, --contextual uses a local model to reorder up to ten conversations, including the first. It scores one neighbor per side. Add --rerank to also score up to two per side at extra cost. Role or date filters restrict scoring to the citation. In blend mode, --deep enables both views and considers up to twenty conversations while keeping their combined first five. In blend mode without role or date filters, --context N returns up to 12 neighboring passages per side with separate citations, capped at 512 characters each. This does not change scoring. Instead of --context, use --focus N (1 to 24) to select neighbors across both sides under one cap per hit. The same filter restrictions apply. Relative positions mark gaps. Use --mode passages to rank individual messages by keyword coverage and similarity without grouping by episode. Only in passages mode, --brief reorders up to ten hits and can shorten the first page. Keep --brief when following next_offset to check for corrections. Omit --per-episode in this mode. Only with --brief in this mode, add --rerank to score up to ten passages with a local model at extra cost for neutral questions naming a visible speaker. Use --brief --rerank --wide to score up to twenty eligible passages. A clear named match can return one citation on the first page. Follow next_offset with the same flags to see the remaining results. Without --contextual in hybrid or blend mode, --rerank scores up to 20 results with a second local model and keeps the first hit. With --wide and no role or date filter, reranking can also score user openings for counts and timelines. For personal counts and timelines it can select 20 from the first 40. For personal questions it can reorder later hits through position 40. With episodes or hybrid, --per-episode N sets a cap of 1 to 12 matching passages per episode within the same result limit (default 1). Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
-    schema: z.object(localArchiveSearchShape),
   },
   read: {
     usage: "read ID [OFFSET LIMIT] [--offset N] [--limit N] [--text-offset N] [--text-limit N] [--related-offset N]",

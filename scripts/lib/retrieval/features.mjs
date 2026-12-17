@@ -1,6 +1,4 @@
 // Query features and query-dependent lane weights.
-//
-// Database and model access stay outside these functions.
 
 import { STOPWORDS, tokenize, stem } from "./text.mjs";
 import { parseDateRange } from "./dates.mjs";
@@ -42,10 +40,7 @@ export function extractEntities(lowerText, vocab) {
 //   - A stopword alias carries no entity evidence at all and is dropped
 //     outright. No retrieval system should filter on the article "an".
 //   - A non-stopword alias is ambiguous when it appears in materially more
-//     documents than actually carry the person tag. Ambiguous mentions still
-//     feed the entity rerank feature and the AND-lane boost, which only
-//     reorder; they are kept out of the hard filter and out of
-//     looksParaphrase, which delete.
+//     documents than actually carry the person tag.
 const AMBIGUOUS_ALIAS_DF_RATIO = 1.25;
 
 function extractOneKind(lowerText, mapOrObj, vocab, docCounts) {
@@ -115,13 +110,6 @@ export function parseQueryFeatures(text, vocab, cfg = retrievalDefaults) {
   const entities = extractEntities(lower, v);
   const dateRange = parseDateRange(lower, cfg);
 
-  // Confident mentions only: an ambiguous alias that is also an ordinary word
-  // must not disqualify a genuine paraphrase.
-  const looksParaphrase =
-    terms.length >= w.paraphrase.minTerms &&
-    oovRatio >= w.paraphrase.oovFloor &&
-    entities.peopleConfident.length === 0 &&
-    entities.places.length === 0;
   // Length is what separates a mistyped query from a reworded one; both are
   // out-of-vocabulary, and only the short one wants the trigram lane.
   const typoSuspect = oovRatio >= w.oovRatioFloor && terms.length <= w.typoMaxTerms;
@@ -137,12 +125,11 @@ export function parseQueryFeatures(text, vocab, cfg = retrievalDefaults) {
     entities,
     dateRange,
     quoted,
-    looksParaphrase,
     typoSuspect,
   };
 }
 
-const LANES = ["and", "or", "vector", "trigram"];
+const LANES = ["and", "or", "trigram"];
 
 export function laneWeights(features, profile, cfg = retrievalDefaults) {
   if (profile.weighting === "fixed") {
@@ -163,10 +150,8 @@ export function laneWeights(features, profile, cfg = retrievalDefaults) {
   // several rules still lands where the sum of the deltas says, rather than
   // where the first rule to saturate put it.
   if (features.maxIdf >= w.rareIdfFloor) addAll(w.rareTermBoost);
-  if (features.looksParaphrase) addAll(w.paraphraseBoost);
   if (features.typoSuspect) addAll(w.typoBoost);
   if (features.entities.people.length > 0) addAll(w.entityBoost);
-  if (features.dateRange.from || features.dateRange.to) addAll(w.dateBoost);
   for (const lane of LANES) out[lane] = Math.min(3, Math.max(0, out[lane] ?? 0));
   return out;
 }

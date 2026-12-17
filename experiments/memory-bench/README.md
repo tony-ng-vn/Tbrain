@@ -8,88 +8,10 @@ It cannot count every product, private run or unpublished metric.
 
 See [episode follow-ups](episode-scope.md) for paired timings of two searches and a citation read on ten million passages.
 See [model-free exact search](exact.md) for ten-million-passage lookups and citation checks.
-See [sharing work across context windows](views.md) for paired timings with two extra workers.
-See [repeated matches within a conversation](repeated.md) for the latest deep search comparison with MemPalace and Hebb Mind.
-See [the optional user index](user-index.md) for role-filtered search costs on ten million passages.
-See [reusing passage candidates](resume.md) for the cost of repeating and continuing a short page.
-See [paired search timings](scoring-time.md) for the effect of starting longer scoring batches earlier.
-See [shorter first pages](single-pages.md) for when a named match can stand alone without changing the order.
-See [continuation coverage](followups.md) for supporting turns recovered after the first page.
-See [short replies](short-replies.md) for the effect of dropping the vocabulary bonus after ten candidates.
-See [wide passage search](wide-passages.md) for the coverage and latency tradeoff when scoring up to twenty messages.
-See [supporting citations](support.md) for gains and losses from prioritizing the same speaker and deferring weak trailing passages.
-See [binary query vectors](vector-wire.md) for parameter sizes and paired timings on fresh and repeated passage searches.
-See [local inference timing](spin.md) for repeated q8 search costs with fixed citations at two and six embedding threads.
-See [optional brief reranking](brief-rerank.md) for first-hit coverage, local scoring cost and checks on generic speaker labels.
-See [named speakers](named.md) for first hits, context size and evidence after continuing across all ten timestamped LoCoMo histories.
-See [per-turn ingestion](turn-ingest.md) for local writes, semantic indexing and readback on 419 public turns.
-See [Agent Memory Bench](probes.md) for a replay of the 120 public questions and the tradeoff between supporting turns and context size.
-See [updates across conversations](brief-updates.md) for changing facts, first-page precision and paired gains and losses across five personas.
-See [brief passage search](brief.md) for first-page precision and coverage after continuing on four ConvoMem personas.
-See [passage ranking](passage-ranking.md) for complete message coverage on three ConvoMem personas and LongMemEval-S, including the remaining precision gaps.
-See [individual passages](convomem.md) for a matched ConvoMem comparison, a second persona and a LongMemEval transfer check.
-
-See [episode retrieval](episodes.md) for the keyword reader with one passage per turn.
-See [hybrid retrieval](hybrid.md) for local vector search, the partial-index comparison and the cost of a wider search.
-
-See [citation selection](turns.md) for supporting messages within those same ranked sessions.
-See [multiple citations](multiple.md) for the tradeoff between message coverage and conversation coverage at a fixed limit.
-See [paraphrase coverage](neighbors.md) for hybrid results at five, ten and fifty with matching controls.
-See [local reranking](rerank.md) for the cost and coverage of scoring twenty eligible messages with a cross-encoder.
-See [deeper personal evidence](deeper.md) for coverage at twenty, a rejected trial and warm page costs.
-See [source filtering](source-scope.md) for uncached keyword timings and a local paraphrase missed by global nearest-neighbor search.
-See [repeated neighbors](repeated-neighbors.md) for the effects of many similar passages in one conversation.
-See [counts and timelines](events.md) for the effect of indexing later user messages and reranking event questions.
-
-See [shared discussions](discussions.md) for first-message accuracy, complete coverage at five and the remaining misses under both indexing budgets.
-See [count messages](count-messages.md) for opening reports and supporting-message coverage with multiple citations.
-See [deeper message retrieval](deep-messages.md) for the effect of raising the local per-conversation cap within fifty results.
-See [later personal results](personal-tail.md) for the effect of reordering matches after forty.
-See [later opening messages](later-openings.md) for the effect of including weaker user openings when another turn matches strongly.
-See [money and timeline questions](history-details.md) for explicit amounts, relative time clues and their effects at cutoffs from forty through fifty.
-See [event comparisons](durations.md) for duration clues and how many questions can fit all required evidence in the first five results.
-See [personal recommendations](preferences.md) for the effect of choosing two citations from up to forty messages and the cost on short pages.
-See [events mentioned in passing](asides.md) for how repeated citations can make room for a new conversation on personal counts.
-See [personal ages and spending](quantities.md) for the effect of considering fifty results and the cost of wider reads.
-
-See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
-
-See [parallel scoring](parallel-scoring.md) for a local CPU comparison, exact score checks and search timings through five evidence reads.
-
-See [single-citation reranking](sessions.md) for conversation coverage, exact message coverage and the upper bound on improvement from reordering the first twenty results.
-
-See [wider hybrid search](wide.md) for candidate coverage through exhaustion, exact supporting messages and the effect on reranking.
-
-See [conversation openings](openings.md) for the change in top-five coverage and latency when wide reranking also scores the opening user message.
-
-See [topic similarity](similarity.md) for the benefit and risk of promoting related conversations with existing opening embeddings.
-
-See [choosing candidates for reranking](pool.md) for coverage through forty results when later conversations can enter the final scoring batch.
-
-See [recent action reports](actions.md) for the effect of considering past actions below the first five results on personal timeline questions.
-
-See [count ranking](counts.md) for changes to the first five conversations and the remaining gaps against published targets.
-
-See [blend mode](blend.md) for LoCoMo and LongMemEval retrieval when match strength can change the leading result.
-
-See [expanding a deep search](expansion.md) for the cost of opening more results on the same snapshot.
-See [repeated and narrower searches](prefix.md) for first-result reuse, deep follow-up costs and a rejected second excerpt.
-See [overlapping search pages](overlap.md) for model calls and latency with one, two and four requests.
-See [deep blend](depth.md) for the effect of considering twenty sessions at a ten-result limit and [MemPalace](sources.md#mempalace-locomo) for its evidence rules.
-See [Hebb Mind session retrieval](sources.md#hebb-mind-session-retrieval) for the difference between finding any supporting conversation and covering all of them.
-See [combined context scoring](combined.md) for first-hit accuracy and the cost of one-result queries.
-See [focused context](focus.md) for fixed message budgets, transfer to LongMemEval-S and the precision limit for distinct evidence.
-See [citation windows](windows.md) for exact supporting messages across all 1,986 LoCoMo questions, response costs and limits on precision.
-See [contextual scoring time](balanced.md) for the effect of batch size on correct first hits within 50 ms and on ranking quality.
-See [contextual blend](contextual.md) for the effect and cost of scoring a citation with its surrounding messages.
-
-See [nearby search terms](adjacent.md) for the effect of matching distinct clues in one or two passages.
-
-See [keyword ranking costs](reuse.md) for paired response checks and timing on LoCoMo and the ten-million-passage fixture.
-
-See [parallel keyword scans](scans.md) for broad search latency, execution order and transaction boundaries.
-
-See [same-day action reports](timeline.md) for the latest wide hybrid and blend reranking results on LongMemEval-S.
+See [conversation retrieval](episodes.md) for the 470-question replay and [agent probes](probes.md) for citation coverage on individual turns.
+The [source map](sources.md) describes the public comparison data and its limits.
+The [retired local-model archive](../../archive/local-models/README.md) keeps historical reports and raw results separate from current tests.
+Do not combine scores from different releases to claim a win.
 
 ## The first measurable gap
 
@@ -134,7 +56,7 @@ This public set is development evidence now.
 
 Both archive arms exercise the actual PostgreSQL search function with one passage per session, under an isolated schema.
 The other arms score the full supplied history in memory.
-Neither measures the production hybrid recall pipeline, answer generation or ten-million-row latency.
+Neither measures answer generation or ten-million-row latency.
 Only conversation content and query text feed ranking.
 The local sessions omit dates and role labels.
 Gold labels, IDs and answer flags do not enter scoring.
@@ -152,7 +74,7 @@ node experiments/memory-bench/score.mjs targets
 node --test tests/memory-bench.test.mjs
 ```
 
-For a full rerun, supply DATABASE_URL_DEV for a disposable loopback PostgreSQL 17 cluster with pgvector, pg_trgm and database creation privileges.
+For a full rerun, supply DATABASE_URL_DEV for a disposable loopback PostgreSQL 17 cluster with pg_trgm and database creation privileges.
 The harness refuses redirected or remote connections through the existing test helper.
 It checks the dataset SHA-256 before opening a database, creates a private disposable database, rolls back every history and removes the database at the end.
 It omits the unused trigram index there.
@@ -186,4 +108,4 @@ Test revocation, corrections, forgotten facts, negative questions, duplicate sou
 Use synthetic or public histories only.
 Do not publish private archive data or expose write access for a leaderboard.
 
-See [sources and fields](sources.md) and the [scale run](scale.md).
+See [sources and fields](sources.md) and the [scale run](../../archive/local-models/memory-bench/reports/runtime/scale.md).

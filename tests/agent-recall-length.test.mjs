@@ -23,7 +23,7 @@ test("long pasted text cannot crowd a focused passage out of lexical recall", as
         await client.query("insert into brain_dev.nodes(type,title,raw,body) select 'note','Synthetic pasted document',$1,$1 from generate_series(1,32)", [noise]);
         await client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note','Synthetic focused note',$2,$2)", [focused, text]);
       }
-      const result = await recall(query, { client, schema: "brain_dev", layer, embedQuery: async () => null });
+      const result = await recall(query, { client, schema: "brain_dev", layer });
       const first = result.hits[0];
       assert.equal(layer === "evidence" ? first.provenance.evidence_id : first.node_id, focused);
     });
@@ -31,7 +31,7 @@ test("long pasted text cannot crowd a focused passage out of lexical recall", as
   const unique = randomUUID();
   const longText = `${"unrelated material ".repeat(1500)}I visited the zephyrloom workshop.`;
   await client.query("insert into brain_dev.evidence(id,episode_id,quote,start_offset,end_offset,speaker) values($1,$2,$3,4000000,4000000+length($3),'tony')", [unique, episode, longText]);
-  const found = await recall("zephyrloom", { client, schema: "brain_dev", embedQuery: async () => null });
+  const found = await recall("zephyrloom", { client, schema: "brain_dev" });
   assert.equal(found.hits[0].provenance.evidence_id, unique, "long sources remain retrievable when they carry the match");
   assert.equal((await client.query("select quote from brain_dev.evidence where id=$1", [unique])).rows[0].quote, longText);
 });

@@ -65,7 +65,7 @@ Each run performs these steps in order:
 1. Scan settled Claude Code and Codex sessions.
 2. Apply the local allowlist, source exclusions, and deterministic sensitive-pattern scrub.
 3. Compare each changed conversation with its stored message occurrences and append missing evidence.
-4. Fill at most 32 missing embeddings with the local model.
+4. Check for pasted video transcripts to import.
 
 Sessions must be older than `settledHours` in `~/.fuzzy-brain/ingest.json` before they ingest.
 The exact string `"*"` in `allowlist` explicitly permits every project; a missing or empty allowlist permits nothing.

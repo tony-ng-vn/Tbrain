@@ -13,8 +13,6 @@ if (!connectionString) {
   process.exit(1);
 }
 
-// No query cap here: a fresh HNSW index build over the whole store is
-// legitimately slow and must not be killed mid-DDL.
 const client = makeClient({ connectionString, query_timeout: 0 });
 await client.connect();
 try {

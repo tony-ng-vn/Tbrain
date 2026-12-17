@@ -1,17 +1,14 @@
 import test from "node:test";
 import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { recall } from "../scripts/recall.mjs";
 import { productionServices, residentPool } from "../scripts/fuzzy-brain-mcp.mjs";
-import { LruCache, embedQueryCached } from "../scripts/lib/embeddings.mjs";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const date = "2026-07-01T00:00:00.000Z";
 const question = "what is the walnut desk restoration";
-const vector = () => new Array(768).fill(0.1);
 
-function ask(embedQuery, body = "one long afternoon of tidying produced it") {
+function ask(body = "one long afternoon of tidying produced it") {
   const row = { id, type: "story", title: "the walnut desk restoration", body, created_at: date,
     occurred_at: date, lane_score: 0.9, sim: 0.82, rare_hit: false };
   // Exercise vocabulary, fused lane and fallback statements without loading a model.
@@ -21,11 +18,11 @@ function ask(embedQuery, body = "one long afternoon of tidying produced it") {
     if (sql.includes(" as kind") || sql.includes(".edges")) return { rows: [] };
     return { rows: sql.includes(".nodes n") ? [row] : [] };
   } };
-  return recall(question, { client, schema: "brain_dev", embedQuery });
+  return recall(question, { client, schema: "brain_dev" });
 }
 
-test("resident recall returns the documented response and degrades safely without weights", async () => {
-  const result = await ask(async () => vector());
+test("resident recall returns the documented response", async () => {
+  const result = await ask();
   assert.deepEqual(Object.keys(result), ["question", "state", "degraded", "exhaustive", "note", "hits"]);
   assert.equal(result.question, question);
   assert.equal(result.state, "supported");
@@ -38,29 +35,17 @@ test("resident recall returns the documented response and degrades safely withou
   assert.equal(hit.node_id, id);
   assert.equal(hit.layer, "node");
   assert.equal(hit.match_strength, "strong");
-  const missing = await ask(async () => { throw new Error("weights are missing"); });
-  assert.match(missing.note, /vector lane unavailable; text lanes only/);
-  assert.doesNotMatch(missing.note, /weights are missing/);
-  assert.equal(missing.hits.length, 1);
+  assert.equal(result.degraded,false);
 });
 
 test("node previews preserve whitespace, surrogate pairs and the full record link", async () => {
   for (const body of ["  exact whitespace  ", "x".repeat(699) + "\uD83D\uDE00tail"]) {
-    const [hit] = (await ask(async () => null, body)).hits;
+    const [hit] = (await ask(body)).hits;
     assert.equal(hit.body_length, body.length);
     assert.equal(hit.body_truncated, body.length > 700);
     assert.equal(hit.body, body.length > 700 ? body.slice(0, 699) : body);
     assert.deepEqual(hit.read, { tool: "get_node", arguments: { id } });
   }
-});
-
-test("only CLI exit disposes the model and repeated questions reuse inference", async t => {
-  const source = readFileSync(new URL("../scripts/recall.mjs", import.meta.url), "utf8");
-  assert.equal(source.match(/disposeEmbeddingModel\(\)/g)?.length, 1);
-  assert.match(source, /async function main\(\).*disposeEmbeddingModel\(\)/s);
-  const cache = new LruCache(8), embedFn = t.mock.fn(async () => vector());
-  for (let i = 0; i < 3; i++) await ask(text => embedQueryCached(text, { cache, embedFn }));
-  assert.equal(embedFn.mock.callCount(), 1);
 });
 
 function setup(t) {

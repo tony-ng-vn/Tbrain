@@ -1,4 +1,4 @@
-// Keep the shared brain_dev fixtures and embedding users sequential.
+// Keep the shared brain_dev fixtures sequential.
 // Other files use disposable databases, local mocks or pure computations.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 
 const serial = new Set([
-  "db", "embed-sweep", "embeddings", "evidence-fidelity-eval", "evidence-schema",
+  "db", "evidence-fidelity-eval", "evidence-schema",
   "recall", "retrieval-schema", "temporal-cli",
 ].map(name => name + ".test.mjs"));
 const files = readdirSync("tests").filter(name => name.endsWith(".test.mjs")).sort();

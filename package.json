@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.123.0",
+  "version": "0.124.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -34,13 +34,11 @@
     "test:tbrain": "node --test --test-concurrency=1 tests/auth.test.mjs tests/tbrain-*.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.2.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "chrono-node": "^2.10.1",
     "next": "^16.3.3",
-    "onnxruntime-node": "1.30.0",
     "pg": "^8.22.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",

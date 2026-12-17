@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { goals, load } from "./score.mjs";
+import { load } from "./score.mjs";
 
 // Message relevance is binary. Precision divides by the number returned,
 // even on short pages. Count an empty response as zero on every measure.
@@ -50,26 +50,6 @@ export function publishedMetrics(rows,arm) {
   return scores;
 }
 
-export function compareTargets(rows) {
-  const results=publishedMetrics(rows,"direct");
-  return goals().filter(r=>r.group==="ConvoMem 525 retrieval").map(({metric,best,goal})=>{
-    const score=results[metric];
-    assert.ok(Number.isFinite(score));
-    // The public ledger rounds goals to nine decimal places.
-    return {metric,best,goal,score,met:score+1e-9>=goal};
-  });
-}
-
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  for (const sample of ["published","second"]) {
-    const rows=load("convomem-"+sample);
-    const arms=["hybrid","reranked","direct"];
-    if (sample==="published") {
-      arms.unshift("reported");
-      for (const comparison of compareTargets(rows)) console.log(JSON.stringify(comparison));
-    }
-    for (const k of [5,10]) for (const arm of arms) {
-      console.log(JSON.stringify({sample,n:rows.length,k,arm,...scoreMessages(rows,arm,k)}));
-    }
-  }
+  console.table(publishedMetrics(load("convomem-reported"),"reported"));
 }

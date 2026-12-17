@@ -31,7 +31,7 @@ test("conversational recall excludes legacy observer noise before candidate limi
   }
   const words = `I prefer ${marker} for my personal notes.`;
   await db.query("insert into brain_dev.evidence(id,episode_id,quote,start_offset,end_offset,speaker) values($1,$2,$3,40000,$4,'tony')", [evidence, episode, words, 40000 + words.length]);
-  const result = await recall(marker, { client: db, schema: "brain_dev", embedQuery: async () => null });
+  const result = await recall(marker, { client: db, schema: "brain_dev" });
   assert.equal(result.hits.length, 1);
   assert.equal(result.hits[0].provenance.evidence_id, evidence);
   assert.equal(result.hits[0].quote, words);
@@ -44,21 +44,20 @@ test("failed retrieval lanes cannot report an empty memory as a successful searc
     if (/set_config/.test(sql)) return { rows: [] };
     throw new Error("postgresql://secret@private-host broken query");
   } };
-  await assert.rejects(recall("brokenprobe", { client, schema: "brain_dev", embedQuery: async () => null }), error => {
+  await assert.rejects(recall("brokenprobe", { client, schema: "brain_dev" }), error => {
     assert.equal(error.code, "unavailable");
     assert.doesNotMatch(error.message, /secret|private-host/);
     return true;
   });
 });
 
-test("degraded recall explains the missing capability without leaking model errors", async () => {
+test("text-only recall runs without inference or degraded status", async () => {
   const client = { async query(sql) {
     if (/unnest\(\$1::text\[\]\)/.test(sql)) return { rows: [{ term: "safefailureprobe", df: 1, total: 10 }] };
     return { rows: [] };
   } };
-  const result = await recall("safefailureprobe", { client, schema: "brain_dev", embedQuery: async () => { throw new Error("private /Users/name/token-secret"); } });
-  assert.equal(result.degraded, true);
+  const result = await recall("safefailureprobe", { client, schema: "brain_dev" });
+  assert.equal(result.degraded, false);
   assert.equal(result.exhaustive, false);
-  assert.match(result.note, /vector lane unavailable/);
-  assert.doesNotMatch(JSON.stringify(result), /token-secret|Users/);
+  assert.equal(result.state,"missing");
 });

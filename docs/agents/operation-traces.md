@@ -24,7 +24,7 @@ Use `trace_status` if a reply says its trace was not recorded or the connection 
 The status includes the server release and this process's recording counters.
 Existing connections must reconnect after a runtime update to load new code and tools.
 
-Use `list_traces` with `operation` to inspect one action, such as `recall`, `sync`, or `index_repair`.
+Use `list_traces` with `operation` to inspect one action, such as `recall`, `sync`, or `index_status`.
 Copy the exact action name from a trace's `start.operation` field.
 Add `outcome:"error"` for completed failures, `outcome:"success"` for completed successes, or `outcome:"incomplete"` for calls without a finish record.
 The outcome describes the operation, not whether the caller received the reply or whether an answer was correct.
@@ -155,7 +155,7 @@ Use caller feedback to inspect that separate question.
 These measurements describe the inspected records, not answer quality or a controlled performance comparison between releases.
 Delivery counts cover finished MCP requests only.
 A completed command-line call does not prove that another program read its output, and does not count as an unconfirmed MCP reply.
-The `failed_stages` counts show how many background runs reported a failure in session capture, pasted video capture, or indexing.
+The `failed_stages` counts show how many background runs reported a failure in session capture or pasted video capture.
 Each run counts at most once per failed step.
 Session capture records `capture_sources` with counts for each configured session format and `failed_sources` when saves fail.
 Use its parent identifier to find the background cycle.
@@ -234,54 +234,17 @@ Include the journal in private filesystem backups when its history needs to surv
 A local synthetic comparison used 100 calls with ten result passages each.
 With tracing disabled, the median was 0.06 milliseconds and the 95th percentile was 0.15 milliseconds.
 With durable tracing enabled, the median was 26.85 milliseconds and the 95th percentile was 30.59 milliseconds.
-This measures tracing overhead without database or search-model work.
+This measures tracing overhead without database or search work.
 It is not a production recall latency measurement.
 
 ## Local timing
 
 Set `TBRAIN_TIMING=1` on the local server for numeric stage measurements.
 MCP tool responses include `_meta["tbrain/timing_ms"]` with traceStart, handler and traceFinish.
-Inside the recall handler, checkout measures pool acquisition and parallel measures the union of vocabulary lookup and embedding.
-The vocabulary and embedding spans overlap.
-Use parallel once when accounting for those two spans.
+Inside the recall handler, vocabulary measures lookup of term statistics.
 Candidates covers retrieval through ranking and provenance.
 The browser save endpoint sends validate and save durations in Server-Timing.
 Measure the client separately to include transport and rendering.
 These timing fields omit request text and identifiers and do not add events to the durable journal.
 
-### Synthetic replay on 2026-12-16
-
-The following measurements used disposable PostgreSQL, a cached local model and a production browser build on one Mac.
-Each column shows p95 in milliseconds.
-Cold recall used 20 fresh stdio processes.
-Cold saves used the first save after each of 20 page loads on a running server.
-Warm measurements used 100 calls after the first in one process or page.
-The recall client repeated the same synthetic question to exercise the warm embedding cache.
-Save timing ends at the first animation frame after the editor closes.
-A frame callback does not measure physical display latency.
-
-| Stage | First call | Warm |
-| --- | ---: | ---: |
-| MCP initialization | 297.267 | n/a |
-| checkout | 12.972 | 0.045 |
-| embedding | 431.895 | 0.048 |
-| vocabulary | 14.826 | 0.034 |
-| parallel | 431.907 | 0.053 |
-| candidates | 7.036 | 2.738 |
-| handler | 448.457 | 3.380 |
-| traceStart | 5.767 | 4.892 |
-| traceFinish | 8.268 | 6.380 |
-| Recall round trip | 464.932 | 14.961 |
-| Initialization plus recall | 847.380 | n/a |
-| validate | 0.224 | 0.164 |
-| save | 1.559 | 1.107 |
-| Click to headers | 36.000 | 3.600 |
-| Click to editor close frame | 47.900 | 24.300 |
-| Headers to frame | 19.300 | 21.600 |
-
-The handler includes checkout, parallel preparation, candidate selection and response work.
-Save SQL and validation are part of the HTTP measurement.
-Individual percentiles cannot be summed.
-Warm recall p95 was 3.20 ms with recording disabled, 32.04 ms with durable JSON and 14.96 ms with the full-sync SQLite journal.
-Two additional runs with stage timing disabled measured 17.40 and 20.66 ms on SQLite, versus 32.50 and 33.04 ms on JSON.
-Keep durability enabled for normal use.
+See the [retired timing study](../../archive/local-models/research/reports/recall-timing.md) for measurements from the previous runtime.

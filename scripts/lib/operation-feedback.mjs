@@ -27,7 +27,7 @@ export const outcomeReportShape = {
   outcome: z.enum(["succeeded", "failed", "partial", "unknown"]),
   finding: z.enum(["none", "request_construction", "schema_rejection", "source_identity_conflict", "unavailable_storage",
     "outdated_server", "missing_expected_evidence", "missing_expected_node", "irrelevant_results", "incorrect_attribution", "incomplete_readback",
-    "insufficient_support", "conflicting_evidence", "pending_index", "other"]),
+    "insufficient_support", "conflicting_evidence", "other"]),
   observed_at: z.iso.datetime({ offset: true }).nullable().default(null),
   expected_evidence_ids: z.array(z.uuid()).max(20).default([]),
   used_evidence_ids: z.array(z.uuid()).max(20).default([]),

@@ -1,6 +1,6 @@
 # Searching inside a previous hit
 
-On the [ten-million-passage fixture](expansion.md), start with one unique identifier, look up another identifier 139 passages later in the same episode and open its original citation.
+On the [ten-million-passage fixture](../../archive/local-models/memory-bench/reports/runtime/expansion.md), start with one unique identifier, look up another identifier 139 passages later in the same episode and open its original citation.
 Only the second query changes.
 Version 0.122.0 searches the whole archive again.
 The new version passes the episode ID returned by the first lookup.

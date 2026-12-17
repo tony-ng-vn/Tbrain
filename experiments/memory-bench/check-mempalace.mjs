@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { load } from "./score.mjs";
-import { palaceCounts } from "./compare-depth.mjs";
+import { palaceCounts } from "./palace-counts.mjs";
 
 function read(file,hash) {
   const bytes=readFileSync(file);

@@ -27,7 +27,7 @@ test("dated recall bounds direct connection matches and their node hydration", a
   await edge(db, outside, inside, question);
   for (const [mode, client] of [["fused", db], ["fallback", laneProbe(db, { fallback: true })]]) {
     await t.test(mode, async () => {
-      const result = await recall(question, { client, schema: "brain_dev", embedQuery: async () => null });
+      const result = await recall(question, { client, schema: "brain_dev" });
       assert.deepEqual(result.hits.map(hit => hit.node_id), [inside]);
       assert.equal(result.degraded, mode === "fallback");
     });
@@ -45,11 +45,11 @@ test("one-hop expansion keeps date boundaries while undated recall keeps its con
   const after = await node(db, "Related note at the next month boundary", october);
   for (const id of [inside, before, after]) await edge(db, anchor, id, "The user approved this connection between the saved thoughts.");
   for (const client of [db, laneProbe(db, { fallback: true })]) {
-    const result = await recall(question, { client, schema: "brain_dev", embedQuery: async () => null });
+    const result = await recall(question, { client, schema: "brain_dev" });
     assert.equal(result.degraded, client !== db);
     assert.deepEqual(result.hits.map(hit => hit.node_id).sort(), [anchor, inside].sort());
   }
-  const unrestricted = await recall(marker, { client: db, schema: "brain_dev", embedQuery: async () => null });
+  const unrestricted = await recall(marker, { client: db, schema: "brain_dev" });
   assert.deepEqual(unrestricted.hits.map(hit => hit.node_id).sort(), [anchor, inside, before, after].sort());
   assert.equal(unrestricted.date_filter, undefined);
 });
@@ -66,7 +66,7 @@ test("out-of-range connection matches cannot consume the dated candidate limit",
   }
   const inside = await node(db, "The relevant thought from the requested month", september);
   await edge(db, outside, inside, question, "ffffffff-ffff-4fff-8fff-ffffffffffff");
-  const result = await recall(question, { client: db, schema: "brain_dev", embedQuery: async () => null });
+  const result = await recall(question, { client: db, schema: "brain_dev" });
   assert.deepEqual(result.hits.map(hit => hit.node_id), [inside]);
 });
 
@@ -81,7 +81,7 @@ test("calendar date bounds do not shift with the database connection timezone", 
   await node(db, question, "2026-08-31T23:59:59.999Z");
   for (const zone of ["UTC", "America/Los_Angeles", "Asia/Tokyo"]) {
     await db.query("select set_config('TimeZone',$1,false)", [zone]);
-    const result = await recall(question, { client: db, schema: "brain_dev", embedQuery: async () => null });
+    const result = await recall(question, { client: db, schema: "brain_dev" });
     assert.deepEqual(result.hits.map(hit => hit.node_id).sort(), [first, last].sort(), zone);
     assert.deepEqual(result.date_filter, {
       from: september, to: october, timezone: "UTC", bounds: "[)",
@@ -100,7 +100,7 @@ test("one-sided date ranges remain open through connection retrieval", async t =
   const after = await node(db, "Newer connected thought", "2027-01-01T00:00:00Z");
   await edge(db, before, during, `${marker} before 2026`);
   await edge(db, during, after, `${marker} after 2026`);
-  const options = { client: db, schema: "brain_dev", embedQuery: async () => null };
+  const options = { client: db, schema: "brain_dev" };
   const earlier = await recall(`${marker} before 2026`, options);
   assert.deepEqual(earlier.hits.map(hit => hit.node_id), [before]);
   assert.equal(earlier.date_filter.from, null);

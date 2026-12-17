@@ -9,7 +9,7 @@ test("literal node titles survive common-word removal and keep recall restrictio
   const id = randomUUID();
   await db.client.query("insert into brain_dev.nodes(id,type,title,raw,body,created_at) values($1,'note','here but not here','Original thought','A separate description','2026-09-01T00:00:00Z')", [id]);
   await db.client.query("insert into brain_dev.nodes(type,title,raw,body) values('note','Different title','here but not here','here but not here')");
-  const base = { client: db.client, schema: "brain_dev", layer: "nodes", embedQuery: async () => null };
+  const base = { client: db.client, schema: "brain_dev", layer: "nodes" };
   for (const fallback of [false, true]) {
     await t.test(fallback ? "per-lane fallback" : "fused retrieval", async () => {
       const client = laneProbe(db.client, { fallback });
@@ -35,7 +35,7 @@ test("an exact node title is admitted before many incidental body matches", asyn
   const id = randomUUID();
   await db.client.query("insert into brain_dev.nodes(type,title,raw,body) select 'note','Other memory','walnut repair','walnut repair' from generate_series(1,32)");
   await db.client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note','walnut repair',$2,$2)", [id, "A long unrelated description. ".repeat(3000)]);
-  const result = await recall("walnut repair", { client: db.client, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
+  const result = await recall("walnut repair", { client: db.client, schema: "brain_dev", layer: "nodes" });
   assert.equal(result.hits[0].node_id, id);
 });
 
@@ -48,7 +48,7 @@ test("a literal title survives the lexical lane cap when punctuation variants ti
     await client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note',$2,'the','the')", [id,title]);
     for (const fallback of [false, true]) {
       const db = laneProbe(client, { fallback });
-      const answer = await recall(title, { client: db, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
+      const answer = await recall(title, { client: db, schema: "brain_dev", layer: "nodes" });
       assert.equal(answer.hits[0]?.node_id, id, title);
       assert.equal(answer.degraded, fallback);
     }

@@ -24,7 +24,7 @@ Invalid arguments return a help pointer without repeating the rejected values.
 Call `recall` with a natural-language question.
 It ranks approved nodes and unratified evidence together and labels their different authority.
 Each hit has `match_strength` set to `strong` or `partial`.
-Strong matches satisfy the full-word query or the existing semantic relevance threshold.
+Strong matches satisfy the full-word query.
 They appear before partial matches, both when choosing candidates and in the final results.
 Partial matches remain available as leads when there are fewer than ten strong matches.
 A question equal to a complete node title can match even when text search removes every word as a common word.
@@ -38,9 +38,6 @@ Use `layer:"nodes"` for approved memories or `layer:"evidence"` for source passa
 Source and role filters select evidence automatically because approved nodes do not have those source fields.
 Combining a node-only request with a source or role filter is invalid.
 The returned `scope` shows the effective filters.
-A date, role or source filter can exclude most of the approximate vector candidates.
-When that search returns fewer than 24 rows, recall checks exact distances within the same filters.
-This can take longer on a large archive.
 Identical copies of a known message within one source conversation count once in ranked results.
 Unknown message identifiers, different wording or speakers, and correction revisions stay distinct.
 The archive keeps every revision.
@@ -250,8 +247,7 @@ See [the operation trace guide](operation-traces.md) for storage, privacy, workf
 ## Check whether a saved source is searchable
 
 Use `index_status` with a known archive `receipt_id` when a saved source is hard to retrieve.
-A pending vector does not prevent text search or source readback.
-See [Checking search indexing](search-indexing.md) for counts, limitations, and bounded repairs.
+See [Checking search indexing](search-indexing.md) for the scope and limits of these counts.
 
 
 ## Update title lookup storage

@@ -9,7 +9,8 @@ The command-line tools and local MCP server let Codex and other agents recall it
 
 Tbrain can capture an authorized day as source evidence and a separate provisional reflection.
 The private MCP server and portable JSON importer share atomic storage, retry protection and read-back receipts.
-Older source passages remain searchable before embeddings are ready.
+Use literal, exact or episode search, then follow a citation to the original text and its surrounding messages.
+The full checkout and portable package need no local ML models.
 
 Start with [the Tbrain operating guide](docs/tbrain.md) for capture, import, verification, backups and the current account setup gates.
 For agent tool selection and recovery, use [the agent memory guide](docs/agents/memory-tools.md).
@@ -54,7 +55,7 @@ For an approved memory write, create a UUID `request_id` before calling `remembe
 Reuse that ID with identical arguments after an uncertain response and verify the committed result with `read_write_receipt`.
 See [the agent memory guide](docs/agents/memory-tools.md) for capture, source readback, and retry examples.
 
-The scheduled sync ingests settled Claude Code and Codex sessions into the unratified evidence store, then fills a bounded number of missing local embeddings.
+The scheduled sync ingests settled Claude Code and Codex sessions into the unratified evidence store.
 It does not promote session text into ratified nodes.
 
 Setup, privacy boundaries, operations, and verification are documented in [docs/fusion-bridge.md](docs/fusion-bridge.md).

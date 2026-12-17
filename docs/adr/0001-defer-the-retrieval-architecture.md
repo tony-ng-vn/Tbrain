@@ -6,7 +6,7 @@ Status: accepted
 ## Context
 
 A deep research pass (docs/research/, 2026-07-10) audited how far fuzzy-brain exploits Polygres and proposed a ten-phase production memory system: episodes, evidence spans, entities, atomic claims, typed relationships, hybrid retrieval, a recall controller, repair paths, and multi-agent APIs.
-An isolated experiment (experiments/polygres-recall-lab/) proved the core mechanics work: typed multi-hop traversal in pgGraph, pgvector + full-text seeding, and an epistemic recall policy, all inside brain_dev with the real brain untouched.
+An isolated experiment (archive/local-models/polygres-recall-lab/reports/) proved the core mechanics work: typed multi-hop traversal in pgGraph, pgvector + full-text seeding, and an epistemic recall policy, all inside brain_dev with the real brain untouched.
 The real brain at decision time holds 6 nodes and 3 edges.
 The reframed goal the research produced is right: the brain should give the most personally useful answer supported by Tony's evidence, recognize when it cannot, and repair the gap safely.
 

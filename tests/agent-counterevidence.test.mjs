@@ -6,7 +6,7 @@ import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
-const options = { schema: "brain_dev", embedQuery: async () => null };
+const options = { schema: "brain_dev" };
 const marker = "lilac orchard";
 
 test("ten strong matches cannot hide an opposing story, even outside the shortlist", async t => {

@@ -7,32 +7,23 @@ begin
 end;
 $$;
 
--- A null profile is deliberately unknown. Never guess how a legacy vector was built.
--- Reset derived state in the same row update, including edits by older clients.
-create or replace function invalidate_node_embedding() returns trigger language plpgsql as $$
+create or replace function bump_reading_revision() returns trigger language plpgsql as $$
 begin
   new.reading_revision := old.reading_revision + 1;
-  new.embedding := null;
-  new.embedding_config := null;
-  new.story_revision := null;
-  new.story_profile := null;
-  new.story_embeddings := null;
-  new.story_offsets := null;
   return new;
 end;
 $$;
+
 do $$
 begin
-  execute format('alter table %I.nodes
-    add column if not exists reading_revision bigint not null default 0,
-    add column if not exists embedding_config text,
-    add column if not exists story_revision bigint,
-    add column if not exists story_profile text,
-    add column if not exists story_embeddings vector(768)[],
-    add column if not exists story_offsets int4range[]', current_schema());
-  execute format('create or replace trigger invalidate_node_embedding
-    before update of title, raw, body on %I.nodes for each row
-    when ((old.title, old.raw, old.body) is distinct from (new.title, new.raw, new.body))
-    execute function %I.invalidate_node_embedding()', current_schema(), current_schema());
+  execute format('alter table %I.nodes add column if not exists reading_revision bigint not null default 0', current_schema());
+  -- Older databases already increment the revision in their invalidation trigger.
+  if not exists (select 1 from pg_trigger where tgrelid = format('%I.nodes',current_schema())::regclass
+      and tgname = 'invalidate_node_embedding') then
+    execute format('create or replace trigger bump_reading_revision
+      before update of title, raw, body on %I.nodes for each row
+      when ((old.title, old.raw, old.body) is distinct from (new.title, new.raw, new.body))
+      execute function %I.bump_reading_revision()',current_schema(),current_schema());
+  end if;
 end;
 $$;

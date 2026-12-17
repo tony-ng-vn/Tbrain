@@ -34,7 +34,7 @@ test("ranked recall applies explicit scope before candidate limits across retrie
   const receipt = await importTransfer(db, "brain_dev", packet, { authorized: true, allowedSourceIds: [source] });
   const node = randomUUID();
   await db.query("insert into brain_dev.nodes(id,type,title,body,raw,created_at) values($1,'note',$2,$2,$2,$3)", [node, marker, at]);
-  const base = { client: db, schema: "brain_dev", embedQuery: async () => null };
+  const base = { client: db, schema: "brain_dev" };
   const filters = { source_id: source.toUpperCase(), role: "user", from: at, until: at };
   const evidenceIds = result => result.hits.map(hit => hit.provenance?.evidence_id).sort();
 
@@ -101,7 +101,7 @@ test("ranked recall applies explicit scope before candidate limits across retrie
   });
 });
 
-test("invalid scope fails before querying storage or loading the embedding model", async () => {
+test("invalid scope fails before querying storage", async () => {
   for (const scope of [
     { source_id: "PRIVATE_BAD_ID" }, { role: "human" }, { layer: "messages" },
     { from: "PRIVATE_BAD_DATE" }, { from: "2026-09-02T00:00:00Z", until: "2026-09-01T00:00:00Z" },
@@ -112,7 +112,6 @@ test("invalid scope fails before querying storage or loading the embedding model
     let calls = 0;
     await assert.rejects(recall("scope validation", { ...scope,
       client: { query() { calls++; throw new Error("should not reach storage"); } },
-      embedQuery() { calls++; throw new Error("should not reach the model"); },
     }), error => {
       assert.equal(error.code, "invalid");
       assert.doesNotMatch(error.message, /PRIVATE_BAD/);
@@ -131,7 +130,7 @@ test("explicit timestamp filters preserve database microseconds and timezone off
   packet.messages = ["123400", "123401", "123402"].map(fraction => ({ id: null, role: "user", speaker: null,
     at: `2026-09-24T12:00:00.${fraction}Z`, fidelity: "verbatim", text: marker }));
   const receipt = await importTransfer(database.client, "brain_dev", packet, { authorized: true, allowedSourceIds: [source] });
-  const result = await recall(marker, { client: database.client, schema: "brain_dev", embedQuery: async () => null,
+  const result = await recall(marker, { client: database.client, schema: "brain_dev",
     source_id: source, from: "2026-09-24T05:00:00.123401-07:00", until: "2026-09-24T12:00:00.123401Z" });
   assert.deepEqual(result.hits.map(hit => hit.provenance.evidence_id), [receipt.evidence_ids[1]]);
   assert.equal(result.scope.from, "2026-09-24T12:00:00.123401Z");

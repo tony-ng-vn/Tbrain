@@ -72,24 +72,14 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   assert.equal((await exchange(client,p,origin)).status,400);
 });
 
-test("cloud search retains approved story text and finds vector neighbors without a model", async t => {
+test("cloud search retains approved story text", async t => {
   const { isolatedDatabase } = await import("./helpers/tbrain-database.mjs");
-  const { relatedEvidence, searchStories } = await import("../lib/cloud-search.mjs");
+  const { searchStories } = await import("../lib/cloud-search.mjs");
   const { client } = await isolatedDatabase(t);
   await client.query("set search_path=brain_dev,public");
   await client.query("insert into nodes(type,title,raw,body) values ('note','Canoe','  Canoe! ','Canoe')");
   assert.match((await searchStories(client,"canoe")).reply,/Canoe/);
   assert.deepEqual((await searchStories(client,"zzz")).drafts,[]);
-  const rows = (await client.query(`with s as (insert into sources(kind,label) values('claude_code_session','fixture') returning id),
-    ep as (insert into episodes(source_id,source_locator,raw) select id,'test','one two three' from s returning id)
-    insert into evidence(episode_id,quote,start_offset,end_offset,speaker,embedding)
-    select ep.id,word,i,i+3,'tony',case when i<8 then array_fill(0.1::real,array[768])::vector end
-    from ep cross join (values ('one',0),('two',4),('new',8)) pairs(word,i) returning id,quote`)).rows;
-  const id = word => rows.find(r=>r.quote===word).id;
-  assert.equal((await relatedEvidence(client,id("new"))).state,"unindexed");
-  const neighbors = await relatedEvidence(client,id("one"));
-  assert.equal(neighbors.hits.length,1);
-  assert.equal(neighbors.hits[0].id,id("two"));
 });
 
 test("hosted import requires an allowed source and valid packet before storage", async () => {

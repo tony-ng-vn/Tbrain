@@ -27,9 +27,6 @@ const TODO_APP_DIR = process.env.FUZZY_BRAIN_TODO_APP_DIR || join(process.env.HO
 // Transcripts arrive with inline markers, normalized app-side.
 const MARKER = /\[\d+:\d{2}:\d{2}\]/g;
 
-// Span bounds from the design spec. The ceiling is what keeps a span fully
-// embedded -- lib/embeddings.mjs only reads the first 4000 characters of
-// any text -- and the floor is what keeps a stray fragment out of recall.
 const MIN_SPAN_CHARS = 500;
 const MAX_SPAN_CHARS = 1500;
 
@@ -104,9 +101,6 @@ function lastBreakBefore(text, from, limit) {
   return limit;
 }
 
-// A markerless paste is one enormous block, and one enormous span would be
-// embedded from its first 4000 characters only, which is the exact thing
-// chunking exists to prevent. Break on whitespace so no word is cut.
 function splitOversized(text, start, end, out) {
   let from = start;
   while (end - from > MAX_SPAN_CHARS) {

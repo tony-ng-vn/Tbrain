@@ -101,53 +101,14 @@ test("only authorized capture borrows a connection and storage messages stay pri
   assert.equal(pool.withClient.mock.callCount(), 1);
 });
 
-test("only local MCP opts into hybrid archive search", async t => {
-  const local = await connect(t,createTbrainServer({searchArchive:echo},{localHybrid:true}));
-  const remote = await connect(t,createTbrainServer({searchArchive:echo}));
-  const request = {mode:"hybrid",query:"a paraphrase"};
-  assert.equal((await local.call("search_archive",request)).mode,"hybrid");
-  assert.equal((await local.call("search_archive",{...request,per_episode:12})).per_episode,12);
-  await local.call("search_archive",{...request,per_episode:13},true);
-  await remote.call("search_archive",{...request,mode:"episodes",per_episode:12},true);
-  assert.equal((await local.call("search_archive",{...request,rerank:true})).rerank,true);
-  assert.equal((await local.call("search_archive",{...request,wide:true})).wide,true);
-  await local.call("search_archive",{query:"x",mode:"episodes",wide:true},true);
-  await local.call("search_archive",{...request,wide:true,per_episode:2},true);
-  await local.call("search_archive",{query:"x",mode:"episodes",rerank:true},true);
-  await remote.call("search_archive",{...request,rerank:true},true);
-  await remote.call("search_archive",request,true);
-  const passages={...request,mode:"passages"};
-  assert.equal((await local.call("search_archive",passages)).mode,"passages");
-  assert.equal((await local.call("search_archive",{...passages,brief:true})).mode,"passages");
-  await local.call("search_archive",{...request,brief:true},true);
-  assert.equal((await local.call("search_archive",{...passages,brief:true,rerank:true})).rerank,true);
-  const wider={...passages,brief:true,rerank:true,wide:true};
-  assert.equal((await local.call("search_archive",wider)).wide,true);
-  await remote.call("search_archive",wider,true);
-  for (const extra of [{brief:false},{rerank:false},{per_episode:1},{contextual:true},{deep:true}]) {
-    await local.call("search_archive",{...wider,...extra},true);
+test("the same text search schema applies to every MCP client",async t=>{
+  const client=await connect(t,createTbrainServer({searchArchive:echo}));
+  const tool=(await client.list()).find(t=>t.name==="search_archive");
+  assert.deepEqual(tool.inputSchema.properties.mode.enum,["literal","exact","episodes"]);
+  const request={query:"orchard",mode:"episodes",per_episode:5};
+  assert.equal((await client.call("search_archive",{...request,context:2})).context,2);
+  assert.equal((await client.call("search_archive",{...request,focus:3})).focus,3);
+  for(const extra of [{mode:"hybrid"},{per_episode:6},{role:"user",context:1},{focus:2,context:1}]){
+    await client.call("search_archive",{...request,...extra},true);
   }
-  await remote.call("search_archive",{...passages,brief:true,rerank:true},true);
-  await remote.call("search_archive",{...passages,brief:true},true);
-  await remote.call("search_archive",passages,true);
-  for (const extra of [{wide:true},{rerank:true},{per_episode:1}]) {
-    await local.call("search_archive",{...passages,...extra},true);
-  }
-  const blend={mode:"blend",query:request.query,rerank:true};
-  const contextual={mode:"blend",query:request.query,contextual:true};
-  assert.equal((await local.call("search_archive",contextual)).contextual,true);
-  assert.equal((await local.call("search_archive",{...contextual,context:12})).context,12);
-  assert.equal((await local.call("search_archive",{...contextual,focus:4})).focus,4);
-  for (const extra of [{focus:25},{focus:1.5},{role:"user"},{from:"2026-09-24T00:00:00Z"},{context:1},{mode:"episodes",contextual:false}])
-    await local.call("search_archive",{...contextual,focus:2,...extra},true);
-  await remote.call("search_archive",{...contextual,focus:4},true);
-  await local.call("search_archive",{...contextual,context:1,role:"user"},true);
-  assert.equal((await local.call("search_archive",{...contextual,rerank:true})).rerank,true);
-  assert.equal((await local.call("search_archive",{...blend,deep:true})).deep,true);
-  await local.call("search_archive",{...request,deep:true},true);
-  await remote.call("search_archive",{...blend,deep:true},true);
-  await remote.call("search_archive",contextual,true);
-  assert.deepEqual((await local.call("search_archive",blend)).mode,"blend");
-  await local.call("search_archive",{...blend,per_episode:3},true);
-  await remote.call("search_archive",{...blend,rerank:false},true);
 });

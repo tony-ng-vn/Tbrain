@@ -1,4 +1,4 @@
-// Test-only replay. Never pass a query, passage, title, or full vector to Rust.
+// Test-only replay. Never pass a query, passage, title, or raw text to Rust.
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -16,8 +16,8 @@ function row(c) {
   const legacy = legacyEvidenceProvenance(r);
   const group = a?.source_id ? a.source_id + ":" + a.source_key : legacy.observation_group;
   return {
-    id: c.key, rrf: c.rrf, exact: Boolean(c.exactTitle), lexical: c.strongLex, sim: c.sim,
-    cosine: c.cosine ?? 0, rare: c.rareHit, title: Boolean(c.features?.titleHit), date: c.features?.dateFit ?? 0,
+    id: c.key, rrf: c.rrf, exact: Boolean(c.exactTitle), lexical: c.strongLex,
+    rare: c.rareHit, title: Boolean(c.features?.titleHit), date: c.features?.dateFit ?? 0,
     observation: m?.id ? fingerprint([a.source_id, a.source_key, m, c.row.quote]) : null,
     correction: a?.relation_kind === "correction", links: a?.correction_ids ?? [],
     incomplete: !!a && (!m || !!a.corrections_truncated),

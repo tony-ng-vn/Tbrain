@@ -8,10 +8,10 @@ Pick the region after confirming the database location.
 
 The Mac runs the installed Node MCP process, which sends queries to the hosted Polygres database.
 The remote ChatGPT path documented in the repo reaches the Mac through the OpenAI tunnel.
-The MCP already reuses a database connection pool, and semantic recall can reuse a loaded embedding model and cached query embeddings within the process.
-A new deployment could reduce database round-trip time and duplicate model loads, depending on where the current time goes and whether the clients share a long-lived process.
+The MCP already reuses a database connection pool.
+A new deployment could reduce database round-trip time, depending on where the current time goes and whether the clients share a long-lived process.
 
-Sources are the [Tbrain operating guide](../tbrain.md), the [MCP entry point](../../scripts/tbrain-mcp.mjs), the [resident database pool](../../scripts/fuzzy-brain-mcp.mjs), and the [embedding code](../../scripts/lib/embeddings.mjs).
+Sources are the [Tbrain operating guide](../tbrain.md), the [MCP entry point](../../scripts/tbrain-mcp.mjs), and the [resident database pool](../../scripts/fuzzy-brain-mcp.mjs).
 
 ## Hosting options
 
@@ -20,7 +20,7 @@ Sources are the [Tbrain operating guide](../tbrain.md), the [MCP entry point](..
   You pay for an always-on machine and maintain its OS and runtime.
   [OpenAI Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 - **Managed worker with the same tunnel.** A paid Render background worker is a candidate because it runs continuously and can make outbound requests.
-  Confirm the region and available resources for the embedding model, and verify that the tunnel and MCP restart together in the worker environment.
+  Confirm the region and verify that the tunnel and MCP restart together in the worker environment.
   [Render background workers](https://render.com/docs/background-workers)
 - **Hosted Streamable HTTP endpoint.** If Codex and other MCP clients need a shared URL, add a Streamable HTTP entry point that reuses Tbrain's existing tools on an always-on host.
   Codex supports bearer tokens and OAuth, and OAuth is the MCP standard for HTTP client authorization.
@@ -29,10 +29,10 @@ Sources are the [Tbrain operating guide](../tbrain.md), the [MCP entry point](..
 
 ## Measure before switching clients
 
-Measure end-to-end tool time for a lightweight read and a fixed set of semantic recall queries on the Mac and the candidate host.
+Measure end-to-end tool time for a lightweight read and a fixed set of text queries on the Mac and the candidate host.
 Check first calls after idle and repeated calls separately, and record median and p95 for warm runs.
-Separate embedding time from database time so a faster connection cannot hide a slower model.
-Use a host with enough RAM for the model, retain its model cache across restarts, and check that the hosted setup works while the Mac is asleep.
+Separate search time from database round trips.
+Check that the hosted setup works while the Mac is asleep.
 Keep ingestion of Mac-local session files on the Mac because the hosted process cannot read those files directly.
 The read-only HTTP preview was verified against hosted PostgreSQL.
 The hosted full MCP and the speed comparison are untested.
