@@ -102,3 +102,24 @@ test("citation scoring requires every labeled turn and preserves the exact episo
   bad[0].citations.reverse();
   assert.throws(()=>compareTurns(bad));
 });
+
+test("multiple citations compete for the same five slots without changing the first match per session", async () => {
+  const { compareMultiple } = await import("../experiments/memory-bench/compare-multiple.mjs");
+  const rows = load("multiple");
+  const [overall,dev,reserved] = compareMultiple(rows);
+  assert.deepEqual([overall.n,dev.n,reserved.n],[470,237,233]);
+  assert.deepEqual([overall.before,overall.after,overall.gains,overall.losses],[258,326,77,9]);
+  assert.deepEqual([overall.all50,overall.sessions,overall.dedup,overall.readbacks],[393,405,436,22348]);
+  assert.equal(overall.after,overall.before+overall.gains-overall.losses);
+  assert.ok(overall.after>overall.before && reserved.after>reserved.before);
+  assert.ok(overall.sessions<overall.originalSessions && overall.originalSessions===436);
+  for (const corrupt of [
+    row=>row.supporting.pop(), row=>row.citations.reverse(),
+    row=>row.citations.push(row.citations[0]), row=>row.citations.push([0,-1]),
+    row=>row.citations.push(...[10,11,12].map(i=>[row.citations[0][0],i])),
+  ]) {
+    const row = structuredClone(rows[0]);
+    corrupt(row);
+    assert.throws(()=>compareMultiple([row,...rows.slice(1)]));
+  }
+});

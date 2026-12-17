@@ -56,8 +56,8 @@ const commands = {
     note: "Return the complete stored transfer after checking its digest against the receipt. Supply a receipt UUID. The output contains source text; keep exported files in private storage.",
   },
   search: {
-    usage: "search QUERY [--mode literal|episodes|hybrid] [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
-    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Use --mode hybrid to include indexed paraphrases with the local model. Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
+    usage: "search QUERY [--mode literal|episodes|hybrid] [--per-episode N] [--from ISO] [--until ISO] [--source-id UUID] [--role user|assistant|system|tool|other|unknown] [--offset N] [--limit N]",
+    note: "Search source evidence with PostgreSQL web-search syntax. Ordinary words must all match; use distinctive words or explicit OR alternatives. Use --mode episodes for a natural question and one cited match per episode. Use --mode hybrid to include indexed paraphrases with the local model. With episodes or hybrid, --per-episode N allows up to 1 to 5 matching passages per episode within the same result limit (default 1). Dates require known message timestamps. Follow next_offset for more results. An empty result does not prove absence. Schema keys use underscores where command flags use hyphens.",
     schema: z.object(localArchiveSearchShape),
   },
   read: {

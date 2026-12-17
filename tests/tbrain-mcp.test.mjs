@@ -32,7 +32,8 @@ test("read-only discovery, evidence instructions, source reads and bounded searc
   const { from, until, limit, offset } = await call("search_archive", { query: "possibility" });
   assert.equal((await call("search_archive", { query:"two clues",mode:"episodes" })).mode,"episodes");
   assert.deepEqual({ from, until, limit, offset }, { from: null, until: null, limit: 10, offset: 0 });
-  for (const invalid of [{ limit: 21 }, { offset: -1 }, { from: "last week" }]) {
+  assert.equal((await call("search_archive",{query:"x",mode:"episodes",per_episode:3})).per_episode,3);
+  for (const invalid of [{ per_episode:2 }, { mode:"episodes",per_episode:6 }, { limit: 21 }, { offset: -1 }, { from: "last week" }]) {
     await call("search_archive", { query: "x", ...invalid }, true);
   }
 });

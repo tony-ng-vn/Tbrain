@@ -10,6 +10,7 @@ See [episode retrieval](episodes.md) for the keyword reader with one passage per
 See [hybrid retrieval](hybrid.md) for local vector search, the partial-index comparison and the cost of a wider search.
 
 See [citation selection](turns.md) for supporting messages within those same ranked sessions.
+See [multiple citations](multiple.md) for the tradeoff between message coverage and conversation coverage at a fixed limit.
 
 ## The first measurable gap
 

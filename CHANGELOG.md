@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.74.0
+
+2026-12-16
+
+**API**
+
+- Allow up to five matching passages per episode in episode and hybrid archive search with `per_episode`.
+- Keep one passage per episode by default and count every extra citation against the existing result limit.
+
+**Tools**
+
+- Support `--per-episode` on the portable search command.
+
+**Docs**
+
+- Compare supporting messages and conversation coverage within five results on LongMemEval-S.
+
 ## v0.73.0
 
 2026-12-16
