@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.119.0
+
+2026-12-17
+
+**API**
+
+- Let a strong named match stand alone on the first page of local brief reranking when the next citation comes from another conversation.
+- Keep the full order intact and return the deferred citation at offset one.
+
+**Tools**
+
+- Explain how to continue a single result with the wide passage flags in search help.
+
+**Docs**
+
+- Measure first-page context and supporting evidence on timestamped histories and individually indexed turns.
+
+---
+
 ## v0.118.0
 
 2026-12-17

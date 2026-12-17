@@ -180,7 +180,8 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide
   // should never replace the first hit or make its lead look smaller.
   const first=ranked[0];
   const broad=broadQuestion.test(query);
-  const clear=!broad && first.score-ranked[1].score>=1.5;
+  const margin=first.score-ranked[1].score;
+  const clear=!broad && margin>=1.5;
   let size=clear ? 2 : Math.min(head.length,Math.max(3,firstPageSize??head.length));
   const companion=hit=>first.name && first.row.episode_id &&
     hit.name===first.name && hit.row.episode_id===first.row.episode_id;
@@ -225,6 +226,15 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide
     const tail=ranked.slice(size).map(hit=>({hit,value:continuation(hit)}));
     tail.sort((a,b)=>b.value-a.value);
     ranked.splice(size,tail.length,...tail.map(t=>t.hit));
+  }
+  // The page boundary used to rank the tail must stay fixed. Only
+  // shorten the visible page after ranking, keeping the runner-up at
+  // offset one for both deferred and fully scored continuations.
+  const second=ranked[1];
+  if (clear && first.name && first.row.episode_id && second.row.episode_id &&
+      second.row.episode_id!==first.row.episode_id) {
+    const direct=/^(when|where)\b/i.test(query);
+    if (!second.name || (first.score>=7 && (margin>=6 || direct))) size=1;
   }
   return {rows:[...ranked.map(hit=>hit.row),...rows.slice(ranked.length)],
     firstPageSize:size<head.length ? size : null,...(partial && {partial:true})};

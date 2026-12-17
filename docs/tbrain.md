@@ -443,7 +443,11 @@ Other questions and searches with missing keyword embeddings keep the ordinary b
 The first scoring request can download the [local reranker](#reranking-local-hybrid-results).
 It reads up to 500 characters of each of those ten citations without fetching neighbors.
 Ranking adds a preference for a named speaker and can change the first hit.
-For a clear lead the page can end after two citations.
+For a clear lead the page can end after one or two citations.
+A named hit can stand alone when the next result comes from another episode and either has no matching speaker or trails a strong match.
+Direct questions about a time or place need a smaller lead for a strong match.
+Follow `next_offset` for the second citation, especially if the answer could have changed.
+See the [first-page comparison](../experiments/memory-bench/single-pages.md) for the rule and its limitations.
 When the first hit is from a named speaker in the question, a close alternative from that speaker in the same conversation can move up among the supporting citations.
 If the two leaders are close, both keep their positions.
 List and comparison cues disable this preference.
@@ -482,7 +486,7 @@ This applies when all keyword candidates have embeddings and no candidate carrie
 The change can affect later pages even if no visible speaker name matches and the local model skips reranking.
 See [short reply coverage](../experiments/memory-bench/short-replies.md) for gains and losses.
 
-After the natural first page, wide reranking favors messages within 300 characters of the leading passage in the same episode.
+After the original first-page boundary of at least two hits, wide reranking favors messages within 300 characters of the leading passage in the same episode.
 It also reduces the penalty for matches from the second batch.
 A nearby message can be unrelated, so check the source before relying on it.
 Changing the requested limit does not change the order.

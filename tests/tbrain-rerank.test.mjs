@@ -582,3 +582,38 @@ test("wide continuations favor nearby evidence only beyond the natural page",asy
   const missing=rows.with(10,{...rows[10],start_offset:null,end_offset:null});
   assert.equal((await run(missing,3,10)).rows[3].id,3);
 });
+
+test("a decisive named hit can stand alone without changing the protected pair or later order",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:20},(_,id)=>({id,quote:String(id),speaker:"Lin",episode_id:"e"+id,gap:0}));
+  const read=async({query="What did Lin build?",input=rows,lead=5,next=-1,wide=true,offset=0}={})=>{
+    const batches=[];
+    const page=await rerankBrief({rows:input,firstPageSize:5},query,async(_,texts)=>{
+      batches.push(texts);
+      return texts.map(t=>Number(t)===0?lead:Number(t)===1?next:Number(t)===10?12:-9);
+    },{wide,offset,limit:10});
+    return {...page,batches:batches.length};
+  };
+  const page=await read();
+  assert.equal(page.firstPageSize,1);
+  assert.equal(page.batches,1);
+  assert.equal(page.partial,true);
+  assert.equal((await read({wide:false})).firstPageSize,1);
+  const rest=await read({offset:1});
+  assert.equal(rest.batches,2);
+  assert.equal(rest.firstPageSize,1);
+  assert.deepEqual(rest.rows.slice(0,3),[rows[0],rows[1],rows[10]]);
+  assert.deepEqual(rest.rows,(await read({offset:2})).rows);
+  const other=rows.with(1,{...rows[1],speaker:"Pat"});
+  assert.equal((await read({input:other,lead:2,next:2})).firstPageSize,1);
+  for (const word of ["When","Where"]) {
+    assert.equal((await read({query:word+" did Lin build it?",next:3.5})).firstPageSize,1);
+  }
+  for (const options of [
+    {lead:4.99},{next:-0.99},{query:"When did Lin build it?",lead:4.99,next:3},
+    {input:rows.with(1,{...rows[1],episode_id:"e0"})},
+    {input:rows.with(1,{...rows[1],episode_id:null})},
+    {input:other.with(1,{...other[1],episode_id:"e0"})},
+  ]) assert.equal((await read(options)).firstPageSize,2);
+  assert.ok((await read({query:"Which houses did Lin build?"})).firstPageSize>=3);
+});

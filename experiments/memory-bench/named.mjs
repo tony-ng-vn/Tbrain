@@ -9,20 +9,24 @@ import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mj
 import { searchArchive } from "../../scripts/lib/tbrain-store.mjs";
 import { embedQuery, WEIGHTS_DTYPE } from "../../scripts/lib/embeddings.mjs";
 import { load } from "./score.mjs";
+import { followupRows } from "./compare-wide-passages.mjs";
 import { seed } from "./locomo-fixture.mjs";
 import { format } from "./probe-bench.mjs";
 
 const [file,control,checkout]=process.argv.slice(2);
-assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank, --wide, --resume or --followups <e780792 checkout>");
+assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank, --wide, --resume, --followups <e780792 checkout> or --single <1424094 checkout>");
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
 const followups=control==="--followups";
-if (followups) assert.ok(checkout,"Supply the e780792 checkout for a paired replay");
-const resume=followups || control==="--resume";
+const single=control==="--single";
+const paired=followups || single;
+if (paired) assert.ok(checkout,"Supply the previous checkout for a paired replay");
+const resume=paired || control==="--resume";
+const recorded=single ? followupRows() : null;
 const replies=followups ? load("reply-orders") : null;
-const previous=followups ? (await import(pathToFileURL(resolve(checkout,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
-if (followups) assert.notEqual(previous,searchArchive);
+const previous=paired ? (await import(pathToFileURL(resolve(checkout,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
+if (paired) assert.notEqual(previous,searchArchive);
 const wide=resume || control==="--wide";
 const depth=wide?20:10;
 const rerank=wide || control==="--rerank";
@@ -89,10 +93,35 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
         assert.deepEqual(full,positions.map(i=>hits[i]));
         return [count,positions];
       }
-      const old=await order(before,wide);
-      const current=await order(previous??searchArchive,rerank,wide);
       // An unresolved reference cannot earn complete coverage.
       const gold=category===5 ? [] : [...new Set(evidence.flatMap(s=>s.trim().split(/[;\s]+/)))];
+      if (single) {
+        // Compare cold and resumed wide reads against the previous release.
+        // Also pin the ordinary reader's first ten to the recorded ranking.
+        const [history,question,size,positions]=prior[cursor++];
+        assert.deepEqual([history,question],[index,q]);
+        const [ordinary,plain]=await order(searchArchive,true);
+        assert.deepEqual(plain.slice(0,10),positions);
+        const [count,full]=await readPages(searchArchive,true,true);
+        const [oldCount,original]=await readPages(previous,true,true);
+        assert.equal(oldCount,size);
+        assert.ok(count===size || (size===2 && count===1));
+        assert.equal(ordinary,count);
+        assert.equal(full.length,depth);
+        assert.deepEqual(full,original);
+        // The offline report reuses the pinned lengths and labels.
+        // Verify them in result order before recording just the cutoff.
+        const ref=recorded[cursor-1],ranks=ref.current[1];
+        const labels=full.map(identify);
+        assert.equal(new Set(labels).size,depth);
+        assert.equal(ref.required,gold.length);
+        assert.deepEqual(labels.map(id=>gold.includes(id)),ranks.map(i=>ref.matches.includes(i)));
+        assert.deepEqual(full.map(h=>Array.from(h.text).length),ranks.map(i=>ref.chars[i]));
+        console.log(JSON.stringify([index,q,count]));
+        continue;
+      }
+      const old=await order(before,wide);
+      const current=await order(previous??searchArchive,rerank,wide);
       const matches=ids.flatMap((id,i)=>gold.includes(id)?[i]:[]);
       const row={index,q,category,required:gold.length,matches,chars:hits.map(h=>Array.from(h.text).length)};
       if (rerank) {

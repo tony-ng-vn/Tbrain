@@ -2167,3 +2167,39 @@ test("wide continuations rank the adjacent reply equally on a cold and resumed r
     assert.deepEqual(new Set([...first.hits,...rest.hits].map(h=>h.id)),new Set(ids));
   } finally {await client.query("rollback");}
 });
+
+test("a single named leader resumes at one and preserves the second hit in a warm wide search",async t=>{
+  const {db:{client},packet,options}=await setup(t,1);
+  const ids=[];
+  for (let i=0;i<21;i++) {
+    const message={...packet.messages[0],speaker:"Lin",text:"Synthetic archive message "+i};
+    const item={...packet,source_key:randomUUID(),messages:[message]};
+    ids.push(...(await importTransfer(client,"brain_dev",item,options)).evidence_ids);
+  }
+  const vector=[1,...Array(767).fill(0)];
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
+  let calls=0;
+  const cache=new Map();
+  const read=(offset,limit,saved=cache)=>searchArchive(client,"brain_dev",{
+    query:"What did Lin say about the synthetic archive message?",mode:"passages",brief:true,
+    wide:true,rerank:true,offset,limit,source_id:packet.source_id,
+  },{cache:saved,embedQuery:async()=>vector,scorePassages:async(_,texts)=>{
+    calls++;
+    return texts.map((_,i)=>i===0?9:-i);
+  }});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const first=await read(0,10);
+    assert.equal(first.next_offset,1);
+    assert.deepEqual(await read(0,20),first);
+    const second=await read(1,1);
+    assert.equal(second.next_offset,2);
+    assert.equal(calls,1);
+    const rest=await read(1,20);
+    assert.equal(calls,3);
+    assert.deepEqual(rest.hits[0],second.hits[0]);
+    assert.deepEqual(await read(0,10),first);
+    assert.deepEqual(await read(1,20,null),rest);
+    assert.deepEqual(new Set([...first.hits,...rest.hits].map(h=>h.id)),new Set(ids));
+  } finally {await client.query("rollback");}
+});
