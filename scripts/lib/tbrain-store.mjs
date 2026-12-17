@@ -585,10 +585,18 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       hash.update(identity[10]);
       identity[10]=null;
     }
-    key=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,expand,reorder ? query : null])).digest("hex");
+    key=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,reorder ? query : null])).digest("hex");
+    if (expand) key+=":deep";
   }
-  const saved = cache?.get(key);
-  const entry = reorder && saved && !saved.complete && (saved.pending?.ids ?? saved.ids).length<take ? null : saved;
+  // Deep ranking preserves the first five. Its sixth ID can prove another
+  // page exists, but cannot supply a combined search's sixth result.
+  let entry = cache?.get(key);
+  if (entry?.leaderOnly) {
+    if (offset!==0 || limit!==1) entry=null;
+  } else if (reorder && entry && !entry.complete && (entry.pending?.ids ?? entry.ids).length<take) {
+    entry=null;
+  }
+  if (!entry && deep && !expand) entry=cache?.get(key+":deep");
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.
   const stamp = cache && rankingStamp(t,freshRead);
@@ -685,12 +693,13 @@ export async function searchArchive(client, schema, input, { cache = null, embed
         else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
-    // Only wide brief search supplies a resumable order. A decisive
-    // first hit in contextual search still cannot populate the cache.
-    if (cache && (!partial || pending) && version && version.length <= 2048) {
+    // A decisive winner needs just one witness for next_offset. Its
+    // position is unknown, so only an identical first-hit read can use it.
+    const leaderOnly=contextual && partial;
+    if (cache && (!partial || pending || leaderOnly) && version && version.length <= 2048) {
       cache.delete(key);
-      const ids=(pending ? rows.slice(0,3) : rows).map(r=>r.id);
-      cache.set(key, { stamp:version, ids, ...(pending && {pending}),
+      const ids=(leaderOnly ? rows.slice(0,2) : pending ? rows.slice(0,3) : rows).map(r=>r.id);
+      cache.set(key, { stamp:version, ids, ...(pending && {pending}), ...(leaderOnly && {leaderOnly}),
         ...(reorder && {complete:rows.length<take}), ...(brief && reorder && {firstPageSize}) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }

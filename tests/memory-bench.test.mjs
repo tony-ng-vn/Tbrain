@@ -1523,3 +1523,13 @@ test("user index timings require complete alternating search pairs and stable re
   const warm=rows.map(r=>r.run===-1?{...r,ms:[1e8,1e8]}:r);
   assert.deepEqual(userIndexSummary(warm),summary);
 });
+
+test("contextual follow-ups preserve the ranked prefix and avoid redundant database rankings",async()=>{
+  const {prefixTimes}=await import("../experiments/memory-bench/compare-prefix.mjs");
+  const samples=load("prefix-times");
+  assert.deepEqual(prefixTimes(samples).map(r=>[r.limit,r.n,r.avoided]),[[1,216,142],[10,216,216]]);
+  assert.throws(()=>prefixTimes(samples.slice(1)));
+  for (const invalid of [{ranked:[1,1]},{ids:[0]},{ms:[0,1]},{first:0}]) {
+    assert.throws(()=>prefixTimes(samples.with(0,{...samples[0],...invalid})));
+  }
+});

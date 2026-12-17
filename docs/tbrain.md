@@ -560,6 +560,7 @@ Keep both flags on subsequent pages.
 It adds no extra text to the reply.
 
 With either contextual setting, `--limit 1` at offset zero skips a scoring pass if the largest possible remaining score change cannot alter the winner.
+The local MCP can reuse that winner for a repeated one-result request on the same database snapshot.
 Later pages still require a full ranking.
 See [measurements and tradeoffs](../experiments/memory-bench/combined.md) before paying for a second pass.
 
@@ -579,6 +580,7 @@ It cannot be combined with an explicit false value for `contextual` or `rerank`.
 
 Keep `--deep` on when following `next_offset`.
 Pages entirely within the first five skip the extra pass.
+After a longer deep search, the local MCP can [reuse those first five results](../experiments/memory-bench/prefix.md) while the snapshot remains valid.
 A page reaching position six can cost more even if the preceding page was cached.
 Use `--context` or `--focus` separately to return the surrounding messages when filters permit.
 See [deep blend measurements](../experiments/memory-bench/depth.md) for the effects on coverage and latency.
