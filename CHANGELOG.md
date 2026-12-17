@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.78.0
+
+2026-12-16
+
+**API**
+
+- Search small archive sources directly when a source ID is supplied.
+- Compare eligible local embeddings within those sources so closer passages elsewhere cannot crowd out paraphrases.
+
+**Docs**
+
+- Record the source size limits, paired timings on ten million synthetic passages and the extra cost for rare terms.
+
 ## v0.77.0
 
 2026-12-16

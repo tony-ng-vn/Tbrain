@@ -14,6 +14,7 @@ See [multiple citations](multiple.md) for the tradeoff between message coverage 
 See [paraphrase coverage](neighbors.md) for hybrid results at five, ten and fifty with matching controls.
 See [local reranking](rerank.md) for the cost and coverage of scoring twenty eligible messages with a cross-encoder.
 See [deeper personal evidence](deeper.md) for coverage at twenty, a rejected trial and warm page costs.
+See [source filtering](source-scope.md) for uncached keyword timings and a local paraphrase missed by global nearest-neighbor search.
 
 ## The first measurable gap
 
