@@ -80,7 +80,7 @@ test("recall points both servers and CLI to exact passages with bounded context"
 test("legacy passage reads work without archive tables and preserve original offsets", async t => {
   const database = await isolatedDatabase(t);
   const db = database.client;
-  await db.query("drop table brain_dev.archive_messages, brain_dev.archive_records");
+  await db.query("drop table brain_dev.archive_message_meta, brain_dev.archive_headers, brain_dev.archive_messages, brain_dev.archive_records");
   const source = randomUUID(), episode = randomUUID(), evidence = randomUUID();
   await db.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session',$2)", [source, source]);
   await db.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'tony: exact words')", [episode, source]);
