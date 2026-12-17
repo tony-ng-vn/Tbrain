@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { goals, load, metrics, summarize, target } from "../experiments/memory-bench/score.mjs";
+import { rankSessions } from "../experiments/memory-bench/bm25.mjs";
+
+test("session metrics count complete evidence, partial hits and empty responses separately", () => {
+  assert.deepEqual(metrics([2,3],[1,2,3],2),{all:0,any:1,ndcg:0.5});
+  assert.deepEqual(metrics([2,3],[2,3],2),{all:1,any:1,ndcg:1});
+  assert.deepEqual(metrics([2],[],5),{all:0,any:0,ndcg:0});
+  assert.throws(()=>metrics([2],[2,2],5));
+  assert.throws(()=>metrics([],[],5));
+});
+
+test("the lab ranker ignores answer markers and suppresses zero scores", () => {
+  const input = [[{content:"blue bicycle"}],[{content:"the red canoe",has_answer:true}]];
+  assert.deepEqual(rankSessions("bicycles",input),{bm25:[0],combined:[0]});
+  assert.deepEqual(rankSessions("absent",input),{bm25:[],combined:[]});
+});
+
+test("benchmark records preserve the denominator and per-question outcomes", () => {
+  const rows = load("longmemeval");
+  assert.equal(rows.length,470);
+  assert.equal(rows.filter(r=>r.gold.length>5).length,3);
+  for (const r of rows) {
+    assert.ok(!r.id.endsWith("_abs"));
+    for (const key of ["gold","literal","anyTerm","bm25","combined"]) {
+      assert.ok(r[key].every(n=>Number.isSafeInteger(n) && n>=0));
+    }
+  }
+  const summary = summarize(rows).filter(r=>r.type==="overall");
+  assert.deepEqual(summary.map(r=>r.all5),[75,364,406,411]);
+});
+
+test("the published snapshot preserves all six boards and selects per-metric leaders", () => {
+  const rows = load("aml");
+  assert.equal(new Set(rows.map(r=>r.id)).size,289);
+  assert.equal(new Set(rows.map(r=>r.board)).size,6);
+  assert.equal(rows.reduce((n,r)=>n+Object.keys(r.values).length,0),8165);
+  assert.equal(target(100,"score"),100);
+  assert.equal(target(80,"score"),90);
+  assert.equal(target(10,"throughput"),20);
+  assert.throws(()=>target(101,"score"));
+  const list = goals();
+  assert.equal(list.find(g=>g.group==="AML2 textual" && g.metric==="D").goal,84.63);
+  assert.equal(list.find(g=>g.group==="Mem0 LoCoMo" && g.metric==="searchP95").goal,0.1);
+});

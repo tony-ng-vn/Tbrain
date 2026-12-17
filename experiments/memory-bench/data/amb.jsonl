@@ -1,0 +1,116 @@
+{"group":"LongMemEval-S","name":"Hindsight","origin":"AMB","metric":"accuracy","value":94.6,"url":"https://agentmemorybenchmark.ai/run/outputs/longmemeval/hindsight/rag/s.json.gz"}
+{"group":"LongMemEval-S","name":"Honcho","origin":"external","metric":"accuracy","value":90.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"SmartSearch","origin":"external","metric":"accuracy","value":88.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Memora","origin":"external","metric":"accuracy","value":87.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Supermemory (Gemini-3)","origin":"external","metric":"accuracy","value":85.2,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"EMem-G","origin":"external","metric":"accuracy","value":84.9,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"EverMemOS","origin":"external","metric":"accuracy","value":83.0,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Supermemory","origin":"external","metric":"accuracy","value":81.6,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"TiMem","origin":"external","metric":"accuracy","value":79.0,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"CoM (Chain-of-Memory)","origin":"external","metric":"accuracy","value":76.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"HyMem","origin":"external","metric":"accuracy","value":75.0,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Nemori","origin":"external","metric":"accuracy","value":74.6,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Hybrid search (AMB baseline)","origin":"AMB","metric":"accuracy","value":74.0,"url":"https://agentmemorybenchmark.ai/run/outputs/longmemeval/hybrid-search/rag/s.json.gz"}
+{"group":"LongMemEval-S","name":"LiCoMemory","origin":"external","metric":"accuracy","value":73.8,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"MemOS","origin":"external","metric":"accuracy","value":73.1,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"ENGRAM","origin":"external","metric":"accuracy","value":71.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Zep","origin":"external","metric":"accuracy","value":71.2,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Mem0","origin":"external","metric":"accuracy","value":67.6,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"A-MEM","origin":"external","metric":"accuracy","value":63.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"MemoryOS","origin":"external","metric":"accuracy","value":61.2,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Full-context (GPT-4o)","origin":"external","metric":"accuracy","value":60.2,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"Full-context (GPT-4o-mini)","origin":"external","metric":"accuracy","value":55.4,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LongMemEval-S","name":"MemoryBank","origin":"external","metric":"accuracy","value":22.9,"url":"https://agentmemorybenchmark.ai/dataset/longmemeval"}
+{"group":"LoCoMo","name":"Hindsight","origin":"AMB","metric":"accuracy","value":92.0,"url":"https://agentmemorybenchmark.ai/run/outputs/locomo/locomo-hindsight/rag/locomo10.json.gz"}
+{"group":"LoCoMo","name":"MemMachine v0.2 (gpt-4.1-mini)","origin":"external","metric":"accuracy","value":91.7,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Honcho","origin":"external","metric":"accuracy","value":89.9,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"MemMachine v0.2 (gpt-4o-mini)","origin":"external","metric":"accuracy","value":88.1,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"MemMachine","origin":"external","metric":"accuracy","value":84.9,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Cognee","origin":"AMB","metric":"accuracy","value":80.3,"url":"https://agentmemorybenchmark.ai/run/outputs/locomo/cognee/rag/locomo10.json.gz"}
+{"group":"LoCoMo","name":"Mem0 (gpt-4.1-mini)","origin":"external","metric":"accuracy","value":80.0,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Hybrid search (AMB baseline)","origin":"AMB","metric":"accuracy","value":79.1,"url":"https://agentmemorybenchmark.ai/run/outputs/locomo/hybrid-search/rag/locomo10.json.gz"}
+{"group":"LoCoMo","name":"Memobase","origin":"external","metric":"accuracy","value":75.8,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Zep","origin":"external","metric":"accuracy","value":75.1,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Letta","origin":"external","metric":"accuracy","value":74.0,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"Mem0","origin":"external","metric":"accuracy","value":66.9,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"LangMem","origin":"external","metric":"accuracy","value":58.1,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"LoCoMo","name":"OpenAI memory","origin":"external","metric":"accuracy","value":52.9,"url":"https://agentmemorybenchmark.ai/dataset/locomo"}
+{"group":"PersonaMem-32K","name":"Hindsight","origin":"AMB","metric":"accuracy","value":86.6,"url":"https://agentmemorybenchmark.ai/run/outputs/personamem/hindsight/rag/32k.json.gz"}
+{"group":"PersonaMem-32K","name":"Hybrid search (AMB baseline)","origin":"AMB","metric":"accuracy","value":84.4,"url":"https://agentmemorybenchmark.ai/run/outputs/personamem/hybrid-search/rag/32k.json.gz"}
+{"group":"PersonaMem-32K","name":"Cognee","origin":"AMB","metric":"accuracy","value":81.8,"url":"https://agentmemorybenchmark.ai/run/outputs/personamem/cognee/rag/32k.json.gz"}
+{"group":"LifeBench-EN","name":"Hindsight","origin":"AMB","metric":"accuracy","value":71.5,"url":"https://agentmemorybenchmark.ai/run/outputs/lifebench/hindsight/rag/en.json.gz"}
+{"group":"LifeBench-EN","name":"Hybrid search (AMB baseline)","origin":"AMB","metric":"accuracy","value":61.0,"url":"https://agentmemorybenchmark.ai/run/outputs/lifebench/hybrid-search/rag/en.json.gz"}
+{"group":"LifeBench-EN","name":"MemOS","origin":"external","metric":"accuracy","value":55.2,"url":"https://agentmemorybenchmark.ai/dataset/lifebench"}
+{"group":"BEAM-100K","name":"Hindsight","origin":"AMB","metric":"accuracy","value":73.4,"url":"https://agentmemorybenchmark.ai/run/outputs/beam/hindsight/single-query/100k.json.gz"}
+{"group":"BEAM-100K","name":"Honcho","origin":"external","metric":"accuracy","value":63.0,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-100K","name":"LIGHT (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":35.8,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-100K","name":"RAG (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":32.3,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-500K","name":"Hindsight","origin":"AMB","metric":"accuracy","value":71.1,"url":"https://agentmemorybenchmark.ai/run/outputs/beam/hindsight/single-query/500k.json.gz"}
+{"group":"BEAM-500K","name":"Honcho","origin":"external","metric":"accuracy","value":64.9,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-500K","name":"LIGHT (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":35.9,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-500K","name":"RAG (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":33.0,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-1M","name":"Hindsight","origin":"AMB","metric":"accuracy","value":73.9,"url":"https://agentmemorybenchmark.ai/run/outputs/beam/hindsight/single-query/1m.json.gz"}
+{"group":"BEAM-1M","name":"Honcho","origin":"external","metric":"accuracy","value":63.1,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-1M","name":"LIGHT (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":33.6,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-1M","name":"RAG (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":30.7,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-10M","name":"Hindsight","origin":"AMB","metric":"accuracy","value":64.1,"url":"https://agentmemorybenchmark.ai/run/outputs/beam/hindsight/single-query/10m.json.gz"}
+{"group":"BEAM-10M","name":"Honcho","origin":"external","metric":"accuracy","value":40.6,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-10M","name":"LIGHT (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":26.6,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"BEAM-10M","name":"RAG (Llama-4-Maverick)","origin":"external","metric":"accuracy","value":24.9,"url":"https://agentmemorybenchmark.ai/dataset/beam"}
+{"group":"PrecisionMemBench","name":"Hindsight","origin":"AMB","metric":"accuracy","value":85.7,"url":"https://agentmemorybenchmark.ai/run/outputs/precisionmembench/hindsight/retrieval/single-turn.json.gz"}
+{"group":"PrecisionMemBench","name":"open-knowledge-format","origin":"external","metric":"accuracy","value":46.8,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"gbrain","origin":"external","metric":"accuracy","value":44.2,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"supermemory","origin":"external","metric":"accuracy","value":27.3,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"yourmemory","origin":"external","metric":"accuracy","value":27.3,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"vector","origin":"external","metric":"accuracy","value":14.3,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"cognee","origin":"external","metric":"accuracy","value":14.3,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"atomicmemory","origin":"external","metric":"accuracy","value":11.7,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"zep","origin":"external","metric":"accuracy","value":11.7,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"mem0","origin":"external","metric":"accuracy","value":11.7,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"a-mem","origin":"external","metric":"accuracy","value":11.7,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"PrecisionMemBench","name":"agentmemory","origin":"external","metric":"accuracy","value":9.1,"url":"https://agentmemorybenchmark.ai/dataset/precisionmembench"}
+{"group":"SDE-Claude-Code-Sonnet5","name":"Hindsight (Gemma 4)","origin":"AMB","metric":"firstFix","value":80.3,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-Claude-Code-Sonnet5","name":"Hindsight (Flash-Lite)","origin":"AMB","metric":"firstFix","value":69.4,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-Claude-Code-Sonnet5","name":"No memory","origin":"AMB","metric":"firstFix","value":38.8,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-Codex-GPT5.4mini","name":"Hindsight (Flash-Lite)","origin":"AMB","metric":"firstFix","value":62.8,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-Codex-GPT5.4mini","name":"Hindsight (Gemma 4)","origin":"AMB","metric":"firstFix","value":45.4,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-Codex-GPT5.4mini","name":"No memory","origin":"AMB","metric":"firstFix","value":6.6,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-OpenCode-Gemini3.5Flash","name":"Hindsight (Gemma 4)","origin":"AMB","metric":"firstFix","value":93.4,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-OpenCode-Gemini3.5Flash","name":"Hindsight (Flash-Lite)","origin":"AMB","metric":"firstFix","value":31.7,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"SDE-OpenCode-Gemini3.5Flash","name":"No memory","origin":"AMB","metric":"firstFix","value":7.1,"url":"https://agentmemorybenchmark.ai/dataset/sdebench"}
+{"group":"ViDoRe-V3-PDF","name":"Mixedbread + reranker","origin":"external","metric":"ndcg10","value":69.5,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf","usdPer1k":7.5}
+{"group":"ViDoRe-V3-PDF","name":"Hindsight","origin":"AMB","metric":"ndcg10","value":68.0,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf","usdPer1k":4.5}
+{"group":"ViDoRe-V3-PDF","name":"Cohere Embed 4 + Rerank 4 Pro","origin":"external","metric":"ndcg10","value":67.4,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf"}
+{"group":"ViDoRe-V3-PDF","name":"Mixedbread","origin":"external","metric":"ndcg10","value":64.2,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf"}
+{"group":"ViDoRe-V3-PDF","name":"Voyage Multimodal 3.5","origin":"external","metric":"ndcg10","value":57.5,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf"}
+{"group":"ViDoRe-V3-PDF","name":"Gemini Embedding 2","origin":"external","metric":"ndcg10","value":48.5,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-pdf"}
+{"group":"ViDoRe-V3-text","name":"Mixedbread + reranker","origin":"external","metric":"ndcg10","value":69.9,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown","usdPer1k":7.5}
+{"group":"ViDoRe-V3-text","name":"Hindsight","origin":"AMB","metric":"ndcg10","value":66.2,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown","usdPer1k":4.5}
+{"group":"ViDoRe-V3-text","name":"Mixedbread","origin":"external","metric":"ndcg10","value":62.3,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"Voyage 4 Large","origin":"external","metric":"ndcg10","value":60.6,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"Gemini Embedding 2","origin":"external","metric":"ndcg10","value":58.7,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"Cohere Embed 4","origin":"external","metric":"ndcg10","value":56.6,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"Qwen3 Embedding 8B","origin":"external","metric":"ndcg10","value":54.2,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"OpenAI text-embedding-3-large","origin":"external","metric":"ndcg10","value":51.2,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"ViDoRe-V3-text","name":"BM25","origin":"external","metric":"ndcg10","value":50.0,"url":"https://agentmemorybenchmark.ai/dataset/vidore-v3-markdown"}
+{"group":"LegalBench-RAG-mini","name":"Hindsight, with file names","origin":"AMB","metric":"recall5","value":95.0,"url":"https://agentmemorybenchmark.ai/run/outputs/legalbench-rag/hindsight-filenames/retrieval/mini.json.gz"}
+{"group":"LegalBench-RAG-mini","name":"Hindsight, no file names","origin":"AMB","metric":"recall5","value":87.2,"url":"https://agentmemorybenchmark.ai/run/outputs/legalbench-rag/hindsight-no-filenames/retrieval/mini.json.gz"}
+{"group":"LegalBench-RAG-mini","name":"Conare","origin":"external","metric":"recall5","value":85.4,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"Voyage context-3","origin":"external","metric":"recall5","value":63.7,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"Cohere Embed v5 + Rerank v5 Pro","origin":"external","metric":"recall5","value":49.4,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"OpenAI file search","origin":"external","metric":"recall5","value":47.8,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"NVIDIA Nemotron 3.5 Embed 8B","origin":"external","metric":"recall5","value":44.5,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"Qwen3 Embedding 8B","origin":"external","metric":"recall5","value":42.5,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"ZeroEntropy zembed-1","origin":"external","metric":"recall5","value":41.6,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"LegalBench-RAG-mini","name":"Jina Embeddings v5 Text Small","origin":"external","metric":"recall5","value":39.9,"url":"https://agentmemorybenchmark.ai/dataset/legalbench-rag"}
+{"group":"ATM-Bench","name":"Hindsight","origin":"AMB","metric":"recall10","value":93.1,"url":"https://agentmemorybenchmark.ai/run/outputs/atm-bench-retrieval/hindsight-kb/retrieval/atm-bench.json.gz"}
+{"group":"ATM-Bench","name":"Memexa v2","origin":"external","metric":"recall10","value":92.3,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"RE-call","origin":"external","metric":"recall10","value":90.1,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"Graphon V1","origin":"external","metric":"recall10","value":90.0,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"Memexa","origin":"external","metric":"recall10","value":79.1,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"MediaFind","origin":"external","metric":"recall10","value":77.8,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"MemPalace","origin":"external","metric":"recall10","value":76.4,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"ATM-Bench","name":"ATM-RAG (paper baseline)","origin":"external","metric":"recall10","value":68.7,"url":"https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval"}
+{"group":"SupportBench","name":"Memory + knowledge bank","origin":"AMB","metric":"accuracy","value":85.1,"url":"https://agentmemorybenchmark.ai/run/outputs/supportbench/support-linked/agent/nextcloud.json.gz"}
+{"group":"SupportBench","name":"Memory bank only","origin":"AMB","metric":"accuracy","value":74.6,"url":"https://agentmemorybenchmark.ai/run/outputs/supportbench/support-memory/agent/nextcloud.json.gz"}
+{"group":"SupportBench","name":"Knowledge bank only","origin":"AMB","metric":"accuracy","value":71.1,"url":"https://agentmemorybenchmark.ai/run/outputs/supportbench/support-knowledge/agent/nextcloud.json.gz"}
