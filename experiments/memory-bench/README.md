@@ -1,8 +1,8 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16.
+Snapshot taken on 2026-12-16, with CueMap added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 503 external result rows, including variants and controls, with 8,829 scored values across 167 target groups.
+There are 506 external result rows, including variants and controls, with 8,883 scored values across 203 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 

@@ -43,6 +43,11 @@ test("the published snapshot preserves all six boards and selects per-metric lea
   const list = goals();
   assert.equal(list.find(g=>g.group==="AML2 textual" && g.metric==="D").goal,84.63);
   assert.equal(list.find(g=>g.group==="Mem0 LoCoMo" && g.metric==="searchP95").goal,0.1);
+  const cue = list.filter(g=>g.group==="LongMemEval CueMap v0.7.5");
+  assert.equal(cue.length,36);
+  assert.equal(cue.find(g=>g.metric==="all5").goal,87.35);
+  assert.equal(cue.find(g=>g.metric==="tokensP95").goal,3060);
+  assert.equal(cue.find(g=>g.metric==="hit5").best,92.1);
 });
 
 test("episode results preserve paired labels, ranking order and strict coverage", () => {

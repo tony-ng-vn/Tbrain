@@ -89,6 +89,17 @@ Coding resource tiers are ordinal and cannot support a numeric speedup claim.
   MemoryHub's majority-of-five figure must be kept separate from single-run results.
   The 94.87 Mastra figure is a reported score and must not be reverse-engineered into a count out of 500.
 
+## CueMap retrieval
+
+[CueMap v0.7.5](https://cuemap.dev/research/longmemeval/) reports 470 non-abstention questions.
+The 2026-12-17 [snapshot](data/cuemap.jsonl) keeps all three settings separate from the cleaned session and turn comparisons.
+It records percentages and top-20 token counts.
+Hit means Recall_Any.
+The default attaches the preceding message and expands the top reply, so a result can cover more than one message.
+The question-type breakdown uses 64 user, 121 multi-session, 30 preference, 127 temporal, 72 update and 56 assistant questions.
+The table does not pin a matching dataset digest and we did not reproduce it.
+Do not claim a head-to-head result from these targets.
+
 ## Additional tests to qualify
 
 [LongMemEval-V2](https://arxiv.org/abs/2605.12493) tests learning from past work.
