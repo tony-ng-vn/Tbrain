@@ -10,7 +10,6 @@
 // The database CHECKs on raw, why, and recap are the final gates (AGENTS.md);
 // this tool never works around them. BRAIN_SCHEMA=brain_dev targets the sandbox.
 import { emitTracedOutput, recordTraceInput, runTracedCli } from "./lib/operation-cli.mjs";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -354,23 +353,12 @@ async function readableEdit(id, schema, client) {
   if (typeof body !== "string" || !body.trim()) throw new Error("set-readable needs a non-empty body: the ratified readable");
   let row;
   try {
-    if (client) {
-      // The recall trigger invalidates vectors. Requesting its revision fails on unmigrated databases.
-      const result = await client.query(
-        `update ${schemaTables(schema).nodes} set body = $2 where id = $1 returning id, title, body, reading_revision`,
-        [id, body],
-      );
-      row = result.rows[0];
-    } else {
-      // The child can disconnect after commit. Never retry or fall back to Node.
-      const result = spawnSync(join(here, "../target/release/tbrain-readable"), [], {
-        input: JSON.stringify({ id, body }), encoding: "utf8", timeout: CLIENT_GUARDRAILS.query_timeout,
-        maxBuffer: 128 * 1024 * 1024,
-        env: { DATABASE_URL: process.env.DATABASE_URL, BRAIN_SCHEMA: schema, TBRAIN_READABLE_WRITER: "rust" },
-      });
-      if (result.error || ![0, 2].includes(result.status)) throw new Error();
-      if (result.status === 0) row = JSON.parse(result.stdout);
-    }
+    // The recall trigger invalidates vectors. Requesting its revision fails on unmigrated databases.
+    const result = await client.query(
+      `update ${schemaTables(schema).nodes} set body = $2 where id = $1 returning id, title, body, reading_revision`,
+      [id, body],
+    );
+    row = result.rows[0];
   } catch {
     throw new Error("could not confirm readable edit");
   }
@@ -383,9 +371,6 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   const schema = process.env.BRAIN_SCHEMA || "public";
   const tables = schemaTables(schema);
-  if (command === "set-readable" && process.env.TBRAIN_READABLE_WRITER === "rust") {
-    return readableEdit(args[0], schema, null);
-  }
   const client = makeClient();
   await client.connect();
   try {

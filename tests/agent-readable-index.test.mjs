@@ -93,14 +93,10 @@ test("rejected edits preserve both layers and the current index without retry", 
   const before = await read();
   assert.throws(() => edit("  \t"), /non-empty body/);
   assert.throws(() => edit("valid", "00000000-0000-0000-0000-000000000000"), /no node with id/);
-  const rust = process.env.TBRAIN_READABLE_WRITER === "rust";
   await client.query(`
     create sequence brain_dev.attempts;
     create function brain_dev.reject_edit() returns trigger language plpgsql as $$
     begin
-      if ${rust} and current_setting('application_name') <> 'tbrain-graph' then
-        raise exception 'wrong writer';
-      end if;
       perform nextval('brain_dev.attempts');
       raise exception '%', new.body;
     end $$;

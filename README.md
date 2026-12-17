@@ -30,10 +30,9 @@ Open [http://localhost:3010](http://localhost:3010).
 ## Brain tools
 
 The [offline snapshot experiment](docs/snapshot.md) is archived.
-Build the live workers with `cargo build --release --locked -p tbrain-graph`.
-Each optional Rust handler has a separate switch in `.env.example`.
-Restart the application after changing a switch.
-For rollback, unset the corresponding switch and restart.
+The server uses pooled PostgreSQL queries for graph reads, story saves and companion context.
+The [Rust ranking comparison](docs/evals/rank-shadow.md) runs only on synthetic test inputs.
+Compare complete requests with matching results before replacing a live path.
 Check receipts before retrying a write with an uncertain result.
 
 ```bash

@@ -101,14 +101,10 @@ function isoDay(value: string | Date): string {
 // Read only approved nodes and reasons in one statement, so an edit cannot
 // leave the story and its links on different snapshots. Reserve recent slots
 // even when a common term matches many older stories.
-export async function readCompanionContext(
-  db: Pick<Pool, "query">,
-  message: string,
-  provider?: (query: string) => Promise<{ nodes: BrainNodeRow[]; edges: BrainEdgeRow[] }>,
-): Promise<string> {
+export async function readCompanionContext(db: Pick<Pool, "query">, message: string): Promise<string> {
   const terms = message.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   const query = terms.filter(word => word.length <= 64).slice(0, 24).join(" OR ");
-  const data = provider ? await provider(query) : (await db.query(contextSql, [query])).rows[0];
+  const data = (await db.query(contextSql, [query])).rows[0];
   return renderBrainSnapshot(data.nodes, data.edges);
 }
 
