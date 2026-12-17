@@ -1,7 +1,6 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -24,8 +23,7 @@ test("background failure logs omit captured child output and private errors", ()
 
 test("background sync and its independent index child retain linked traces", async t => {
   const database = await isolatedDatabase(t);
-  const home = await mkdtemp(join(tmpdir(), "sync-trace-home-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  const home = tempDirectory(t);
   const directory = join(home, "traces");
   const env = { HOME: home, USER: process.env.USER, PATH: process.env.PATH, DATABASE_URL: database.url, DATABASE_URL_DEV: database.url,
     BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory, FUZZY_BRAIN_EMBED_LOCK: join(home, "sweep.lock") };

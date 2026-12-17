@@ -1,11 +1,11 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 // Unit tests for the clippings sweeper (Phase 5 source: share-sheet
 // capture). Everything runs against temp inbox dirs with injected CLI
 // deps -- no cloud writes. The DB-facing seams (ensureSource,
 // listExisting, submitChunk) match ingest-sessions' test style exactly.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseClipping, renderClipping, processClippings, clippingLocator, loadClippingsConfig } from "../scripts/sweep-clippings.mjs";
 
@@ -113,8 +113,7 @@ for (const [name, files, options, expected] of [
   ["creates a missing inbox", {}, { missing: true }, { scanned: 0 }],
 ]) {
   test("processClippings: " + name, t => {
-    const dir = mkdtempSync(join(tmpdir(), "fuzzy-clippings-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const dir = tempDirectory(t);
     const inboxDir = options.missing ? join(dir, "new", "inbox") : dir;
     if (options.processed) mkdirSync(join(dir, "processed"));
     for (const [file, content] of Object.entries(files)) writeFileSync(join(dir, file), content);

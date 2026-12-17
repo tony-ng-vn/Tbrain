@@ -1,53 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cloudAuth } from "../lib/cloud-auth.mjs";
+import { env, request } from "./helpers/cloud.mjs";
 
-const env = { VERCEL: "1", TBRAIN_ORIGIN: "https://private.example", TBRAIN_OWNER: "123",
-  TBRAIN_SECRET: "x".repeat(48), GITHUB_CLIENT_ID: "client", GITHUB_CLIENT_SECRET: "secret" };
-const request = (path, headers = {}, method = "GET") => new Request(env.TBRAIN_ORIGIN + path, { headers, method });
-test("hosted access fails closed and rejects forged or cross-origin writes", () => {
-  assert.equal(cloudAuth({}).deny(request("/")), null);
-  assert.equal(cloudAuth({ VERCEL: "1" }).deny(request("/")).status, 503);
-  const auth = cloudAuth(env);
-  const cookie = auth.session();
-  assert.equal(auth.deny(request("/api/graph", {cookie})), null);
-  assert.equal(auth.deny(request("/api/graph", {cookie: cookie + "1"})).status, 401);
-  assert.equal(auth.deny(request("/api/nodes", {cookie}, "POST")).status, 403);
-  assert.equal(auth.deny(request("/api/nodes", {cookie, origin: env.TBRAIN_ORIGIN}, "POST")), null);
-  assert.equal(cloudAuth({...env, TBRAIN_OWNER:"234"}).deny(request("/", {cookie})).status, 401);
-  assert.equal(auth.deny(request("/", {cookie:auth.session(0)})).status, 401);
-});
-test("GitHub return is bound to browser, verifier and numeric owner", async () => {
-  const auth = cloudAuth(env);
-  const start = auth.start();
-  const cookie = start.headers.get("set-cookie").split(";")[0];
-  const u = new URL(start.headers.get("location"));
-  assert.equal(u.searchParams.get("code_challenge_method"), "S256");
-  const callback = request("/api/auth/callback?code=x&state="+u.searchParams.get("state"), {cookie});
-  const mocked = id => async (url, init) => {
-    if (url.includes("access_token")) {
-      assert.ok(init.body.get("code_verifier"));
-      return Response.json({access_token:"token"});
-    }
-    return Response.json({id});
-  };
-  assert.equal((await auth.finish(request("/?code=x&state=x",{cookie}),mocked(123))).status,403);
-  assert.equal((await auth.finish(callback,mocked(456))).status,403);
-  const ok = await auth.finish(callback,mocked(123),{query:async()=>({rowCount:1})});
-  assert.equal(ok.status,303);
-  assert.match(ok.headers.get("set-cookie"),/HttpOnly.*Secure/);
-});
+function listTools(key, origin) {
+  return new Request(env.TBRAIN_ORIGIN+"/api/mcp", {
+    method:"POST", headers:{ Authorization:"Bearer "+key, "Content-Type":"application/json",
+      Accept:"application/json, text/event-stream", ...(origin && {origin})},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
+  });
+}
 
 test("remote MCP checks the hashed key before discovery and isolates capture grants", async () => {
   const {remoteMcp, digest} = await import("../lib/cloud-mcp.mjs");
   const token = "a".repeat(43);
   let capture = false;
   const pool = {query:async (_, [hash])=>({rows:hash === digest(token)?[{capture}]:[]})};
-  const invoke = (key, origin) => remoteMcp(new Request(env.TBRAIN_ORIGIN+"/api/mcp", {
-    method:"POST", headers:{ Authorization:"Bearer "+key, "Content-Type":"application/json",
-      Accept:"application/json, text/event-stream", ...(origin && {origin})},
-    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
-  }), pool, {...env, TBRAIN_ALLOW_CAPTURE:"1"});
+  const invoke = (key, origin) => remoteMcp(listTools(key, origin), pool, {...env, TBRAIN_ALLOW_CAPTURE:"1"});
   assert.equal((await invoke("x".repeat(43))).status,401);
   assert.equal((await invoke(token,"https://other.example")).status,401);
   for (capture of [false,true]) {
@@ -136,10 +105,7 @@ test("only a dedicated agent key can enable explicitly approved writes", async (
   const { remoteMcp } = await import("../lib/cloud-mcp.mjs");
   for (const [grant,enabled] of [[{},false],[{memory_write:true,client_id:"chatgpt"},false],[{memory_write:true,client_id:null},true]]) {
     const pool = {query:async()=>({rows:[grant]})};
-    const response = await remoteMcp(new Request(env.TBRAIN_ORIGIN+"/api/mcp",{
-      method:"POST",headers:{Authorization:"Bearer "+"b".repeat(43),"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
-      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
-    }),pool,env);
+    const response = await remoteMcp(listTools("b".repeat(43)), pool, env);
     const names=(await response.json()).result.tools.map(tool=>tool.name);
     for (const name of ["remember","mark_complete"]) assert.equal(names.includes(name),enabled);
     assert.ok(!names.includes("archive_day"));
@@ -176,12 +142,4 @@ test("redirects must match one configured HTTPS client exactly", async () => {
   const good = {id:"one",label:"Test",callback:"https://app.example.test/auth"};
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good])}),[good]);
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good,good])}),[]);
-});
-
-test("browser forms retain Origin for same-site POSTs without external referrers", async () => {
-  const {default: config} = await import("../next.config.mjs");
-  const [{headers}] = await config.headers();
-  assert.equal(headers.find(h => h.key === "Referrer-Policy").value, "same-origin");
-  const auth = cloudAuth(env);
-  assert.equal(auth.deny(request("/api/auth/logout", {cookie:auth.session(), origin:"null"}, "POST")).status, 403);
 });

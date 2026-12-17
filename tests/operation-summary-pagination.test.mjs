@@ -1,8 +1,6 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,8 +10,7 @@ import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 
 const exec = promisify(execFile);
 async function fixture(t, operations, reports) {
-  const directory = await mkdtemp(join(tmpdir(), "tbrain-summary-pages-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tempDirectory(t);
   const journal = createOperationJournal({ directory });
   for (let i = 0; i < operations; i++) {
     const call = await journal.start({ operation: "recall", entry_point: "tbrain_mcp" });
