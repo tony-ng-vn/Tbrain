@@ -252,7 +252,7 @@ test("bounded capture gives later sessions a turn and then retries earlier failu
 
 test("a chunk flushes early once its pending raw bytes cross the size cap, even under the count cap", async t => {
   const { run } = captureFixture(t, ["first", "second", "third"]);
-  // Two 2.5 MB episodes cross the byte cap well before the eight-session limit.
+  // Two 2.5 MB episodes cross the byte cap well before the session count limit.
   const raw = "x".repeat(2.5 * 1024 * 1024);
   const chunks = [];
   const counts = await run({
@@ -266,4 +266,25 @@ test("a chunk flushes early once its pending raw bytes cross the size cap, even 
   assert.equal(counts.ingested, 3);
   assert.equal(counts.failed, 0);
   assert.equal(counts.scanned, 3);
+});
+
+test("small sessions share a bounded writer batch and preserve every result", async t => {
+  t.mock.method(console, "error", () => {});
+  for (const provider of ["claude", "codex"]) {
+    const ids = Array.from({ length: 35 }, (_, i) => "session-" + i);
+    const { run } = captureFixture(t, ids, provider);
+    const batches = [];
+    const counts = await run({
+      submitChunk(chunk) {
+        batches.push(chunk.map(row => row.source_locator));
+        return chunk.map(row => row.source_locator === ids[4]
+          ? { error: "conflict" } : { evidence_count: row.evidence.length });
+      },
+    });
+    assert.deepEqual(batches.map(batch => batch.length), [32, 3]);
+    assert.deepEqual(batches.flat().sort(), ids.sort());
+    assert.equal(counts.ingested, 34);
+    assert.equal(counts.evidenceRows, 68);
+    assert.equal(counts.failed, 1);
+  }
 });

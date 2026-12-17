@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.59.2
+
+2026-12-16
+
+**Tools**
+
+- Reuse one writer for up to 32 small sessions and count pending bytes incrementally.
+
 ## v0.59.1
 
 2026-12-16

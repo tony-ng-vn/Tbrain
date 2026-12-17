@@ -58,7 +58,7 @@ export async function syncSession(client, schema, input) {
     const source = (await client.query(`select kind,exclusions from ${t.sources} where id=$1 for share`, [parsed.source_id])).rows[0];
     if (!source) throw failure("not_found");
     if (!["claude_code_session", "codex_session"].includes(source.kind)) throw failure("invalid");
-    const fullText = parsed.raw.toLowerCase();
+    const fullText = source.exclusions.length ? parsed.raw.toLowerCase() : "";
     if (source.exclusions.some(exclusion => (exclusion.kind === "thread" ? parsed.thread_context.toLowerCase() : fullText)
       .includes(String(exclusion.value).toLowerCase()))) throw failure("excluded");
     const receipt = (await client.query(`select result from ${t.checkpoints}

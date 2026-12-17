@@ -28,24 +28,14 @@ import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
 import { safeErrorCode } from "./lib/operation-metadata.mjs";
 import { loadEnvLocal } from "./recall.mjs";
 
-// One brain.mjs call per this many episodes, not one call per session: a
-// fresh spawn pays a fresh TLS handshake, which dominated cost on a
-// degraded link (2026-07-16, ~512 episodes in, hours left at that rate).
-const EPISODE_CHUNK_SIZE = 8;
-
-// Even 8-per-chunk can still overwhelm one call: a handful of giant codex
-// episodes together blew execFileSync's maxBuffer and the child died
-// mid-exchange (EPIPE, 2026-07-16). Flush early once pending raw bytes
-// would cross this, so giant episodes travel 1-2 per call instead of 8.
+// Share one writer process and connection across small sessions. Each session
+// still commits independently. Flush large transcripts early to bound memory.
+const EPISODE_CHUNK_SIZE = 32;
 const CHUNK_MAX_RAW_BYTES = 4 * 1024 * 1024;
 const DEFAULT_INGEST_LOCK_PATH = join(tmpdir(), "fuzzy-brain-ingest-sessions.lock");
 
 export function acquireIngestLock(lockPath = process.env.FUZZY_BRAIN_INGEST_LOCK || DEFAULT_INGEST_LOCK_PATH) {
   return acquireProcessLock(lockPath, "session ingestion");
-}
-
-function chunkRawBytes(buffer) {
-  return buffer.reduce((total, p) => total + Buffer.byteLength(p.raw, "utf8"), 0);
 }
 
 export function loadConfig() {
@@ -183,7 +173,7 @@ function newCounts() {
 function prepareEpisode(source, exclusions, locator, parsed, threadHaystack, counts) {
   const { raw, spans } = renderEpisode(parsed.turns);
 
-  const rawLower = raw.toLowerCase();
+  const rawLower = exclusions.length ? raw.toLowerCase() : "";
   const hit = exclusions.find((x) =>
     x.kind === "thread"
       ? threadHaystack.toLowerCase().includes(String(x.value).toLowerCase())
@@ -289,6 +279,7 @@ async function processSessions(provider, cfg, settledBefore, deps) {
   const submitChunk = deps.submitChunk ?? ((chunk) => cli("sync-session", [], chunk));
   const counts = newCounts();
   const buffer = [];
+  let pendingBytes = 0;
 
   const candidates = codex ? gatherCodexCandidates(cfg) : gatherCandidates(cfg);
   const cursor = deps.cursor ?? progressCursor(cfg, source.id, limit);
@@ -343,8 +334,10 @@ async function processSessions(provider, cfg, settledBefore, deps) {
     if (payload) {
       counts.attempted++;
       buffer.push({ ...payload, file_mtime_ms: cand.mtimeMs, file_size: cand.size });
-      if (buffer.length >= EPISODE_CHUNK_SIZE || chunkRawBytes(buffer) >= CHUNK_MAX_RAW_BYTES) {
+      pendingBytes += Buffer.byteLength(payload.raw, "utf8");
+      if (buffer.length >= EPISODE_CHUNK_SIZE || pendingBytes >= CHUNK_MAX_RAW_BYTES) {
         flushChunk(buffer, submitChunk, counts);
+        pendingBytes = 0;
       }
     }
   }
