@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.93.0
+
+2026-12-17
+
+**API**
+
+- Prefer opening user reports for count questions when local hybrid reranking allows several messages per conversation.
+- Keep the first three citations, every conversation represented in the first five and all ten selected messages.
+
+**Tools**
+
+- Compare supporting messages and conversation coverage across both LongMemEval-S indexes.
+
+**Docs**
+
+- Explain when an opening message can displace a later detail and report paired gains and losses.
+
 ## v0.92.0
 
 2026-12-17

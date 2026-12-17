@@ -498,6 +498,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     )${useOpening && !warm ? openingContext(t,depth) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
+      ${distances && multiple && !warm ? "e.start_offset=0 as is_opening," : ""}
       ${useOpening && !warm ? openingScores : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,

@@ -441,6 +441,10 @@ Opening text never replaces the cited passage.
 See the [opening message](../experiments/memory-bench/openings.md), [topic similarity](../experiments/memory-bench/similarity.md) and [candidate selection](../experiments/memory-bench/pool.md) comparisons for latency and coverage.
 
 Use a higher per-conversation cap when you need several specific messages.
+With local hybrid reranking and a cap above one, "how many" or "total" can favor a user message that starts a conversation.
+This can help when follow-up questions repeat keywords from the original report, but it can also push a later correction lower.
+The reader can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
+It skips this preference for recognized questions about advice or a shared discussion.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
