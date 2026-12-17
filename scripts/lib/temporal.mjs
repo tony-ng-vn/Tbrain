@@ -1,4 +1,5 @@
-import * as chrono from "chrono-node";
+// The root parse() delegates to this same English casual parser.
+import * as chrono from "chrono-node/en";
 
 export const DEFAULT_TIMEZONE = "America/Los_Angeles";
 

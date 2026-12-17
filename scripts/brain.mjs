@@ -196,7 +196,7 @@ function stampExclusions(list) {
   return list.map((x) => ({ ...x, added_at: x.added_at ?? new Date().toISOString() }));
 }
 
-function loadEnvLocal() {
+export function loadEnvLocal() {
   try {
     const text = readFileSync(join(here, "..", ".env.local"), "utf8");
     for (const line of text.split("\n")) {
