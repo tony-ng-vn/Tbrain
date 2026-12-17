@@ -147,6 +147,8 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     let score = logits[i]/4 - Math.log(i+1) + (preferred ? weights.speaker : 0);
     if (events) {
       if (openings) score += 0.33*openings[i];
+      // Conversations about the same event may use different words.
+      if (Number.isFinite(row.opening_similarity)) score += 12*Math.max(0,row.opening_similarity-0.5);
       // Reward similarity above the hybrid cutoff. Missing and zero vectors
       // have no usable distance and must never receive a perfect score.
       if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);

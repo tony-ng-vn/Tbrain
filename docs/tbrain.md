@@ -390,8 +390,12 @@ The model sees up to 700 characters from the user message at the start of each o
 This can help when the selected citation is a reply that leaves out the topic.
 If there is no eligible user opening, that position reuses its citation.
 The extra pass is skipped when no opening qualifies or when you set a role or date filter.
+If user openings have embeddings, the reader also compares each opening with the other openings in the first five hybrid results.
+It favors conversations that share a topic, which can help when you described the same activity in different words.
+When a question covers several topics, a conversation about a less common topic can move down even if it contains part of the answer.
+The comparison needs at least two other indexed openings and makes no additional model calls.
 Opening text never replaces the cited passage.
-The [paired comparison](../experiments/memory-bench/openings.md) measures the extra latency and changes in coverage.
+See the [opening message](../experiments/memory-bench/openings.md) and [topic similarity](../experiments/memory-bench/similarity.md) comparisons for latency and coverage.
 
 Use a higher per-conversation cap when you need several specific messages.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.

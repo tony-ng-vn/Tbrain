@@ -409,3 +409,23 @@ test("scoring openings changes only wide ordering and audits both timing arms",a
     assert.throws(()=>openingTimes(bad));
   }
 });
+
+test("topic similarity measures gains and losses against the previous opening order",async()=>{
+  const {compareSimilarity,similarityTimes}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const [index,before,gains,losses] of [["opening",440,7,1],["expanded",442,4,0]]) {
+    const orders=load("similarity-"+index);
+    const {scores}=compareSimilarity(index,orders);
+    const sessions=scores.filter(s=>s.group==="overall" && s.unit==="session");
+    const five=sessions.find(s=>s.k===5);
+    assert.deepEqual([five.before,five.gains,five.losses],[before,gains,losses]);
+    const forty=sessions.find(s=>s.k===40);
+    assert.deepEqual([forty.gains,forty.losses],[0,0]);
+    assert.throws(()=>compareSimilarity(index,orders,load("wide-"+index)));
+    orders[0].order[1]=orders[0].order[0];
+    assert.throws(()=>compareSimilarity(index,orders));
+  }
+  const timings=load("similarity-times");
+  assert.equal(similarityTimes(timings).n,32);
+  timings[2].hits[1][0][1]++;
+  assert.throws(()=>similarityTimes(timings));
+});

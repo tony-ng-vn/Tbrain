@@ -63,6 +63,7 @@ The timer covered one five-result search with fresh scoring, excluding model loa
 After two warmup pairs, median latency increased from 56.83 to 95.06 ms and p95 from 68.78 to 110.81 ms.
 These estimates cover only 32 event queries and exclude repeat searches served from cached rankings.
 
+Use commit `0812c36` for the original reranking or see [topic similarity](similarity.md) for the current reader.
 Run the [wide replay commands](wide.md#reproduce) for both indexes or run `node experiments/memory-bench/compare-wide.mjs` offline.
 The saved [opening](data/openings-opening.jsonl) and [expanded](data/openings-expanded.jsonl) orders are zero-based permutations of the previous wide citations.
 The comparator checks every question, the candidate lists and both timing arms against the corresponding top five.
