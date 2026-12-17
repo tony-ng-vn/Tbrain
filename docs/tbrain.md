@@ -476,6 +476,12 @@ The first two results and the first page length stay the same as with ordinary b
 For eligible questions the reader can score up to ten more messages, giving extra weight to the leading speaker in the same conversation.
 That can move a useful follow-up into the first page or displace a relevant message.
 The extra scoring takes time and waits until a request needs results past the first two.
+
+For neutral questions, a short reply can compete with longer messages after the first ten database matches without a bonus for vocabulary size.
+This applies when all keyword candidates have embeddings and no candidate carries a user, Tony or assistant speaker role.
+The change can affect later pages even if no visible speaker name matches and the local model skips reranking.
+See [short reply coverage](../experiments/memory-bench/short-replies.md) for gains and losses.
+
 The same citation filters apply.
 Keep all three options and follow `next_offset` to see the full set of twenty when available.
 See the [wide passage comparison](../experiments/memory-bench/wide-passages.md) for coverage and timing.

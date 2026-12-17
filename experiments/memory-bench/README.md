@@ -8,6 +8,7 @@ It cannot count every product, private run or unpublished metric.
 
 See [the optional user index](user-index.md) for role-filtered search costs on ten million passages.
 See [reusing passage candidates](resume.md) for the cost of repeating and continuing a short page.
+See [short replies](short-replies.md) for the effect of dropping the vocabulary bonus after ten candidates.
 See [wide passage search](wide-passages.md) for the coverage and latency tradeoff when scoring up to twenty messages.
 See [supporting citations](support.md) for gains and losses from prioritizing the same speaker and deferring weak trailing passages.
 See [binary query vectors](vector-wire.md) for parameter sizes and paired timings on fresh and repeated passage searches.

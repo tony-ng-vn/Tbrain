@@ -373,7 +373,22 @@ export function briefPassages(rows,query,intent) {
 // Individual passages compete directly. Normalize term coverage by the
 // question length, so a long query cannot overwhelm cosine similarity.
 // Restrict all scoring to the same eligible rows as hybrid search.
-export function passagePage(scan,eligible,filters,setSearchBreadth) {
+export function passagePage(scan,eligible,filters,setSearchBreadth,wide=false) {
+  // A short reply can supply a detail absent from a longer message. With
+  // complete keyword embeddings and no user/assistant candidates,
+  // remove the vocabulary reward only after the ordinary first batch.
+  // Scores can only decrease, so the protected prefix stays intact.
+  // Apply the same ordering at every offset, including pages past twenty.
+  const relevance = "similarity+0.1*coverage";
+  const tail = wide ? `), positions as (
+      select *,row_number() over (order by score desc,id) as pos,
+        bool_or(speaker in ('tony','user','assistant')) over () as has_roles
+      from scored
+    ), page as materialized (
+      select id,gap,vocabulary,
+        case when pos>${BRIEF_DEPTH} and gap=0 and not has_roles and $10='neutral'
+          then base_score else score end as score
+      from positions` : "";
   // A partial index can leave prior advice competing against embedded
   // questions. Weight the lexical signals by the share of eligible word
   // matches without vectors, saturating at half the shortlist.
@@ -395,8 +410,10 @@ export function passagePage(scan,eligible,filters,setSearchBreadth) {
         coalesce(similarity,0.4) as similarity,coalesce(coverage,0) as coverage,
         l.missing and l.speaker='assistant' and $10 in ('assistant','discussion') as advice
       from lexical l full join nearby n using(id)
-    ), page as materialized (
-      select id,gap,vocabulary,similarity+0.1*coverage
+    ), ${wide?"scored as":"page as materialized"} (
+      select id,gap,vocabulary,
+        ${wide?`speaker,${relevance} as base_score,`:""}
+        ${relevance}
         + case
           when $10='assistant' and speaker='assistant' then 0.12
           when $10='personal' and speaker in ('tony','user') then 0.12
@@ -407,6 +424,7 @@ export function passagePage(scan,eligible,filters,setSearchBreadth) {
         + gap*(case when opening then 0.08 else 0 end
           + case when advice then 0.2+0.4*coverage else 0.15*coverage end) as score
       from candidates cross join coverage_gap
+    ${tail}
       order by score desc,id limit $4 offset $5
     )`;
 }

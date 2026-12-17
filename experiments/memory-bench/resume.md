@@ -57,6 +57,9 @@ They cannot establish a speedup on a first query, a changing archive or another 
 
 ## Reproduce
 
+Use checkout `f2975c6` for the historical live comparison below.
+For the current reader see [short replies](short-replies.md).
+
 Run `node experiments/memory-bench/compare-resume.mjs` to validate the checked-in results.
 For live replays, follow the [probe setup](probes.md#reproduce) for the pinned files and disposable loopback database.
 Set `dir` to the directory containing the two input files.
