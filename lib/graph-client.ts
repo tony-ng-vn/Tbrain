@@ -24,7 +24,7 @@ export async function fetchGraphData(fetchImpl: typeof fetch = fetch, previous?:
   }
   // A partial snapshot without detail versions cannot safely be expanded.
   if (res.headers?.get("x-tbrain-view") === "preview" &&
-      (data.nodes.some(node => !node.revision) ||
+      (data.nodes.some(node => !node.revision && typeof node.raw !== "string") ||
        data.edges.some(edge => edge.conflict != null && !edge.revision))) {
     if (preview) return fetchGraphData(fetchImpl, undefined, false);
     throw new Error("incomplete graph response");

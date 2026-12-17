@@ -20,31 +20,42 @@ export async function readGraphDetail(db: Pick<Pool, "query">, kind: "node" | "e
 }
 
 export async function readGraph(db: Pick<Pool, "query">, preview = false): Promise<string> {
-  // One extra character lets the tooltip distinguish a complete body from a preview.
-  const nodeFields = preview ? `left(body, 121) as body, ${nodeVersion} as revision` : "body, raw";
-  const edgeFields = preview ? `
-        left(why, 240) as why,
-        case when length(why) > 240 then ${edgeVersion} end as revision,
-        case when length(why) > 240 then why collate "C" ~* $1 end as conflict` : "why";
+  // Small stories whose two layers are identical have no hidden text.
+  // Keep their original shape and complete reasons without extra metadata.
+  // Large UTF-8 values can bypass a full character count (at most four bytes per character).
+  // One extra character lets a tooltip distinguish a complete body from a preview.
   const { rows } = await db.query(`
--- One snapshot prevents a concurrent save from returning a link without its node.
--- Keep the browser's UTC millisecond dates, including for sessions in other zones.
-select row_to_json(graph)::text as graph
-from (
-  select array(
-    select row_to_json(n) from (
-      select id, type, title, ${nodeFields},
-        to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
-      from nodes order by nodes.created_at, id
-    ) n
-  ) as nodes, array(
-    select row_to_json(e) from (
-      select id, source, target, ${edgeFields},
-        to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
-      from edges order by edges.created_at, id
-    ) e
-  ) as edges
-) graph
-  `, preview ? [conflictPattern] : []);
+    -- One snapshot prevents a concurrent save from returning a link without its node.
+    -- Keep UTC millisecond dates, including for sessions in other zones.
+    select row_to_json(graph)::text as graph
+    from (
+      select array(
+        select case when $1 and (octet_length(body) > 480 or length(body) > 120 or body collate "C" <> raw)
+          then (select row_to_json(p) from (
+            select id, type, title, left(body, 121) as body, ${nodeVersion} as revision, created_at
+          ) p)
+          else row_to_json(n)
+        end
+        from (
+          select id, type, title, body, raw,
+            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
+          from nodes order by nodes.created_at, id
+        ) n
+      ) as nodes, array(
+        select case when $1 and (octet_length(why) > 960 or length(why) > 240)
+          then (select row_to_json(p) from (
+            select id, source, target, left(why, 240) as why, ${edgeVersion} as revision,
+              why collate "C" ~* $2 as conflict, created_at
+          ) p)
+          else row_to_json(e)
+        end
+        from (
+          select id, source, target, why,
+            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at
+          from edges order by edges.created_at, id
+        ) e
+      ) as edges
+    ) graph
+  `, [preview, conflictPattern]);
   return rows[0].graph;
 }
