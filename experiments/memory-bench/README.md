@@ -34,6 +34,8 @@ See [topic similarity](similarity.md) for the benefit and risk of promoting rela
 
 See [choosing candidates for reranking](pool.md) for coverage through forty results when later conversations can enter the final scoring batch.
 
+See [recent action reports](actions.md) for the effect of considering past actions below the first five results on personal timeline questions.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

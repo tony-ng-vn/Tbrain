@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { interval } from "./compare-indexing.mjs";
-import { load, metrics } from "./score.mjs";
+import { goals, load, metrics } from "./score.mjs";
 
 const keyed=rows=>new Map(rows.map(r=>[r.id,r]));
 const users=keyed(load("users"));
@@ -91,6 +91,35 @@ export function compareSimilarity(index,orders,replay) {
 
 export function comparePool(index,orders,replay) {
   return compareOrders(index,load("similarity-"+index),orders,replay,true);
+}
+
+export function compareActions(index,orders,replay) {
+  const control=load("pool-"+index);
+  const result=compareOrders(index,control,orders,replay,true);
+  for (const [i,{id,order}] of orders.entries()) {
+    assert.deepEqual(order.slice(0,5),control[i].order.slice(0,5),id);
+  }
+  return result;
+}
+
+// These are numerical targets only. The external readers were not rerun.
+export function sessionTargets(scores) {
+  const targets=new Map(goals().filter(r=>r.group==="LongMemEval-S cleaned retrieval")
+    .map(r=>[r.metric,r]));
+  const rows=[];
+  for (const {unit,group,k,index,n,after,anyAfter,ndcgAfter} of scores) {
+    if (unit!=="session" || group!=="overall" || ![5,10].includes(k)) continue;
+    for (const [metric,measured] of [["all"+k,after],["any"+k,anyAfter],["ndcg"+k,ndcgAfter]]) {
+      const reference=targets.get(metric);
+      if (!reference) continue;
+      // The ledger rounds percentages to nine decimals. Remove that noise
+      // before rounding a fractional question up to a whole hit.
+      const target=metric.startsWith("ndcg") ? reference.goal/100
+        : Math.ceil(+(reference.goal*n/100).toFixed(8));
+      rows.push({index,metric,measured,target,reference:reference.names.join(", ")});
+    }
+  }
+  return rows;
 }
 
 function compareOrders(index,control,orders,replay,pool=false) {
@@ -185,9 +214,11 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     for (const [name,update] of [
       ["openings",compareOpenings(index,load("openings-"+index))],
       ["similarity",compareSimilarity(index,load("similarity-"+index))],
-      ["pool",comparePool(index,load("pool-"+index),replay)],
+      ["pool",comparePool(index,load("pool-"+index))],
+      ["actions",compareActions(index,load("actions-"+index),replay)],
     ]) {
       console.log({index,name,changedOrders:update.changed});
+      if (name==="actions") console.table(sessionTargets(update.scores));
       console.table(update.scores.filter(r=>r.group==="overall" || r.unit==="session")
         .map(r=>r.group==="overall" ? {...r,paired95:interval(r).join(" to ")} : r));
     }

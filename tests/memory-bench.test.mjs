@@ -450,3 +450,29 @@ test("the wider event pool admits at most one batch of later candidates in the f
   times[1].hits[0][1][1]++;
   assert.throws(()=>poolTimes(times));
 });
+
+test("cleaned session targets round up fractional hits without rounding 467 up to 468",async()=>{
+  const {comparePool,sessionTargets}=await import("../experiments/memory-bench/compare-wide.mjs");
+  const {scores}=comparePool("expanded",load("pool-expanded"));
+  const rows=sessionTargets(scores);
+  assert.deepEqual(rows.map(r=>[r.metric,r.measured,r.target]),[
+    ["all5",447,462],["any5",464,470],["all10",465,467],["any10",468,470],["ndcg10",0.96303,0.9847],
+  ]);
+});
+
+test("recent action ranking preserves the first five and separates development gains from reserved results",async()=>{
+  const {compareActions}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const index of ["opening","expanded"]) {
+    const rows=load("actions-"+index);
+    const {scores}=compareActions(index,rows);
+    const ten=scores.filter(r=>r.unit==="session" && r.k===10);
+    const gain=index==="expanded"?2:3;
+    assert.deepEqual(ten.map(r=>[r.group,r.gains,r.losses]),[
+      ["overall",gain,0],["dev",gain,0],["reserved",0,0],
+    ]);
+    const sample=rows.find(r=>r.order.length>=5);
+    const order=sample.order;
+    [order[3],order[4]]=[order[4],order[3]];
+    assert.throws(()=>compareActions(index,rows));
+  }
+});
