@@ -1,0 +1,6 @@
+{"name":"Mem0 (open source)","track":"baseline","version":"mem0ai 2.1.0","disagreements":25,"scores":{"correctPct":50,"refusalPct":92.9,"searchP50Ms":38.3,"searchP95Ms":44.3,"tokenMedian":353,"ingestSeconds":1.516}}
+{"name":"LangMem","track":"baseline","version":"langmem 0.0.30, langgraph 1.2.12","disagreements":24,"scores":{"correctPct":45.7,"refusalPct":85.7,"searchP50Ms":68.4,"searchP95Ms":89.2,"tokenMedian":883,"ingestSeconds":4.149}}
+{"name":"Zep (Graphiti)","track":"baseline","version":"graphiti-core 0.30.2","disagreements":14,"scores":{"correctPct":37,"refusalPct":92.9,"searchP50Ms":163,"searchP95Ms":206.4,"tokenMedian":212,"ingestSeconds":3.647}}
+{"name":"Letta","track":"baseline","version":"letta server 0.11.7","disagreements":22,"scores":{"correctPct":52.2,"refusalPct":92.9,"searchP50Ms":317.9,"searchP95Ms":484.8,"tokenMedian":503,"ingestSeconds":0.37}}
+{"name":"GoodMem","track":"baseline","version":"sdk 0.1.34","disagreements":22,"scores":{"correctPct":53.3,"refusalPct":92.9,"searchP50Ms":633.3,"searchP95Ms":1122.6,"tokenMedian":503,"ingestSeconds":0.28}}
+{"name":"GoodMem (recommended config)","track":"recommended","version":"sdk 0.1.34","disagreements":18,"scores":{"correctPct":57.6,"refusalPct":82.1,"searchP50Ms":754.3,"searchP95Ms":986,"tokenMedian":504,"ingestSeconds":0.276}}

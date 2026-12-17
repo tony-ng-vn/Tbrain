@@ -1320,3 +1320,42 @@ test("timed ten-result searches must reproduce both complete top tens",async()=>
     assert.throws(()=>depthTimes(samples.with(0,{...samples[0],...invalid})));
   }
 });
+
+test("overlapping pages require full ranked evidence, valid timing and matched sample order",async()=>{
+  const {pageTimes}=await import("../experiments/memory-bench/compare-pages.mjs");
+  const samples=load("overlap-pages");
+  const serial=load("overlap-serial");
+  assert.deepEqual(serial.map(r=>r.ids),samples.map(r=>r.ids));
+  for (const rows of [samples,serial]) {
+    const overall=pageTimes(rows).filter(r=>r.group==="overall");
+    assert.deepEqual(overall.map(r=>[r.pages,r.n]),[[1,82],[2,82],[4,82]]);
+    assert.ok(overall.every(r=>r.newEmbeddings===r.n && r.newPasses===3*r.n));
+    assert.ok(overall.slice(1).every(r=>r.oldPasses>r.newPasses));
+  }
+  assert.throws(()=>pageTimes(samples.slice(1)));
+  const row=samples[0];
+  for (const change of [{ids:row.ids.slice(0,-1)},{ms:[0,1]},{passes:[3,4]},{embeddings:[0,1]},{first:1}]) {
+    assert.throws(()=>pageTimes(samples.with(0,{...row,...change})));
+  }
+});
+
+test("agent probes keep judgment, costs, and citation coverage separate",async()=>{
+  const {probeSummary,tokens}=await import("../experiments/memory-bench/probe-bench.mjs");
+  assert.deepEqual([2,6,10,14,18].map(tokens),[0,2,2,4,4]);
+  const targets=goals().filter(r=>r.group==="Agent Memory Bench conv-26");
+  assert.deepEqual(targets.map(r=>r.goal),[78.8,96.45,19.15,22.15,106,0.138]);
+  assert.equal(load("agent-probes").length,6);
+  const rows=load("probe-results");
+  assert.deepEqual(probeSummary(rows).map(r=>[r.name,r.any,r.all,r.missing]),[
+    ["passages",72,60,2],["brief",67,56,2],["blend",54,41,2],["deep",55,41,2],
+  ]);
+  assert.deepEqual(probeSummary(rows).map(r=>[r.timely,r.fit,r.prefix]),[
+    [60,77,42],[56,77,35],[40,77,35],[0,77,36],
+  ]);
+  assert.throws(()=>probeSummary(rows.slice(1)));
+  const row=rows[0];
+  const hit=row.passages;
+  for (const change of [{ms:-1},{ids:["D999:1"]},{ids:[hit.ids[0],hit.ids[0]]},{chars:hit.chars+1}]) {
+    assert.throws(()=>probeSummary(rows.with(0,{...row,passages:{...hit,...change}})));
+  }
+});

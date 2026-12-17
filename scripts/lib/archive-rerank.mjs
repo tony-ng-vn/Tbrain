@@ -144,12 +144,11 @@ export function cachedScorer(score,capacity=32) {
   const cache = new LruCache(capacity);
   return async (query,texts)=>{
     const key = createHash("sha256").update(JSON.stringify([query,texts])).digest("hex");
-    const saved = cache.get(key);
-    if (saved) return saved;
-    const logits = await score(query,texts);
-    checkScores(logits,texts.length);
-    cache.set(key,logits);
-    return logits;
+    return cache.getOrLoad(key,async()=>{
+      const logits=await score(query,texts);
+      checkScores(logits,texts.length);
+      return logits;
+    });
   };
 }
 

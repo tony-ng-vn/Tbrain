@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.111.1
+
+2026-12-17
+
+**API**
+
+- Share identical in-flight query embeddings and scoring work between overlapping local searches in one process.
+- Keep permission checks, citation reads, rank order and page boundaries independent for each request.
+
+**Tools**
+
+- Replay the 120 Agent Memory Bench questions and track six published configurations for answer quality, refusal, timing and context size.
+- Measure time and model calls for one, two and four requests retrieving the same twenty positions.
+
+**Docs**
+
+- Explain when overlapping searches can reuse work and how to read the paired latency results.
+
 ## v0.111.0
 
 2026-12-17

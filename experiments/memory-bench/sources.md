@@ -181,3 +181,13 @@ Each pair gives the native and strict counts, for gold sessions, hybrid hits and
 For a replay, download the [hybrid](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/results_locomo_hybrid_session_top10_20260414_1649.json) and [raw](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/results_locomo_raw_session_top10_20260414_1634.json) JSON files.
 Run `node experiments/memory-bench/check-mempalace.mjs locomo10.json hybrid.json raw.json` with those files.
 The checker pins all three SHA-256 hashes.
+
+## Agent Memory Bench on conv-26
+
+The [September run](https://github.com/hamza-dev-tech/agent-memory-bench/blob/9be9d650a3ff853944bfc5b9e35ecd7b41e39e91/results/run-2026-09-23/RESULTS.md) reports five systems with two GoodMem configurations.
+The [probe log](https://github.com/hamza-dev-tech/agent-memory-bench/blob/9be9d650a3ff853944bfc5b9e35ecd7b41e39e91/results/run-2026-09-23/probes.jsonl) supplies the question order, individual judgments, timing, context sizes and ingestion totals.
+Use the per-run table and statistics from those records where the repository overview rounds differently.
+The six rows of agent-probes.jsonl include versions and the number of disagreements between string matching and the model judge as metadata.
+Only the six fields in scores count toward targets.
+This is distinct from the other AMB results in amb.jsonl.
+See [the replay](probes.md) for scope and reproducibility.

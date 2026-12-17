@@ -64,6 +64,11 @@ export function goals() {
     record(group,row.metric,row.name,row.value);
     if (row.usdPer1k!=null) record(group,"usdPer1k",row.name,row.usdPer1k,"lower");
   }
+  for (const row of load("agent-probes")) {
+    for (const [key,value] of Object.entries(row.scores)) {
+      record("Agent Memory Bench conv-26",key,row.name,value,["correctPct","refusalPct"].includes(key)?"score":"lower");
+    }
+  }
   for (const row of load("mem0")) {
     for (const key of ["score","searchP50","searchP95","totalP50","totalP95","tokens"]) {
       if (key in row) record("Mem0 LoCoMo",key,row.name,row[key],key==="score"?"score":"lower");

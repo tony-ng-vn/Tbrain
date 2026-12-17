@@ -494,6 +494,20 @@ A page reaching position six can cost more even if the preceding page was cached
 Use `--context` or `--focus` separately to return the surrounding messages when filters permit.
 See [deep blend measurements](../experiments/memory-bench/depth.md) for the effects on coverage and latency.
 
+### Overlapping local searches
+
+Searches in the same process can reuse pending model work.
+A pending query embedding requires identical input and the same embedding function.
+A pending scoring pass requires the same scorer, query and ordered excerpts.
+Each request still reads its own eligible evidence, checks attribution and returns its own page.
+Failures reach callers waiting for that computation and a later request can retry.
+Cache eviction can lead to another computation while the first finishes.
+
+When a single page covers what you need, request it once.
+Use `next_offset` when you need more.
+The [timing comparison](../experiments/memory-bench/overlap.md) measures overlapping requests in a resident process.
+Separate CLI invocations cannot share these caches.
+
 ### Returning the messages around a citation
 
 When a match is a short reply, ask local blend search to include the question and nearby replies.

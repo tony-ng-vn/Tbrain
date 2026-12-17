@@ -321,6 +321,7 @@ export function normalizeQueryText(text) {
 export class LruCache {
   #capacity;
   #map = new Map();
+  #pending = new Map();
 
   constructor(capacity) {
     if (!Number.isInteger(capacity) || capacity < 1) {
@@ -350,7 +351,29 @@ export class LruCache {
     }
   }
 
+  // Keep unfinished work separate from completed values. An exact input
+  // and the same model are required even when the warm key is normalized.
+  async getOrLoad(key, load, input=key, model=null) {
+    const saved=this.get(key);
+    if (saved!==undefined) return saved;
+    const previous=this.#pending.get(key);
+    if (previous && previous.input===input && previous.model===model) return previous.promise;
+
+    const entry={input,model,promise:Promise.resolve().then(load)};
+    this.#pending.set(key,entry);
+    if (this.#pending.size>this.#capacity) this.#pending.delete(this.#pending.keys().next().value);
+    try {
+      const result=await entry.promise;
+      // A clear, eviction or replacement invalidates only this cache write.
+      if (this.#pending.get(key)===entry) this.set(key,result);
+      return result;
+    } finally {
+      if (this.#pending.get(key)===entry) this.#pending.delete(key);
+    }
+  }
+
   clear() {
+    this.#pending.clear();
     this.#map.clear();
   }
 }
@@ -368,6 +391,7 @@ const queryEmbeddingCache = new LruCache(DEFAULT_QUERY_CACHE_CAPACITY);
  */
 export async function embedQueryCached(text, { cache = queryEmbeddingCache, embedFn = embedQuery } = {}) {
   const key = normalizeQueryText(text);
+  if (cache instanceof LruCache) return cache.getOrLoad(key,()=>embedFn(text),text,embedFn);
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
   const vector = await embedFn(text);
