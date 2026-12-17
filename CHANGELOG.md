@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.2
+
+2026-12-16
+
+**Tests**
+
+- Share capture fixtures and check every submitted episode, retry and write-back.
+
 ## v0.67.1
 
 2026-12-16
