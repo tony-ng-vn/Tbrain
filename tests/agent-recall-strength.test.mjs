@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { NODE_EMBEDDING_CONFIG } from "../scripts/lib/embeddings.mjs";
 import { STOPWORDS } from "../scripts/lib/retrieval/text.mjs";
 import { recall } from "../scripts/recall.mjs";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 
 test("strong meaning matches survive a shortlist crowded by overlapping fragment matches", async t => {
   const database = await isolatedDatabase(t);
@@ -50,14 +50,10 @@ test("fragment candidates agree with per-term matching for short, repeated and b
     const { rows } = await client.query(`select id from brain_dev.nodes n
       where (select count(*) from unnest($1::text[]) term
              where n.fts @@ to_tsquery('english', term)) >= $2`, [terms, Math.min(2, terms.length)]);
-    let fragments;
-    const probe = { async query(sql, values) {
-      const result = await client.query(sql, values);
-      if (/ as lane\b/.test(sql)) fragments = result.rows.filter(r => r.lane === "or:node").map(r => r.id);
-      return result;
-    } };
+    const probe = laneProbe(client);
     const answer = await recall(words, { client: probe, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
     assert.equal(answer.degraded, false, words);
+    const fragments = probe.rows.filter(r => r.lane === "or:node").map(r => r.id);
     assert.deepEqual(fragments.sort(), rows.map(r => r.id).sort(), words);
   }
 });
@@ -77,14 +73,10 @@ test("weak vector rows contribute rank without sending duplicate text or hiding 
     select 'note',text,text,text,$2::vector,$3 from unnest($1::text[]) text returning id,body`, [bodies, weak, NODE_EMBEDDING_CONFIG]);
   const id = body => nodes.rows.find(row => row.body === body).id;
   await client.query("insert into brain_dev.edges(source,target,why) values($1,$2,'Bonsai exhibit schedule')", [id("Venue"), id("Opening times")]);
-  let vectors;
-  const probe = { async query(sql, args) {
-    const result = await client.query(sql, args);
-    if (/ as lane\b/.test(sql)) vectors = result.rows.filter(r => r.lane.startsWith("vector:"));
-    return result;
-  } };
+  const probe = laneProbe(client);
   const answer = await recall("bonsai exhibit", { client: probe, schema: "brain_dev", embedQuery: async () => query });
   assert.equal(answer.degraded, false);
+  const vectors = probe.rows.filter(r => r.lane.startsWith("vector:"));
   assert.equal(vectors.length, 5);
   assert.ok(vectors.every(r => r.body === null && r.quote === null));
   assert.equal(answer.hits.find(h => h.layer === "evidence").quote, quote);

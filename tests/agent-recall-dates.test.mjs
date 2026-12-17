@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 
 const september = "2026-09-01T00:00:00.000Z";
 const october = "2026-10-01T00:00:00.000Z";
@@ -17,17 +17,6 @@ async function edge(db, source, target, why, id = randomUUID()) {
   await db.query("insert into brain_dev.edges(id,source,target,why) values($1,$2,$3,$4)", [id, source, target, why]);
 }
 
-function fallbackClient(db) {
-  let rejected = false;
-  return { async query(sql, values) {
-    if (!rejected && / as lane\b/.test(sql)) {
-      rejected = true;
-      throw new Error("Synthetic fused query failure");
-    }
-    return db.query(sql, values);
-  } };
-}
-
 test("dated recall bounds direct connection matches and their node hydration", async t => {
   const database = await isolatedDatabase(t);
   const db = database.client;
@@ -36,7 +25,7 @@ test("dated recall bounds direct connection matches and their node hydration", a
   const inside = await node(db, "A saved thought about paper boats", september);
   const outside = await node(db, "A saved thought about wooden blocks", "2026-08-31T23:59:59.999Z");
   await edge(db, outside, inside, question);
-  for (const [mode, client] of [["fused", db], ["fallback", fallbackClient(db)]]) {
+  for (const [mode, client] of [["fused", db], ["fallback", laneProbe(db, { fallback: true })]]) {
     await t.test(mode, async () => {
       const result = await recall(question, { client, schema: "brain_dev", embedQuery: async () => null });
       assert.deepEqual(result.hits.map(hit => hit.node_id), [inside]);
@@ -55,8 +44,9 @@ test("one-hop expansion keeps date boundaries while undated recall keeps its con
   const before = await node(db, "Related note just before the requested month", "2026-08-31T23:59:59.999Z");
   const after = await node(db, "Related note at the next month boundary", october);
   for (const id of [inside, before, after]) await edge(db, anchor, id, "The user approved this connection between the saved thoughts.");
-  for (const client of [db, fallbackClient(db)]) {
+  for (const client of [db, laneProbe(db, { fallback: true })]) {
     const result = await recall(question, { client, schema: "brain_dev", embedQuery: async () => null });
+    assert.equal(result.degraded, client !== db);
     assert.deepEqual(result.hits.map(hit => hit.node_id).sort(), [anchor, inside].sort());
   }
   const unrestricted = await recall(marker, { client: db, schema: "brain_dev", embedQuery: async () => null });

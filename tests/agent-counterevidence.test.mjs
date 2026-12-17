@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "./helpers/rank-shadow.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
 const options = { schema: "brain_dev", embedQuery: async () => null };
@@ -24,10 +24,8 @@ test("ten strong matches cannot hide an opposing story, even outside the shortli
   assert.equal((await read()).state, "conflicting");
   await add(1);
   for (const fallback of [false, true]) {
-    const result = await read(fallback ? { client: { query(sql, values) {
-      if (/ as lane\b/.test(sql)) throw new Error("force separate lanes");
-      return client.query(sql, values);
-    } } } : {});
+    const result = await read({ client: laneProbe(client, { fallback }) });
+    assert.equal(result.degraded, fallback);
     assert.equal(result.state, "conflicting");
     assert.equal(result.hits.length, 10);
     for (const id of [anchor, other]) assert.ok(result.hits.some(hit => hit.node_id === id));

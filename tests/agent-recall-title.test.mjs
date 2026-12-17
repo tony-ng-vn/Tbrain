@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { recall } from "../scripts/recall.mjs";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 
 test("literal node titles survive common-word removal and keep recall restrictions", async t => {
   const db = await isolatedDatabase(t);
@@ -12,10 +12,7 @@ test("literal node titles survive common-word removal and keep recall restrictio
   const base = { client: db.client, schema: "brain_dev", layer: "nodes", embedQuery: async () => null };
   for (const fallback of [false, true]) {
     await t.test(fallback ? "per-lane fallback" : "fused retrieval", async () => {
-      const client = { query(sql, values) {
-        if (fallback && / as lane\b/.test(sql)) throw new Error("Synthetic fused query failure");
-        return db.client.query(sql, values);
-      } };
+      const client = laneProbe(db.client, { fallback });
       for (const question of ["here but not here", "HERE BUT NOT HERE", '"here but not here"']) {
         const result = await recall(question, { ...base, client });
         assert.equal(result.state, "supported");
@@ -50,10 +47,7 @@ test("a literal title survives the lexical lane cap when punctuation variants ti
     const id = randomUUID();
     await client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note',$2,'the','the')", [id,title]);
     for (const fallback of [false, true]) {
-      const db = { query(sql, values) {
-        if (fallback && / as lane\b/.test(sql)) throw new Error("Synthetic fused query failure");
-        return client.query(sql, values);
-      } };
+      const db = laneProbe(client, { fallback });
       const answer = await recall(title, { client: db, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
       assert.equal(answer.hits[0]?.node_id, id, title);
       assert.equal(answer.degraded, fallback);

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { recall } from "./helpers/rank-shadow.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 
 test("ranked recall applies explicit scope before candidate limits across retrieval paths", async t => {
   const database = await isolatedDatabase(t);
@@ -72,11 +72,7 @@ test("ranked recall applies explicit scope before candidate limits across retrie
     assert.deepEqual(result.hits, []);
   });
   await t.test("fallback queries preserve every explicit restriction", async () => {
-    let rejected = false;
-    const client = { async query(sql, values) {
-      if (!rejected && / as lane\b/.test(sql)) { rejected = true; throw new Error("Synthetic fused query failure"); }
-      return db.query(sql, values);
-    } };
+    const client = laneProbe(db, { fallback: true });
     const result = await recall(marker, { ...base, ...filters, client });
     assert.deepEqual(evidenceIds(result), [user, receipt.evidence_ids[0]].sort());
     assert.equal(result.degraded, true);
