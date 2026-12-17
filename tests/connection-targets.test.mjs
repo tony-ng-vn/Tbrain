@@ -28,3 +28,17 @@ test("a refresh preserves an explicit selection even if the current page shifts"
   assert.ok(shifted.items.includes(selected));
   assert.ok(!connectionTargets(nodes.slice(50), "", 0, selected.id).items.includes(selected));
 });
+
+test("successive searches reuse normalized text and observe edits and replacements", t => {
+  const list = [{ id: "1", title: "Cafe\u0301", type: "note" }];
+  const normalize = t.mock.method(String.prototype, "normalize");
+  assert.equal(connectionTargets(list, "missing", 0).items.length, 0);
+  const before = normalize.mock.callCount();
+  assert.equal(connectionTargets(list, "missing more", 0).items.length, 0);
+  assert.equal(normalize.mock.callCount() - before, 1, "only the new query needs normalization");
+  list[0].title = "Edited";
+  assert.deepEqual(connectionTargets(list, "edited", 0).items, list);
+  list[0] = { id: "2", title: "Other", type: "quote" };
+  assert.equal(connectionTargets(list, "edited", 0).items.length, 0);
+  assert.deepEqual(connectionTargets(list, "quote", 0).items, list);
+});

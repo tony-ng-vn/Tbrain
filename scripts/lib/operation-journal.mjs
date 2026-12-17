@@ -121,6 +121,26 @@ export function createOperationJournal({ directory, enabled = true, format = pro
     return path;
   };
   const compact = new WeakSet();
+  const compactTrace = (id, row) => {
+    const trace = { id, state: row.finish ? "finished" : "incomplete", input: null, finish: null, delivery: null, ...row };
+    compact.add(trace);
+    return trace;
+  };
+  const readCompactPage = async (path, day, ids) => {
+    const traces = [];
+    // Bound each worker message even if all four events reach the size limit.
+    const batchSize = 32;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const batch = ids.slice(i, i + batchSize);
+      if (batch.some(id => parseId(id).day !== day)) throw failure("unavailable");
+      const rows = await events(path, { ids: batch });
+      for (const [index, id] of batch.entries()) {
+        if (!rows?.[index]?.start) throw failure("unavailable");
+        traces.push(compactTrace(id, rows[index]));
+      }
+    }
+    return traces;
+  };
   const read = async id => {
     const { day } = parseId(id);
     try {
@@ -131,9 +151,7 @@ export function createOperationJournal({ directory, enabled = true, format = pro
         if (error.code !== "ENOENT") throw error;
         const row = await events(path, { id });
         if (!row?.start) throw error;
-        const trace = { id, state: row.finish ? "finished" : "incomplete", input: null, finish: null, delivery: null, ...row };
-        compact.add(trace);
-        return trace;
+        return compactTrace(id, row);
       }
       let finish = null;
       try { finish = await readEvent(join(path, `${id}.finish.json`)); } catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -156,13 +174,17 @@ export function createOperationJournal({ directory, enabled = true, format = pro
       const names = await readdir(path);
       const ids = names.filter(name => name.endsWith(suffix))
         .map(name => name.slice(0, -suffix.length)).filter(id => idPattern.test(id) && (!after || id > after)).sort();
-      if (kind === "start" && names.includes("events.sqlite")) {
+      const hasDatabase = kind === "start" && names.includes("events.sqlite");
+      // Mixed days keep the file reader's precedence for legacy starts.
+      const sqliteOnly = hasDatabase && !names.some(name => name.endsWith(suffix));
+      if (hasDatabase) {
         ids.push(...await events(path, { after, limit: limit + 1 }));
         ids.sort();
       }
       const selected = ids.slice(0, limit);
+      const items = sqliteOnly ? await readCompactPage(path, day, selected) : await readPage(selected, reader);
       // The cursor advances through inspected records, including those a filter excludes.
-      return { day, items: (await readPage(selected, reader)).filter(matches), scanned_count: selected.length, has_more: ids.length > limit,
+      return { day, items: items.filter(matches), scanned_count: selected.length, has_more: ids.length > limit,
         next_after: ids.length > limit ? selected.at(-1) : null, order: "identifier", exhaustive: ids.length <= limit };
     } catch (error) {
       if (error.code === "ENOENT") return { day, items: [], scanned_count: 0, has_more: false, next_after: null, order: "identifier", exhaustive: true };

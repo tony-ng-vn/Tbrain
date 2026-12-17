@@ -209,7 +209,7 @@ export function sessionFileIsUnchanged(checkpoints, sessionId, mtimeMs, size) {
 
 // Read only this source on one connection. All writes, including registration,
 // still go through the controlled CLI. A failed source cannot poison the next.
-async function loadSessionState(kind, label) {
+async function loadSessionState(kind, label, keys) {
   const schema = process.env.BRAIN_SCHEMA || "public";
   const { sources } = schemaTables(schema);
   const client = makeClient();
@@ -217,7 +217,7 @@ async function loadSessionState(kind, label) {
     await client.connect();
     const { rows: [source] } = await client.query(
       `select id, exclusions from ${sources} where kind = $1 and label = $2`, [kind, label]);
-    if (source) return { source, checkpoints: await listSessionCheckpoints(client, schema, source.id) };
+    if (source) return { source, checkpoints: await listSessionCheckpoints(client, schema, source.id, keys) };
   } finally {
     await client.end();
   }
@@ -271,7 +271,13 @@ async function processSessions(provider, cfg, settledBefore, deps) {
   const codex = provider === "codex";
   const parse = codex ? parseCodexSessionTurns : parseClaudeSessionTurns;
   const load = deps.loadSessionState ?? loadSessionState;
-  const { source, checkpoints } = await (codex ? load("codex_session", cfg.codexSourceLabel) : load(cfg.sourceKind, cfg.sourceLabel));
+  const candidates = codex ? gatherCodexCandidates(cfg) : gatherCandidates(cfg);
+  // Pass one array parameter so PostgreSQL can choose the plan for this set.
+  // The attempt limit does not bound how many unchanged files we may scan.
+  const keys = [...candidates.keys()];
+  const { source, checkpoints } = codex
+    ? await load("codex_session", cfg.codexSourceLabel, keys)
+    : await load(cfg.sourceKind, cfg.sourceLabel, keys);
   const exclusions = source.exclusions ?? [];
   const existing = Map.groupBy(checkpoints, row => row.session_key);
   const prepare = deps.prepare ?? prepareEpisode;
@@ -280,7 +286,6 @@ async function processSessions(provider, cfg, settledBefore, deps) {
   const buffer = [];
   let pendingBytes = 0;
 
-  const candidates = codex ? gatherCodexCandidates(cfg) : gatherCandidates(cfg);
   const cursor = deps.cursor ?? progressCursor(cfg, source.id, limit);
   let lastScanned = null;
   for (const [sessionId, cand] of candidateQueue(candidates, cursor)) {

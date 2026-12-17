@@ -330,12 +330,21 @@ export async function getNode(client, tables, id) {
 export async function listReminders(client, tables, at) {
   const asOf = at ? new Date(normalizeTimestamp(at)) : new Date();
   const { rows } = await client.query(
-    `select n.id as node_id, n.type, n.title, ts.status, ts.status_changed_at,
-            ts.due_at, ts.temporal_origin
-     from ${tables.nodes} n
-     join ${tables.temporalState} ts on ts.node_id = n.id
-     where ts.status = 'active' and ts.due_at is not null
-     order by ts.due_at asc, n.created_at asc`,
+    // Only nodes with a deadline can qualify. Match the view's event order,
+    // including clears, and exclude any node with a completion event.
+    `with due as (
+       select distinct on (node_id) node_id, event_type, value_at as due_at, origin as temporal_origin
+       from ${tables.temporalEvents}
+       where event_type in ('deadline_set', 'deadline_cleared')
+       order by node_id, created_at desc, id desc
+     )
+     select n.id as node_id, n.type, n.title, 'active'::text as status,
+            null::timestamptz as status_changed_at, d.due_at, d.temporal_origin
+     from due d join ${tables.nodes} n on n.id = d.node_id
+     where d.event_type = 'deadline_set' and d.due_at is not null
+       and not exists (select 1 from ${tables.temporalEvents} t
+                       where t.node_id = d.node_id and t.event_type = 'completed')
+     order by d.due_at asc, n.created_at asc`,
   );
   return {
     at: asOf.toISOString(),

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { listSessionCheckpoints } from "../scripts/lib/session-sync.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
 
 function command(url, verb, input, args = []) {
@@ -85,6 +86,19 @@ test("session reconciliation commits evidence and checkpoints without duplicatin
     assert.equal(new Set(results.map(result => result.id)).size, 1);
     assert.equal(new Set(results.map(result => result.checkpoint_id)).size, 1);
     assert.equal(results.filter(result => result.replayed === false).length, 1);
+  });
+
+  await t.test("session prefixes are literal and checkpoint lookups stay scoped", async () => {
+    const key = "a_%";
+    await run("sync-session", packet(source.id, "aZZ", turns));
+    const added = await run("sync-session", packet(source.id, key, turns));
+    assert.equal(added.evidence_count, turns.length);
+    assert.equal((await run("sync-session", packet(source.id, key, turns, 8))).evidence_count, 0);
+    const lookup = keys => listSessionCheckpoints(db.client, "brain_dev", source.id, keys);
+    assert.deepEqual(await lookup([]), []);
+    const rows = await lookup([key, "missing"]);
+    assert.deepEqual(rows.map(row => [row.session_key, row.file_mtime_ms]), [[key, 8]]);
+    assert.ok((await lookup()).length > 1);
   });
 
   await t.test("source exclusions cover earlier context at the write boundary", async () => {
