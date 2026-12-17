@@ -109,3 +109,52 @@ We copied just the exact benchmark script to the same relative path under that i
 The [standalone replay](data/exact-standalone.jsonl) found all 20 identifiers and verified all 20 citations on the same ten-million-passage database.
 The nearest-rank median was 77.84 ms, p95 was 84.94 ms and the slowest query took 248.33 ms.
 The runs were separate and reused the same data, so the differences do not establish a speedup.
+
+## Empty archive defaults in v0.140.0
+
+The prefix trigram index alone still left one full scan per exact search on the [scale fixture](../../archive/local-models/memory-bench/reports/runtime/expansion.md).
+An execution plan for item3812361 found one prefix candidate but discarded ten million rows when checking for longer quotes.
+With the long-passage index, that branch read an empty bitmap instead.
+Empty archives now get the index during setup.
+The [upgrade and status instructions](../../docs/tbrain.md#find-exact-wording-and-follow-its-source) keep the write-blocking build explicit on populated installations.
+
+On December 17, 2026 we compared the previous and new index configurations with the same reader and no model.
+Each row uses ten distinct queries and two opposite execution orders per query.
+Both configurations had the standard prefix trigram index.
+Every pair returned the same single hit, role, text and citation readback.
+
+| Local search and citation read | Previous median | New median | Previous p95 | New p95 |
+| --- | ---: | ---: | ---: | ---: |
+| [Ten million short synthetic passages](data/exact-bootstrap.jsonl) | 605.89 ms | 8.65 ms | 656.68 ms | 12.53 ms |
+| [20,786 public passages](data/exact-bootstrap-public.jsonl) | 23.58 ms | 23.11 ms | 25.41 ms | 24.64 ms |
+
+On the synthetic data all 20 pairs improved, with ranges of 589.67 to 753.82 ms and 8.14 to 16.55 ms.
+Median time inside database calls fell from 604.15 to 6.99 ms.
+The long-passage index occupied 8 KiB and took a median 310 ms to build because no passage exceeded 2,000 bytes.
+The standard prefix index alone occupied 482,672,640 bytes.
+A separate sequential check with [exact.mjs](exact.mjs) measured median search time of 594.03 ms before the build and 6.43 ms after.
+The earlier 1.5 second lookup on the [shortlist fixture](shortlist.md) lacked even the standard prefix index and is excluded from the comparison.
+
+The [public sample](compact-keyword.md) includes 4,080 passages over 2,000 bytes.
+We used the first ten unique excerpts around the 2,000-character boundary.
+The index can skip short messages, but it still needs to check possible long matches.
+Eighteen pairs improved, with ranges of 21.92 to 43.91 ms and 21.71 to 25.30 ms.
+The difference is too small to establish a material gain here.
+Longer collections also pay for one index entry per qualifying passage at write time.
+We did not measure write throughput.
+
+[The harness](exact-bootstrap.mjs) times a search and its citation through the HTTP MCP handler in process with simulated grants and one local PostgreSQL 17 connection.
+The clock includes request construction and response parsing but excludes installation, status checks, network time and model work.
+The new index is built inside a savepoint and rolled back after each paired treatment.
+The build can warm pages and neither run clears caches.
+The scale test started with the test-only long-passage index absent inside a transaction, restored on rollback.
+Only the two index configurations differ in the measured searches.
+These numbers do not establish a competitor win or hosted performance.
+
+Use the isolated scale database with the standard prefix index and without the long-passage index, plus the verified LongMemEval-S file and disposable test setup described in [compact keyword indexing](compact-keyword.md).
+Leave existing installations alone.
+
+```sh
+node experiments/memory-bench/exact-bootstrap.mjs "$socket" "$port"
+node experiments/memory-bench/exact-bootstrap.mjs --public "$file"
+```
