@@ -1759,3 +1759,63 @@ test("deep blend expands after five and pages through twenty without replacing c
     assert.equal(cache.size,0);
   } finally {await client.query("rollback");}
 });
+
+test("brief named questions prefer firsthand evidence and leave ambiguous matches accessible",async()=>{
+  const {briefPassages}=await import("../scripts/lib/episode-search.mjs");
+  const rows=Array.from({length:11},(_,id)=>({
+    id,episode_id:"a",source_locator:"tbrain:session",speaker:"user",message:{speaker:id===1?"Mira Chen":"Jan"},
+    quote:id===1?"I picked quartz.":"Quartz was considered.",vocabulary:id===1?3:20,
+    passage_score:id===0 ? 1 : id===1 ? .95 : .80,gap:0,
+  }));
+  const run=(query,input=rows,intent="neutral")=>briefPassages(input,query,intent);
+  const page=run("What did MIRA Chen pick?");
+  assert.equal(page.rows[0].id,1);
+  assert.equal(page.firstPageSize,1);
+  assert.equal(page.rows[10].id,10);
+  assert.equal(new Set(page.rows).size,11);
+  for (const query of ["Did Mira choose?", "Mira Chenier", "Did the user decide?"]) {
+    assert.equal(run(query).rows[0].id,0);
+  }
+  assert.equal(run("Mira Chen",rows,"personal").rows[0].id,0);
+  assert.equal(run("Mira Chen",rows.map(r=>({...r,gap:1}))).firstPageSize,null);
+  const hidden=rows.map(r=>({...r,speaker:"Mira",message:null}));
+  assert.equal(run("Mira",hidden).rows[0].id,0);
+  const tied=rows.map(r=>({...r,source_locator:null,speaker:"Mira",quote:"Quartz",vocabulary:2,
+    passage_score:[1,.99,.86,.70][r.id]??.60}));
+  assert.equal(run("Mira",tied).firstPageSize,2);
+  assert.equal(run("What is Mira allergic to?",tied).firstPageSize,2);
+  assert.equal(run("Which books did Mira choose?",tied).firstPageSize,3);
+  assert.equal(run("Would Mira choose quartz?",tied).firstPageSize,3);
+});
+
+test("brief search uses the attributed name on a portable record and preserves continuation",async t=>{
+  const {db:{client},packet,options}=await setup(t,4);
+  for (const [i,m] of packet.messages.entries()) {
+    m.speaker=i===2?"Lin":"Pat";
+    m.text=i===2?"I chose quartz.":"Quartz was considered.";
+  }
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  const vec=y=>[1,y,...Array(766).fill(0)];
+  for (const [i,id] of ids.entries()) await client.query(
+    "update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vec([0,1,.25,1.2][i])),id]);
+  const cache=new Map();
+  const run=(opts={})=>searchArchive(client,"brain_dev",{mode:"passages",brief:true,limit:4,
+    query:"What did Lin choose?",source_id:packet.source_id,...opts},{cache,embedQuery:async()=>vec(0)});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const ordinary=await run({brief:false});
+    assert.equal(ordinary.hits[0].id,ids[0]);
+    const page=await run();
+    assert.deepEqual(page.hits.map(h=>[h.id,h.speaker,h.text]),[[ids[2],"Lin",packet.messages[2].text]]);
+    assert.equal(page.next_offset,1);
+    assert.deepEqual(await run(),page);
+    const next=await run({offset:page.next_offset});
+    assert.equal(next.next_offset,null);
+    assert.deepEqual(new Set([...page.hits,...next.hits].map(h=>h.id)),new Set(ids));
+    assert.deepEqual(await run({brief:false}),ordinary);
+    const filtered=await run({role:"assistant"});
+    assert.ok(filtered.hits.length && filtered.hits.every(h=>h.speaker==="Pat"));
+  } finally {
+    await client.query("rollback");
+  }
+});
