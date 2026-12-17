@@ -601,3 +601,43 @@ test("browse shares a page in caller order and skips exhausted conversations",as
     await assert.rejects(search(extra),{code:"invalid"});
   }
 });
+
+test("preview-only browsing leaves unused source text and metadata in the database",async t=>{
+  const {client,ids,texts,explore}=await setup(t);
+  const {evidence:{episode_id}}=await readEvidence(client,"brain_dev",{id:ids[0]});
+  const searches=[{mode:"browse",episode_ids:[episode_id],limit:6}];
+  const {reads,...expected}=await explore({searches,preview_chars:64,reads:[{id:ids[0]}]});
+  assert.equal(reads[0].evidence.id,ids[0]);
+  const rows=[];
+  const measured={query:async(...args)=>{
+    const result=await client.query(...args);
+    rows.push(...result.rows);
+    return result;
+  }};
+  const page=await exploreArchive(measured,"brain_dev",{searches,preview_chars:64});
+  assert.deepEqual(page,expected);
+  const hit=page.passages[page.pages[0].matches[4]];
+  assert.equal(hit.text,texts[4].slice(0,64));
+  assert.equal(hit.text_truncated,true);
+  const row=rows.find(r=>r.id===hit.id);
+  assert.ok(row.quote.length<=65);
+  assert.ok(!("coverage" in row || "source_key" in row || "has_later_revision" in row));
+  const exact={mode:"exact",query:"A++"};
+  const mixed=await explore({searches:[...searches,exact],preview_chars:64});
+  assert.ok(mixed.passages[mixed.pages[1].matches[0]].text_offset>4000);
+  const full=await explore({searches,preview_chars:64,reads:[{id:hit.id,text_offset:4000}]});
+  assert.equal(full.reads[0].evidence.text,texts[4].slice(4000));
+});
+
+test("browse previews count UTF-16 units and keep truncation at the exact boundary",async t=>{
+  const {client,source_id,explore}=await setup(t);
+  const pair=String.fromCodePoint(0x1f680);
+  const texts=["a".repeat(64),"a".repeat(65),"b".repeat(63)+pair,pair.repeat(32),pair.repeat(33)];
+  const packet=fixture({source_id,source_key:"unicode",reflection:null,
+    messages:texts.map((text,i)=>({id:"item-"+i,text,role:"user",speaker:null,fidelity:"verbatim",at:null}))});
+  const {episode_id}=await importTransfer(client,"brain_dev",packet,{authorized:true,allowedSourceIds:[source_id]});
+  const result=await explore({preview_chars:64,searches:[{mode:"browse",episode_id,limit:5}]});
+  const hits=result.pages[0].matches.map(i=>result.passages[i]);
+  assert.deepEqual(hits.map(h=>h.text),[texts[0],texts[0],"b".repeat(63),texts[3],texts[3]]);
+  assert.deepEqual(hits.map(h=>h.text_truncated),[false,true,true,false,true]);
+});

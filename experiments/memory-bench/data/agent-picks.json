@@ -1,0 +1,10 @@
+{
+  "gpt4_d84a3211": {"picks": [1, 2, 3, 4, 6], "digest": "8720c304d4a762ff472cc3b9fd37c20cefa508a0420d409a0ca0c64f6f1f19be"},
+  "80ec1f4f": {"picks": [1, 2, 3, 4, 7], "digest": "65c749de73ca65ba23296081f211003c5f40829f95c59b482029e31b7920c61e"},
+  "d851d5ba": {"picks": [1, 2, 3, 4, 6], "digest": "4ea26d84df901550b4a1845123db8698f7a02cf510f599ed8ad973caaddc8bae"},
+  "60159905": {"picks": [1, 2, 4, 6, 7], "digest": "239e12d6007c95726757df40963673a072c0390a7fba8df413f470e8c0a1999a"},
+  "gpt4_a1b77f9c": {"picks": [1, 2, 3, 5, 6], "digest": "ca86b11cd2ba87f39e2beec8eca9973fc47ec91f2c38fbcbcacff8053a1ba002"},
+  "gpt4_7abb270c": {"picks": [1, 2, 7, 8, 3], "digest": "79a1137f3fa6b685d389ea6e7f00ed2c7c1cdb842c09fa58af4ff878a01fe1c4"},
+  "gpt4_e061b84f": {"picks": [1, 2, 12, 3, 11], "digest": "33f8af6ab40a3361b453557e1459bbb109d92176eb3785c9ffbce43f878dd823"},
+  "a3838d2b": {"picks": [1, 3, 4, 5, 6], "digest": "1232a266446753762e69af25e1cc539bffe91a0d56846ce0c1aa91a2d11e63f3"}
+}

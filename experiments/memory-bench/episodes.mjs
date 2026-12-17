@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
+import { selectionTrial } from "./selection.mjs";
+import { pathToFileURL } from "node:url";
 import { compareDepth, summarizeQuestions } from "./deep-pages.mjs";
 import { openingTrial } from "./opening.mjs";
 import { refine } from "./refine.mjs";
@@ -29,10 +31,12 @@ const first=follow && new Map(readFileSync(new URL("./data/episodes.jsonl",impor
 const deep=process.argv[3]==="--deep";
 const measurements=[];
 const opening=process.argv[3]==="--opening";
-const agent=opening || deep || retry || process.argv[3]==="--agent-hints";
+const selection=process.argv[3]==="--selection";
+const agent=selection || opening || deep || retry || process.argv[3]==="--agent-hints";
 const expanded=agent || process.argv[3]==="--hints";
 const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
-assert.equal(process.argv.length,expanded || follow || refinement ? 4 : 3);
+assert.equal(process.argv.length,selection ? 5 : expanded || follow || refinement ? 4 : 3);
+const control=selection && (await import(pathToFileURL(process.argv[4]+"/scripts/lib/archive-explore.mjs"))).exploreArchive;
 // This frozen vocabulary is a stand-in for agent input, never a product default.
 const vocabulary=expanded ? Object.entries(JSON.parse(readFileSync(new URL("./data/episode-hints.json",import.meta.url))))
   .map(([pattern,words])=>[new RegExp("\\b("+pattern+")\\b","i"),words]) : [];
@@ -42,7 +46,7 @@ try {
   await client.query("drop index brain_dev.evidence_quote_trgm_idx");
   const source = "00000000-0000-4000-8000-000000000001";
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
-  for (const row of cases) {
+  for (const [caseIndex,row] of cases.entries()) {
     const index=follow && first.get(row.question_id);
     const sessions = !follow ? row.haystack_sessions : index===undefined ? [] : [row.haystack_sessions[index]];
     const episodeIds = sessions.map((_,i)=>uuid("episode-"+i));
@@ -74,6 +78,12 @@ try {
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
       const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
+      if (selection) {
+        const search={mode:"episodes",query:row.question,...(hints && {hints}),limit:15};
+        const result=await selectionTrial(client,byId,search,control,caseIndex);
+        console.log(JSON.stringify({id,split,...result}));
+        continue;
+      }
       if (opening) {
         await openingTrial(client,byId,source,row,split,hints);
         continue;

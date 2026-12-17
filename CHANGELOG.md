@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.148.1
+
+2026-12-17
+
+**Tools**
+
+- Read less data for exploration previews.
+  When browsing without explicit reads, fetch just the start of each message needed for the preview.
+  Search results, citation offsets and full reads stay the same.
+
 ## v0.148.0
 
 2026-12-17

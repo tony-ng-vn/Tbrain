@@ -82,11 +82,12 @@ function rankedQueries(t,searches,params,budget) {
 
 // Resolve each distinct passage once, in the same snapshot as the ranks
 // and withdrawal boundaries. Lookahead IDs do not enter the attribution join.
-async function fetchPassages(client,t,searches,reads,context,cited,hit_budget,opening) {
-  const params=[reads.map(r=>r.id)];
+async function fetchPassages(client,t,{searches,reads,context,cited,hit_budget,opening,preview_chars}) {
+  const previewOnly=!cited && !reads.length;
+  const direct=!reads.length && !context && !opening;
+  const params=direct ? [] : [reads.map(r=>r.id)];
   const ranks=rankedQueries(t,searches,params,hit_budget);
-  const nearby=context ? nearbyPassages(t,context)
-    : "nearby as (select null::uuid id,null::uuid anchor,false is_before where false),";
+  const nearby=context ? nearbyPassages(t,context) : "";
   // Order by the original passage positions. Check the whole path back
   // to the opening, including the opening itself, before fetching text.
   const openings=opening ? `openings as materialized (
@@ -101,27 +102,37 @@ async function fetchPassages(client,t,searches,reads,context,cited,hit_budget,op
           and (w.sender_deleted_at is not null or w.redaction_reason is not null) limit 1
       ) is null
     ),` : "";
-  const sql=projection=>`with ranked as materialized (${ranks}),
+  // Browsing always starts at zero. One extra code point preserves the
+  // truncation flag even when the excerpt ends next to a surrogate pair.
+  // Keyword hits and explicit reads can start anywhere in the original.
+  const quote=previewOnly && searches.every(s=>s.mode==="browse")
+    ? `left(e.quote,$${params.push(preview_chars+1)}::int) as quote` : "e.quote";
+  const links="json_agg(json_build_array(probe,pos,more))";
+  const wanted=direct ? `wanted as materialized (select id,${links} as ranks from ranked group by id)` : `
     page as materialized (
       select id from ${t.evidence} where id=any($1::uuid[])
         and sender_deleted_at is null and redaction_reason is null
       ${cited && (context || opening) ? "union select id from ranked" : ""}
     ), ${nearby} ${openings}
     wanted as materialized (
-      select id from ranked union select id from page union select id from nearby
+      select id from ranked union select id from page
+      ${context ? "union select id from nearby" : ""}
       ${opening ? "union select id from openings" : ""}
-    ), matched as materialized (
+    )`;
+  const sql=projection=>`with ranked as materialized (${ranks}), ${wanted},
+    matched as materialized (
       select m.evidence_id,m.archive_id,m.ordinal from wanted w
       join ${t.messages} m on m.evidence_id=w.id
     )
-    select e.id,e.episode_id,e.quote,e.speaker,e.occurred_at,e.start_offset,e.end_offset,
-      e.sender_deleted_at,e.redaction_reason,ep.source_id,ep.source_locator,s.kind,s.label,
+    select e.id,e.episode_id,${quote},e.speaker,e.occurred_at,ep.source_locator,s.kind,
+      a.archive_id,a.message,
+      ${previewOnly ? "" : `e.start_offset,e.end_offset,e.sender_deleted_at,e.redaction_reason,ep.source_id,s.label,
       ep.occurred_at as source_occurred_at,ep.occurred_until as source_occurred_until,
-      a.archive_id,a.source_id as archive_source_id,a.source_key,a.revision,a.ordinal,a.message,a.coverage,
-      exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision,
-      (select json_agg(json_build_array(probe,pos,more)) from ranked r where r.id=e.id) as ranks,
+      a.source_id as archive_source_id,a.source_key,a.revision,a.ordinal,a.coverage,
+      exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision,`}
       ${opening ? "(select id from openings where anchor=e.id) as opening_id," : ""}
-      (select json_agg(json_build_array(anchor,is_before)) from nearby n where n.id=e.id) as windows
+      ${context ? "(select json_agg(json_build_array(anchor,is_before)) from nearby n where n.id=e.id) as windows," : ""}
+      ${direct ? "w.ranks" : `(select ${links} from ranked r where r.id=e.id) as ranks`}
     from wanted w join ${t.evidence} e on e.id=w.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
     left join (${archiveAttributionSql(t.records,projection)}) a on a.evidence_id=e.id
@@ -170,7 +181,7 @@ export async function exploreArchive(client,schema,input) {
   const {searches=[],reads=[],context,text_limit,preview_chars=180,view,hit_budget,opening}=parseExploration(input);
   const cited=view==="cited";
   const tables=await searchTables(client,schema,searches);
-  const rows=await fetchPassages(client,tables,searches,reads,context,cited,hit_budget,opening);
+  const rows=await fetchPassages(client,tables,{searches,reads,context,cited,hit_budget,opening,preview_chars});
   const pages=searches.map(()=>({matches:[],next_offset:null}));
   const passages=[],previews=new Map(),originals=new Map(),windows=new Map();
   const index=cited && citationIndex(passages);
@@ -178,7 +189,7 @@ export async function exploreArchive(client,schema,input) {
   for (const row of rows) {
     const archive=row.archive_id ? {...row,source_id:row.archive_source_id} : null;
     const passage=offset=>evidencePassage(row,archive,offset,text_limit);
-    originals.set(row.id,passage);
+    if (reads.length || opening) originals.set(row.id,passage);
     if (row.opening_id) starts.set(row.id,row.opening_id);
     for (const [anchor,before] of row.windows??[]) {
       if (!windows.has(anchor)) windows.set(anchor,{before:[],after:[]});
