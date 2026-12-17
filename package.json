@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.131.0",
+  "version": "0.131.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "node tests/run.mjs",
+    "verify": "node tests/verify.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "memory:migrate": "node scripts/memory-migrate.mjs",
     "session:migrate": "node scripts/session-migrate.mjs",
@@ -31,7 +32,7 @@
     "package:archive": "node scripts/package-archive.mjs",
     "tbrain:mcp": "node scripts/tbrain-mcp.mjs",
     "tbrain:migrate": "node scripts/tbrain-migrate.mjs",
-    "test:tbrain": "node --test --test-concurrency=1 tests/auth.test.mjs tests/tbrain-*.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs"
+    "test:tbrain": "node --test --test-concurrency=4 tests/auth.test.mjs tests/tbrain-*.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

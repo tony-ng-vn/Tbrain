@@ -4,26 +4,24 @@ import { readFile } from "node:fs/promises";
 import { makeClient } from "../../scripts/brain.mjs";
 import { connectionEnvironment } from "../../scripts/tbrain-backup.mjs";
 
-export async function createTbrainTestDatabase(databaseUrl = process.env.DATABASE_URL_DEV) {
+export async function emptyTestDatabase(databaseUrl, restore = false) {
   const settings = connectionEnvironment(databaseUrl);
   if (!["localhost", "127.0.0.1", "::1"].includes(settings.PGHOST)) {
     throw new Error("Tbrain integration tests require an explicit loopback DATABASE_URL_DEV.");
   }
   const adminUrl = new URL(databaseUrl);
   adminUrl.pathname = "/postgres";
-  const name = `tbrain_test_${randomUUID().replaceAll("-", "")}`;
-  if (!/^tbrain_test_[a-f0-9]{32}$/.test(name)) throw new Error("Invalid disposable database name.");
+  const name = `tbrain_${restore ? "restore" : "test"}_${randomUUID().replaceAll("-", "")}`;
+  if (!/^tbrain_(test|restore)_[a-f0-9]{32}$/.test(name)) throw new Error("Invalid disposable database name.");
   const isolatedUrl = new URL(adminUrl);
   isolatedUrl.pathname = `/${name}`;
   const admin = makeClient({ connectionString: adminUrl.href });
-  const client = makeClient({ connectionString: isolatedUrl.href });
   let created = false;
   let closed = false;
   const close = async () => {
     if (closed) return;
     closed = true;
     try {
-      await client.end();
       // Callers close their server processes first; never force-kill unknown clients.
       if (created) await admin.query(`drop database "${name}"`);
     } finally { await admin.end(); }
@@ -32,6 +30,23 @@ export async function createTbrainTestDatabase(databaseUrl = process.env.DATABAS
     await admin.connect();
     await admin.query(`create database "${name}" template template0`);
     created = true;
+    return { url: isolatedUrl.href, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+export async function createTbrainTestDatabase(databaseUrl = process.env.DATABASE_URL_DEV) {
+  const database = await emptyTestDatabase(databaseUrl);
+  const client = makeClient({ connectionString: database.url });
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    try { await client.end(); } finally { await database.close(); }
+  };
+  try {
     await client.connect();
     await client.query("create schema brain_dev");
     for (const script of ["schema.sql", "tbrain-schema.sql", "memory-schema.sql", "session-schema.sql", "recall-schema.sql", "page-indexes.sql", "scale-schema.sql", "export-pages.sql"]) {
@@ -46,7 +61,7 @@ export async function createTbrainTestDatabase(databaseUrl = process.env.DATABAS
         throw error;
       }
     }
-    return { url: isolatedUrl.href, client, close };
+    return { url: database.url, client, close };
   } catch (error) {
     await close();
     throw error;
