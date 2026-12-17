@@ -76,6 +76,9 @@ The current model scores only the first 20.
 
 ## Reproduce
 
+Use commit `7784864` for the reader commands below.
+See [count messages](count-messages.md#reproduce) for the current replay.
+
 The first command scores the saved changes against the v0.80.0 rankings.
 For a full replay use the [pinned input and isolated database setup](README.md#how-to-run-it).
 The model weights may download on first use.
