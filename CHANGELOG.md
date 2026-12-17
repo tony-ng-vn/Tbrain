@@ -4,6 +4,23 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.8
+
+2026-12-16
+
+**API**
+
+- Reuse ranked archive IDs for repeated MCP searches after verifying the database snapshot and reader identity.
+- Fetch current text and citations on every request.
+
+**Tools**
+
+- Add an offline memory benchmark ledger, competitive targets and a disposable LongMemEval-S retrieval runner.
+
+**Docs**
+
+- Record public retrieval results and the limits of the ten-million-passage experiment.
+
 ## v0.70.7
 
 2026-12-16
