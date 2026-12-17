@@ -22,7 +22,13 @@ function expansion(rows) {
   return {initial,followUp:followUps(rows),total};
 }
 
-export function scaleTimes(rows=load("expansion-scale"),reverse=false) {
+export function scaleTimes(rows=load("expansion-scale"),reverse=false,repeated=false) {
+  // Both readers in the repeated-match experiment already reuse the page.
+  // Pin each response to the earlier scale run as well as its reversed pair.
+  if (repeated) {
+    const key=r=>[r.key,r.round,r.i,r.digest];
+    assert.deepEqual(rows.map(key),load("expansion-scale").map(key));
+  }
   const groups=["case","topic","ceramic"];
   assert.equal(rows.length,32*groups.length);
   return groups.map(key=>{
@@ -32,7 +38,7 @@ export function scaleTimes(rows=load("expansion-scale"),reverse=false) {
       assert.deepEqual([round,i,first],[Math.floor(j/16),j%16,(round+i+Number(reverse))%2]);
       validateTime(ms);
       validateTime(initialMs);
-      assert.deepEqual(ranked,[1,0]);
+      assert.deepEqual(ranked,[repeated?0:1,0]);
       assert.match(digest,/^[a-f0-9]{64}$/);
       if (round) assert.equal(digest,pairs[i].digest);
     }
@@ -74,6 +80,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const [file,option]=process.argv.slice(2);
   const read=name=>readFileSync(name,"utf8").trim().split("\n").map(JSON.parse);
   if (option==="--scale" || option==="--reverse-scale") console.log(scaleTimes(read(file),option==="--reverse-scale"));
+  else if (option==="--repeated") console.log(scaleTimes(read(file),false,true));
   else if (option==="--expand") console.log(prefixTimes(read(file),true));
   else if (file) console.table(prefixTimes(read(file)));
   else {

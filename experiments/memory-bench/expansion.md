@@ -1,5 +1,8 @@
 # Expanding a local search
 
+To reproduce this historical result, run the reader at `62e225e`.
+See [repeated matches](repeated.md) for the current order.
+
 Asking for more results used to repeat the keyword and vector search when the first page had stopped at a decisive winner or had only scored the first ten conversations.
 For short deep searches the local reader now resolves up to 21 citation IDs, including one lookahead.
 Only the initial 11 need text and attribution on the first read.

@@ -152,10 +152,10 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--combined","--deep-blend","--time-depth","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual","--time-leader"].includes(flag)),
-  "Supply the LoCoMo file and optionally --contextual, --combined, --deep-blend, --time-depth, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout], --time-leader <previous checkout> or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--combined","--deep-blend","--time-depth","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual","--time-leader","--time-depth"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --combined, --deep-blend, --time-depth [previous checkout], --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout], --time-leader <previous checkout> or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
-const previous=(flag==="--time-contextual" || flag==="--time-leader") && control
+const previous=(flag==="--time-contextual" || flag==="--time-leader" || flag==="--time-depth") && control
   ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
 if (previous) assert.notEqual(previous,searchArchive);
 const bytes=readFileSync(file);
@@ -206,9 +206,10 @@ try {
           const ids=[],ms=[];
           const deps={embedQuery:async()=>vector,scorePassages:scorer.score};
           for (const j of position%2?[1,0]:[0,1]) {
-            const input={mode:"blend",query:question,contextual:true,rerank:true,deep:!!j,limit:10};
+            const input={mode:"blend",query:question,contextual:true,rerank:true,deep:!!previous || !!j,limit:10};
+            const reader=!j && previous ? previous : searchArchive;
             const start=performance.now();
-            const page=await searchArchive(client,"brain_dev",input,deps);
+            const page=await reader(client,"brain_dev",input,deps);
             ms[j]=performance.now()-start;
             ids[j]=page.hits.map(hit=>known.get(hit.id).i);
           }

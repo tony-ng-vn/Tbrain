@@ -1,5 +1,8 @@
 # Finding more supporting conversations at ten results
 
+To reproduce this historical result, run the reader at `e918de8`.
+See [repeated matches](repeated.md) for the current order.
+
 Use `--mode blend --deep --limit 10` to look for support outside the first ten matches.
 The first five remain identical to [combined scoring](combined.md).
 The extra pass only affects positions six through twenty.

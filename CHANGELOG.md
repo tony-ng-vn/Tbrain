@@ -4,6 +4,22 @@ Changes to Tbrain.
 
 ---
 
+## v0.120.0
+
+2026-12-17
+
+**API**
+
+- Prefer sustained discussions in local deep blend positions six through twenty when enough conversations have repeated matches and the keyword shortlist has no missing vectors.
+- Keep the first five, the cited messages and the order after twenty unchanged.
+
+**Docs**
+
+- Report top-ten coverage on LoCoMo and LongMemEval-S, including the exact number of misses allowed to halve a reference error count.
+- Add MemORAI session retrieval, turn retrieval and answer quality results to the benchmark ledger.
+
+---
+
 ## v0.119.3
 
 2026-12-17

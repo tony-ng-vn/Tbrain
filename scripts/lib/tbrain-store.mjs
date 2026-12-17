@@ -558,6 +558,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // On a short deep request, resolve the later citation IDs and scores
   // without loading their messages, attribution or neighbors.
   const preview = cache && deep && reorder && !expand ? DEEP_CONTEXT_DEPTH+1 : 0;
+  const repeated = deep && reorder && (expand || !!preview);
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
   if (hybrid) {
@@ -625,7 +626,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     with ranked as (
       select e.id, e.episode_id, e.speaker,
         ${terms ? "e.fts," : ""}${adjacent ? "e.start_offset,e.end_offset," : ""}
-        ${mode==="passages" ? "e.embedding is null as missing,e.start_offset=0 as opening," : ""}
+        ${mode==="passages" || repeated ? "e.embedding is null as missing," : ""}
+        ${mode==="passages" ? "e.start_offset=0 as opening," : ""}
         ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
       where e.fts @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
@@ -636,7 +638,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
   const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth,wide)
     : terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
-      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, preview, contextual:contextual && reorder })
+      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, preview, repeated, contextual:contextual && reorder })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -654,8 +656,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${context ? "around.neighbors," : ""}
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${contextual && reorder && !warm ? "p.blend_score," : ""}
+      ${repeated && !warm ? "p.fifth," : ""}
       ${preview && !warm ? `case when p.score=-1 then
-        (select json_agg(json_build_array(id,blend_score) order by score desc)
+        (select json_agg(json_build_array(id,blend_score,fifth) order by score desc)
           from shortlist where score < -$4::int) end as remaining,` : ""}
       ${useContext && (!warm || contextResume) ? contextText(t,true,extended,depth)+" as preceding,"+contextText(t,false,extended,depth)+" as following," : ""}
       ${brief && wide && reorder && (!warm || resume) ? "e.start_offset,e.end_offset," : ""}
@@ -708,7 +711,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     } else if (reorder) {
       try {
         if (contextual) {
-          if (!cold) rows.forEach((r,i)=>{r.blend_score=contextResume.scores[i];});
+          if (!cold) rows.forEach((r,i)=>{
+            r.blend_score=contextResume.scores[i];
+            r.fifth=contextResume.fifths?.[i];
+          });
           const result=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1});
           if (!cold && !expand) candidates=contextResume;
           else if (cache && (result.partial || preview)) {
@@ -716,7 +722,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
             const ids=rows.map(r=>r.id).concat(remaining.map(r=>r[0]));
             const scores=rows.map(r=>r.blend_score).concat(remaining.map(r=>r[1]));
             const complete=ids.length<(preview || take);
-            if (scores.every(Number.isFinite)) candidates={ids,scores,complete};
+            const fifths=preview ? rows.map(r=>r.fifth).concat(remaining.map(r=>r[2])) : null;
+            if (scores.every(Number.isFinite)) candidates={ids,scores,complete,...(fifths && {fifths})};
           }
           ({rows,partial}=result);
         } else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);

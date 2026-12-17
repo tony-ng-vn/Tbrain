@@ -1713,6 +1713,68 @@ test("a decisive contextual winner can repeat without serving an unscored tail",
   } finally {await client.query("rollback");}
 });
 
+test("deep ranking uses repeated semantic matches only across a sufficiently indexed window",async()=>{
+  const {contextPage}=await import("../scripts/lib/archive-rerank.mjs");
+  const run=async n=>{
+    const rows=Array.from({length:21},(_,i)=>({
+      quote:"reply",id:i,blend_score:1-i/100,fifth:i<n-1?.52:i===18?.8:.4,
+    }));
+    const result=await contextPage(rows,"query",async(_,texts)=>texts.map(()=>0),{deep:true});
+    return result.rows.map(r=>r.id);
+  };
+  const original=Array.from({length:21},(_,i)=>i);
+  assert.deepEqual(await run(9),original);
+  const dense=await run(10);
+  assert.deepEqual(dense.slice(0,6),[0,1,2,3,4,18]);
+  assert.equal(dense[20],20);
+  assert.deepEqual(new Set(dense),new Set(original));
+});
+
+test("deep search counts only visible matches and ignores repetition with missing keyword vectors",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const {client}=db;
+  const vector=[1,...Array(767).fill(0)];
+  const ids=[];
+  for (let i=0;i<12;i++) {
+    packet.source_key="support-"+i;
+    packet.messages.forEach((m,j)=>m.text="quartz "+i+" "+j);
+    const saved=await importTransfer(client,"brain_dev",packet,options);
+    ids.push(saved.evidence_ids);
+  }
+  await client.query("update brain_dev.evidence set embedding=$1::vector where id=any($2::uuid[])",[JSON.stringify(vector),ids.flat()]);
+  const run=async(filters={})=>{
+    const cache=new Map();
+    const search=(limit,store=cache)=>searchArchive(client,"brain_dev",{
+      mode:"blend",deep:true,query:"quartz",source_id:packet.source_id,limit,...filters,
+    },{cache:store,embedQuery:async()=>vector,scorePassages:async(_,texts)=>texts.map(()=>0)});
+    const first=await search(5);
+    const [entry]=cache.values();
+    const all=await search(12);
+    assert.deepEqual(first.hits,all.hits.slice(0,5));
+    assert.deepEqual(await search(12),all);
+    assert.deepEqual(await search(12,null),all);
+    return {hits:all.hits,fifths:entry.candidates.fifths.toSorted()};
+  };
+  const baseline=await run();
+  assert.deepEqual(baseline.fifths,Array(12).fill(1));
+  assert.deepEqual((await run({role:"user"})).fifths,Array(12).fill(0.4));
+  assert.deepEqual((await run({from:"2026-09-23T00:00:00Z"})).fifths,Array(12).fill(0.4));
+  // Keep each closest match identical but weaken the other four in all
+  // except the last session, including candidates past the first page.
+  const last=baseline.hits.at(-1);
+  const weaker=ids.filter(group=>!group.includes(last.id)).flatMap(group=>group.slice(1));
+  const set=value=>client.query("update brain_dev.evidence set embedding=$1::vector where id=any($2::uuid[])",[JSON.stringify(value),weaker]);
+  await set([0.6,0.8,...Array(766).fill(0)]);
+  const dense=await run();
+  assert.deepEqual(dense.hits.slice(0,5),baseline.hits.slice(0,5));
+  assert.deepEqual(dense.hits[5],last);
+  await set(vector);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[0][0]]);
+  assert.deepEqual((await run()).fifths,[0.4,...Array(11).fill(1)]);
+  await client.query("update brain_dev.evidence set embedding=null where id=$1",[ids[1][1]]);
+  assert.deepEqual((await run()).fifths,Array(12).fill(0.4));
+});
+
 test("deep blend expands after five and pages through twenty without replacing citations",async t=>{
   const {db,packet,options}=await setup(t,5);
   const {client}=db;
