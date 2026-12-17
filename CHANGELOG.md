@@ -1,8 +1,29 @@
 # Changelog
 
-Changes to Fuzzy Brain.
+Changes to Tbrain.
 
 ---
+
+## v0.70.9
+
+2026-12-16
+
+**Docs**
+
+Backend highlights since v0.50.0, measured on individual benchmark workloads.
+
+| Operation | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Long passage payload (#192) | 4,004,745 B | 14,492 B | 99.6% |
+| Archive search, p95 (#171) | 238.36 ms | 5.12 ms | 97.9% |
+| Warm approved save, median (#187) | 192 ms | 13 ms | 93.2% |
+| Mark complete, p95 (#187) | 184 ms | 16.66 ms | 90.9% |
+| Changed session sync, p95 (#161) | 2,309 ms | 759 ms | 67.1% |
+| Graph and passage tests, median (#198) | 1,990 ms | 695 ms | 65.1% |
+| MCP recall, p95 (#168) | 22.63 ms | 8.39 ms | 62.9% |
+
+- Hosted MCP supports individually revocable keys and read-only OAuth.
+- Production dependency audit findings fell from 18 to 0 (#209).
 
 ## v0.70.8
 
