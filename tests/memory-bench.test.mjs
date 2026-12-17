@@ -244,3 +244,30 @@ test("paired indexing results distinguish conversation recall from message recal
   }
   assert.throws(()=>compareIndexing(before,opening,users.slice(1)));
 });
+
+test("discussion rankings change citations only within the recorded comparison scope",async ()=>{
+  const {compareDiscussions}=await import("../experiments/memory-bench/compare-discussions.mjs");
+  const changes=load("discussions");
+  const {scores,remaining}=compareDiscussions(changes);
+  assert.deepEqual(remaining,[
+    {index:"opening",complete:377,overBudget:6,later:53,missingMessage:29,missingSession:5},
+    {index:"expanded",complete:371,overBudget:6,later:67,missingMessage:24,missingSession:2},
+  ]);
+  const overall=scores.filter(r=>r.group==="overall");
+  assert.deepEqual(overall.filter(r=>r.k===5).map(r=>[r.before,r.after,r.gains,r.losses]),[
+    [375,377,2,0],[367,371,4,0],
+  ]);
+  assert.deepEqual(overall.filter(r=>r.k===1).map(r=>[r.gains,r.losses]),[[10,1],[10,1]]);
+  for (const mutate of [
+    rows=>rows.push(rows[0]),
+    rows=>rows[0].id="unknown",
+    rows=>rows[0].opening[1]=rows[0].opening[0],
+    rows=>rows[0].expanded[0][0]++,
+  ]) {
+    const bad=structuredClone(changes);
+    mutate(bad);
+    assert.throws(()=>compareDiscussions(bad));
+  }
+  assert.throws(()=>compareDiscussions(changes,load("events").slice(1),load("users")));
+  assert.throws(()=>compareDiscussions(changes,load("events"),load("users")));
+});
