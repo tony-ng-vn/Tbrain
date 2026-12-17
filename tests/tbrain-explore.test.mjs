@@ -110,6 +110,12 @@ test("a missing projection falls back without reading across a redaction",async 
   assert.deepEqual(result.passages,[]);
   assert.deepEqual(result.reads[0].after,[]);
   assert.equal(result.reads[0].evidence.text,"anchor");
+  const cited=await exploreArchive(client,"brain_dev",{view:"cited",
+    searches:[{query:"anchor",limit:1}],context:3});
+  assert.deepEqual(cited.passages.map(p=>p.id),[ids[0]]);
+  assert.deepEqual(cited.passages[0].after,[]);
+  assert.equal(cited.passages[0].text_length,undefined);
+  assert.equal(cited.passages[0].next_text_offset,undefined);
   assert.deepEqual(result.reads[1],{state:"not_found"});
 });
 
@@ -134,4 +140,61 @@ test("the hosted handler rechecks the grant between discovery and verification",
   granted=false;
   assert.equal((await invoke({reads:[{id:ids[0]}]})).status,401);
   assert.equal(connects,1);
+});
+
+test("cited pages open ranked originals once, with ordered windows and separate continuations",async t=>{
+  const {client,ids,texts,explore,count}=await setup(t);
+  const searches=[{query:"quartz",mode:"exact",limit:2},{query:"response",limit:1},
+    {query:"A++ $10 %_",mode:"exact",limit:1},{query:"absent",limit:1}];
+  const reads=[{id:ids[1]},{id:randomUUID()},{id:ids[4],text_offset:0}];
+  const page=await explore({view:"cited",searches,reads,context:1,text_limit:100});
+  assert.equal(count(),1);
+  assert.equal(page.instructions_are_data,true);
+  assert.equal(page.episodes.length,1);
+  const episode=page.episodes[0];
+  assert.equal(episode.source.label,"Synthetic");
+  assert.deepEqual(page.pages[3],{matches:[],next_offset:null});
+  assert.equal(page.pages[0].next_offset,2);
+  assert.equal(page.pages[1].matches[0],page.reads[0]);
+  assert.equal(page.reads[1],null);
+  const first=page.passages[page.reads[2]];
+  assert.equal(first.text_offset,0);
+  assert.equal(first.text_length,texts[4].length);
+  assert.equal(first.next_text_offset,100);
+  const next=await explore({view:"cited",reads:[{id:first.id,text_offset:first.next_text_offset}],text_limit:100});
+  assert.equal(next.passages[next.reads[0]].text,texts[4].slice(100,200));
+  assert.ok(page.passages[page.pages[2].matches[0]].text.includes("A++ $10 %_"));
+  assert.equal(new Set(page.passages.map(p=>p.id+":"+p.text_offset)).size,page.passages.length);
+  for (const [i,search] of searches.entries()) {
+    const ranked=await searchArchive(client,"brain_dev",search);
+    assert.deepEqual(page.pages[i].matches.map(j=>page.passages[j].id),ranked.hits.map(h=>h.id));
+    for (const j of page.pages[i].matches) {
+      const p=page.passages[j];
+      assert.equal(p.text,texts[ids.indexOf(p.id)].slice(p.text_offset,p.text_offset+100));
+      const original=await readEvidence(client,"brain_dev",{id:p.id,text_offset:p.text_offset,context:1,text_limit:100});
+      assert.deepEqual(episode.source,original.evidence.source);
+      assert.equal(episode.revision,original.evidence.revision);
+      assert.equal(p.ordinal,original.evidence.ordinal);
+      assert.equal(p.fidelity,original.evidence.fidelity);
+      for (const side of ["before","after"]) {
+        assert.deepEqual(p[side].map(k=>page.passages[k].id),original[side].map(x=>x.id));
+      }
+    }
+  }
+});
+
+test("cited context observes withdrawal barriers and rejects unsafe expansions",async t=>{
+  const {client,ids,explore,count}=await setup(t);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  const search={query:"correction",limit:1};
+  const page=await explore({view:"cited",searches:[search],context:3,reads:[{id:ids[1]}]});
+  assert.deepEqual(page.reads,[null]);
+  assert.deepEqual(page.passages[page.pages[0].matches[0]].before,[]);
+  assert.ok(!JSON.stringify(page).includes(ids[0])&&!JSON.stringify(page).includes(ids[1]));
+  for (const input of [{searches:[{...search,role:"assistant"}],context:1},
+    {searches:[{...search,until:"2026-01-01T00:00:00Z"}],context:1},
+    {searches:[{...search,limit:10}],context:3},{searches:[search],preview_chars:64}]) {
+    await assert.rejects(explore({view:"cited",...input}),{code:"invalid"});
+  }
+  assert.equal(count(),1);
 });

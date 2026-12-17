@@ -7,13 +7,19 @@ import {createTbrainTestDatabase} from "../../tests/helpers/tbrain-database.mjs"
 import {searchArchive} from "../../scripts/lib/tbrain-store.mjs";
 import {seed} from "./locomo-fixture.mjs";
 import {format,inputs} from "./probe-bench.mjs";
+import {compareCitations} from "./cited.mjs";
 import {load} from "./score.mjs";
 
 process.env.BRAIN_SCHEMA="brain_dev";
-const [corpus,log,port]=process.argv.slice(2);
+const args=process.argv.slice(2);
+const cited=args[0]==="--cited";
+if (cited) args.shift();
+const [corpus,log,port]=args;
+let group=0;
 const origin="https://synthetic.invalid";
 const samples=[];
-async function run(client,queries,batch) {
+function handler(client) {
+  const text=[];
   const key=randomToken();
   const metrics={calls:0,sql:0,bytes:0};
   const pool={
@@ -29,8 +35,14 @@ async function run(client,queries,batch) {
     metrics.bytes+=Buffer.byteLength(payload);
     const {result}=JSON.parse(payload);
     assert.ok(result?.structuredContent&&!result.isError,name+" failed");
+    if (cited) text.push(result.content[0].text);
     return result.structuredContent;
   };
+  return {call,metrics,text};
+}
+
+async function run(client,queries,batch) {
+  const {call,metrics}=handler(client);
   const start=performance.now();
   const searches=queries.map(q=>({...q,mode:"messages",limit:4}));
   const pages=[],hits=[];
@@ -58,6 +70,11 @@ async function run(client,queries,batch) {
 }
 
 async function compare(client,queries,known) {
+  if (cited) {
+    for (const limit of [1,4]) await compareCitations(client,queries,known,handler,group,limit);
+    group++;
+    return;
+  }
   const arms=[];
   for (const i of samples.length%2?[1,0]:[0,1]) arms[i]=await run(client,queries,i);
   const [one,many]=arms;
@@ -89,7 +106,7 @@ if (corpus==="--scale") {
         queries.push({query:"project",episode_id:hits[0].episode_id});
       }
       await compare(client,queries);
-      assert.equal(samples.at(-1).hits,32);
+      if (!cited) assert.equal(samples.at(-1).hits,32);
     }
   } finally {await client.end();}
 } else {
@@ -116,6 +133,6 @@ const stats=arm=>{
   return {p50_ms:percentile(.5),p95_ms:percentile(.95),
     ...Object.fromEntries(["calls","sql","searchBytes","bytes"].map(key=>[key,sum(row=>row[arm][key])]))};
 };
-console.log(JSON.stringify({fixture:corpus==="--scale"?"10M-scoped":"LoCoMo",groups:samples.length,
+if (!cited) console.log(JSON.stringify({fixture:corpus==="--scale"?"10M-scoped":"LoCoMo",groups:samples.length,
   hits:sum(row=>row.hits),opens:sum(row=>row.opens),faster:sum(row=>Number(row.batch.ms<row.serial.ms)),
   serial:stats("serial"),batch:stats("batch")}));

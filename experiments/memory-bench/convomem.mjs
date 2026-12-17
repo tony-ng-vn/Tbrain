@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { exploreArchive } from "../../scripts/lib/archive-explore.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample,extra]=process.argv.slice(2);
-assert.ok(extra===undefined || extra==="--remaining");
+assert.ok(extra===undefined || extra==="--remaining" || extra==="--cited");
 const part=["published","second","third","fourth","fifth","sixth","seventh","eighth"].indexOf(sample);
 assert.ok(dir && part>=0);
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -72,6 +73,30 @@ async function seed(client,conversations) {
   return passages;
 }
 
+// Open both rankings in one snapshot without giving the engine gold labels.
+async function citedRankings(client,passages,query) {
+  const request={query,source_id:source,limit:10};
+  const result=await exploreArchive(client,"brain_dev",{view:"cited",text_limit:3200,
+    searches:[{...request,mode:"episodes",per_episode:5},{...request,mode:"messages"}]});
+  return result.pages.map(page=>{
+    const ranks=page.matches.map(j=>{
+      const hit=result.passages[j];
+      const i=passages.findIndex(p=>p.id===hit.id);
+      assert.ok(i>=0);
+      const p=passages[i],episode=result.episodes[hit.episode];
+      assert.equal(episode.episode_id,p.episode);
+      assert.equal(episode.source.id,source);
+      assert.equal(hit.speaker,p.speaker);
+      assert.equal(hit.start_offset,p.pos);
+      assert.equal(hit.end_offset,p.stop);
+      assert.equal(hit.text,p.quote.slice(hit.text_offset,hit.text_offset+3200));
+      return i;
+    });
+    assert.equal(new Set(ranks).size,ranks.length);
+    return ranks;
+  });
+}
+
 async function search(client,passages,query,options) {
   const result=await searchArchive(client,"brain_dev",{query,source_id:source,limit:10,...options});
   const ranks=[];
@@ -125,9 +150,10 @@ try {
     await client.query("begin");
     try {
       const passages=await seed(client,conversations);
-      const episodes=await search(client,passages,question,{mode:"episodes",per_episode:5});
-      const messages=await search(client,passages,question,{mode:"messages"});
-      const neighbors=extra ? await remaining(client,passages,question,messages) : undefined;
+      const [episodes,messages]=extra==="--cited" ? await citedRankings(client,passages,question)
+        : [await search(client,passages,question,{mode:"episodes",per_episode:5}),
+          await search(client,passages,question,{mode:"messages"})];
+      const neighbors=extra==="--remaining" ? await remaining(client,passages,question,messages) : undefined;
       console.log(JSON.stringify({index,category,size,gold,reported,episodes,messages,neighbors}));
     } finally { await client.query("rollback"); }
   }

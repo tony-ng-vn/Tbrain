@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.132.0
+
+2026-12-17
+
+**API**
+
+- Set `view` to `cited` in `explore_archive` to open ranked evidence and nearby passages in one database snapshot.
+  The default still returns previews for selective follow-up.
+
+**Tools**
+
+- The portable `explore` command accepts the same cited requests as MCP.
+
 ## v0.131.1
 
 2026-12-17
