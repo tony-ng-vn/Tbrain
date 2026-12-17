@@ -1320,3 +1320,21 @@ test("timed ten-result searches must reproduce both complete top tens",async()=>
     assert.throws(()=>depthTimes(samples.with(0,{...samples[0],...invalid})));
   }
 });
+
+test("overlapping pages require full ranked evidence, valid timing and matched sample order",async()=>{
+  const {pageTimes}=await import("../experiments/memory-bench/compare-pages.mjs");
+  const samples=load("overlap-pages");
+  const serial=load("overlap-serial");
+  assert.deepEqual(serial.map(r=>r.ids),samples.map(r=>r.ids));
+  for (const rows of [samples,serial]) {
+    const overall=pageTimes(rows).filter(r=>r.group==="overall");
+    assert.deepEqual(overall.map(r=>[r.pages,r.n]),[[1,82],[2,82],[4,82]]);
+    assert.ok(overall.every(r=>r.newEmbeddings===r.n && r.newPasses===3*r.n));
+    assert.ok(overall.slice(1).every(r=>r.oldPasses>r.newPasses));
+  }
+  assert.throws(()=>pageTimes(samples.slice(1)));
+  const row=samples[0];
+  for (const change of [{ids:row.ids.slice(0,-1)},{ms:[0,1]},{passes:[3,4]},{embeddings:[0,1]},{first:1}]) {
+    assert.throws(()=>pageTimes(samples.with(0,{...row,...change})));
+  }
+});
