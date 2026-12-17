@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 
 root = Path(sys.argv[1])
 corpus = root / "corpus.parquet"
-transfer = sys.argv[2:] == ["--transfer"]
+transfer = "--transfer" in sys.argv[2:]
 expected = ("426fe5a4444c4c46b66a2cdbbf85dff8ab68e418522111e3ce0fed44d9b41150" if transfer
             else "8136de70e4d97645747bb1f3b97b55213c6a7c2061f3db4493bf3581a0f3b8a8")
 assert hashlib.sha256(corpus.read_bytes()).hexdigest() == expected
@@ -39,11 +39,11 @@ if transfer or len(sys.argv) == 2 or sys.argv[2] == "--conversations":
     fixture = dict(messages=[[r["title"], r["text"]] for r in rows], questions=questions)
     if transfer:
         fixture["transfer"] = True
-    elif len(sys.argv) > 2:
+    if "--conversations" in sys.argv[2:]:
         # Retain only the original conversation partition, never query IDs.
         groups = {}
         fixture["conversations"] = [groups.setdefault(r["id"].rsplit("-", 1)[0], len(groups)) for r in rows]
-        assert len(groups) == 486
+        assert len(groups) == (481 if transfer else 486)
     print(json.dumps(fixture))
     sys.exit()
 
