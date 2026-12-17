@@ -490,8 +490,27 @@ Partial passages carry `text_length`.
 Use `next_text_offset` when present to continue or read from zero for earlier text.
 An absent ordinal is unknown.
 The 64000-unit limit counts all requested search hits and explicit reads, multiplied by the window size and `text_limit`, before deduplication.
-Omit `preview_chars` in this view and omit role and date filters when requesting neighbors.
+Omit `preview_chars` in this view and omit role and date filters when requesting neighbors or openings.
 Use previews instead when you want to inspect a shortlist before deciding which sources warrant a read.
+
+### Check how a conversation started
+
+Use `opening: true` in the cited view when a later message depends on the initial request.
+
+```json
+{"view":"cited","opening":true,"searches":[{"mode":"episodes","query":"desk delivery","limit":5}]}
+```
+
+Each match or explicit read has an `opening` index into `passages` for the first stored passage of its episode at text offset zero.
+An opening may point to the match itself.
+Shared openings are returned once.
+A withdrawal anywhere from the first passage through the match blocks the opening, which then returns null.
+The earliest stored passage may be only part of a conversation.
+Check coverage and cite the passage you actually used.
+
+The opening costs one additional passage per requested match or read in the worst-case text allowance, even when combined with `context`.
+For example, five matches with openings and one neighbor on each side allow at most 3200 units per passage.
+Openings do not change match order or pagination.
 
 ### Find exact wording and follow its source
 
