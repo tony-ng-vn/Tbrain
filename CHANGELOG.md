@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.1
+
+2026-12-16
+
+**UI**
+
+- Use the system text font for long drafts to keep typing responsive.
+
 ## v0.65.0
 
 2026-12-16
