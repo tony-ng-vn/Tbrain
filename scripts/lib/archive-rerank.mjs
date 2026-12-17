@@ -160,7 +160,7 @@ const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,tex
 
 // Keep the same ten candidates and batch order at every offset. A
 // partial embedding index does not support the brief page cutoff.
-export async function rerankBrief(page,query,scorePassages=contextualLocal,wide=false) {
+export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide=false,offset=0,limit=20}={}) {
   const {rows,firstPageSize}=page;
   if (rows.length<2 || rows[0].gap!==0) return page;
   const head=rows.slice(0,BRIEF_DEPTH);
@@ -201,7 +201,11 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,wide=
   // Preserve the ordinary batch, both leading results and the page boundary.
   // Require stronger evidence from the next ten, but let a related turn
   // overcome that penalty. Later offsets must see the same permutation.
-  if (wide && rows.length>BRIEF_DEPTH) {
+  const extend=wide && rows.length>BRIEF_DEPTH;
+  // A request ending inside the protected pair cannot see a promotion.
+  // Do not cache the partially ordered IDs for a later page.
+  const partial=extend && (offset+limit<=2 || (offset===0 && size===2));
+  if (extend && !partial) {
     const extra=rows.slice(BRIEF_DEPTH,WIDE_BRIEF_DEPTH);
     const more=await score(extra,extra.map(row=>match(row)?.join(" ")),3);
     const priority=hit=>hit.score+(companion(hit)?5:0);
@@ -209,7 +213,7 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,wide=
     ranked=[...ranked.slice(0,2),...rest];
   }
   return {rows:[...ranked.map(hit=>hit.row),...rows.slice(ranked.length)],
-    firstPageSize:size<head.length ? size : null};
+    firstPageSize:size<head.length ? size : null,...(partial && {partial:true})};
 }
 
 // Counts and timelines often need several indirect mentions of one event.

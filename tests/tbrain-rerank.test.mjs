@@ -530,7 +530,7 @@ test("wide brief scoring protects both leaders, checks both batches and only pro
       assert.ok(texts.every(t=>t.length===500));
       if (bad && batches.length===2) return [NaN];
       return texts.map(t=>[8,7,6,5,4,3,2,1,0,-1,10,8,7,9][parseInt(t,10)]??-5);
-    },true);
+    },{wide:true});
     return [page,batches];
   };
   const [page,batches]=await run();
@@ -541,6 +541,18 @@ test("wide brief scoring protects both leaders, checks both batches and only pro
   assert.equal(new Set(page.rows).size,rows.length);
   assert.deepEqual((await run(rows.slice(0,13)))[1][1],[10,11,12]);
   await assert.rejects(run(rows,true),/Invalid ranking scores/);
+  // A caller asking only for the protected pair can also skip the
+  // second batch when the natural first page is longer.
+  for (const [offset,limit] of [[0,1],[0,2],[1,1],[1,2]]) {
+    let calls=0;
+    const result=await rerankBrief({rows,firstPageSize:6},"What did Lin say?",async(_,texts)=>{
+      calls++;
+      return texts.map(()=>0);
+    },{wide:true,offset,limit});
+    assert.equal(calls,offset+limit<=2?1:2);
+    assert.equal(!!result.partial,offset+limit<=2);
+    assert.equal(result.firstPageSize,6);
+  }
   for (const input of [rows.map(r=>({...r,gap:1})),rows.map(r=>r.id<10?{...r,message:null}:r)]) {
     const [plain,calls]=await run(input);
     assert.deepEqual(calls,[]);

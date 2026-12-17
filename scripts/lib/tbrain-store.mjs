@@ -667,7 +667,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (brief && reorder) {
       const result=briefPassages(rows,query,ranking[2]);
       try {
-        ({rows,firstPageSize}=rerank && ranking[2]==="neutral" ? await rerankBrief(result,query,scorePassages,wide) : result);
+        ({rows,firstPageSize,partial=false}=rerank && ranking[2]==="neutral"
+          ? await rerankBrief(result,query,scorePassages,{wide,offset,limit}) : result);
       } catch { throw archiveError("unavailable"); }
     } else if (reorder) {
       try {

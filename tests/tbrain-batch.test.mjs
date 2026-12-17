@@ -1936,14 +1936,19 @@ test("wide brief reranking moves a later citation across page ten without losing
     const first=await load({limit:2});
     assert.deepEqual(first.hits,old.hits);
     assert.equal(first.next_offset,2);
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,2);
     assert.deepEqual(calls[0],calls[1]);
-    assert.deepEqual(calls[2],raw.hits.slice(10).map(h=>h.text));
+    // The default page also ends at two. It cannot populate the cache
+    // with the still unranked tail.
+    assert.deepEqual((await load()).hits,first.hits);
+    assert.equal(calls.length,3);
     const middle=await load({offset:2,limit:8});
+    assert.equal(calls.length,5);
+    assert.deepEqual(calls[4],raw.hits.slice(10).map(h=>h.text));
     assert.deepEqual(middle.hits[0],later);
     const end=await load({offset:10,limit:10});
     assert.equal(end.next_offset,20);
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,5);
     const joined=[...first.hits,...middle.hits,...end.hits];
     assert.deepEqual(new Set(joined.map(h=>h.id)),new Set(raw.hits.map(h=>h.id)));
     assert.deepEqual((await load({offset:10,limit:10},null)).hits,end.hits);
@@ -1952,7 +1957,7 @@ test("wide brief reranking moves a later citation across page ten without losing
     assert.equal(tail.hits.length,6);
     const overlap=await load({offset:19,limit:4},null);
     assert.deepEqual(overlap.hits,[joined[19],...tail.hits.slice(0,3)]);
-    await assert.rejects(load({},null,async(q,texts)=>texts.includes(later.text)?[]:score(q,texts)),{code:"unavailable"});
+    await assert.rejects(load({offset:2},null,async(q,texts)=>texts.includes(later.text)?[]:score(q,texts)),{code:"unavailable"});
     const allowed=new Set(packet.messages.filter(m=>m.role==="assistant").map(m=>m.text));
     const batches=[];
     await load({role:"assistant"},null,async(_,texts)=>{
