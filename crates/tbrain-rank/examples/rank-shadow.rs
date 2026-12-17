@@ -70,10 +70,7 @@ fn rank(Frame { mut rows, edges }: Frame) -> Value {
     let peak = top.iter().map(|r| r.rrf).fold(0.0, f64::max);
     for r in top.iter_mut() {
         let fused = if peak > 0.0 { r.rrf / peak } else { 0.0 };
-        r.score = 6.0 * fused
-            + 0.5 * r.date
-            + 0.5 * f64::from(r.rare)
-            + 0.2 * f64::from(r.title);
+        r.score = 6.0 * fused + 0.5 * r.date + 0.5 * f64::from(r.rare) + 0.2 * f64::from(r.title);
     }
     top.sort_by(|a, b| {
         b.priority()
