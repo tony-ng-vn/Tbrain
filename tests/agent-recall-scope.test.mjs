@@ -39,7 +39,13 @@ test("ranked recall applies explicit scope before candidate limits across retrie
   const evidenceIds = result => result.hits.map(hit => hit.provenance?.evidence_id).sort();
 
   await t.test("source, role and exact timestamps select only matching evidence", async () => {
-    const result = await recall(marker, { ...base, ...filters });
+    let checks = 0;
+    const client = { query(sql, values) {
+      if (/to_regclass/.test(sql)) checks++;
+      return db.query(sql, values);
+    } };
+    const result = await recall(marker, { ...base, ...filters, client });
+    assert.equal(checks, 1, "metadata availability is checked once per request");
     assert.deepEqual(evidenceIds(result), [user, receipt.evidence_ids[0]].sort());
     assert.deepEqual(result.scope, { layer: "evidence", source_id: source, role: "user", from: at, until: at });
     assert.equal(result.date_filter.bounds, "[]");
