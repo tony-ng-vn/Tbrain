@@ -81,8 +81,11 @@ export function prepareTransfer(input) {
   // Identity must survive filtering; otherwise two different inputs could alias.
   if (["source_id", "source_key", "revision"].some(k => bundle[k] !== supplied[k])) throw new Error("sensitive transfer identity rejected");
   if (bundle.messages.some((m,i)=>m.id!==supplied.messages[i].id) || bundle.source.conversation_id!==supplied.source.conversation_id) throw new Error("sensitive source identifier rejected");
+  const suppliedDigest = digest(supplied);
+  // Only a replacement can change the validated fields, size or canonical bytes.
+  if (!redactions.length) return { bundle, digest: suppliedDigest, stored_digest: suppliedDigest, redactions };
   validateTransfer(bundle);
-  return { bundle, digest: digest(supplied), stored_digest: digest(bundle), redactions };
+  return { bundle, digest: suppliedDigest, stored_digest: digest(bundle), redactions };
 }
 
 export const captureShape = {

@@ -6,11 +6,12 @@ import { fixture } from "./helpers/tbrain-fixture.mjs";
 
 test("partial assembly stays unratified and its digest ignores key order but detects source edits", () => {
   const packet = fixture();
-  const { bundle, digest } = prepareTransfer(packet);
+  const { bundle, digest, stored_digest } = prepareTransfer(packet);
   assert.equal(bundle.coverage.kind, "model_assembled");
   assert.equal(bundle.messages[0].at, null);
   assert.equal(bundle.reflection.status, "provisional");
   assert.equal(digest.length, 64);
+  assert.equal(stored_digest, digest);
 
   const reordered = Object.fromEntries(Object.entries(packet).reverse());
   assert.equal(prepareTransfer(reordered).digest, digest);
@@ -23,6 +24,8 @@ test("sensitive patterns are accounted for without retaining the matched secret"
   const p = prepareTransfer(a);
   assert.equal(p.bundle.messages[0].text, "Synthetic SSN [REDACTED:ssn_pattern]");
   assert.equal(p.redactions[0].path, "messages.0.text");
+  assert.notEqual(p.stored_digest, p.digest);
+  assert.equal(p.stored_digest, prepareTransfer(p.bundle).digest);
   assert.equal(JSON.stringify(p).includes("123-45-6789"), false);
 });
 

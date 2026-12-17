@@ -21,24 +21,32 @@ export async function importTransfer(client, schema, input, { authorized = false
   try {
     // Serialize revisions of one source identity, including concurrent retries.
     await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [JSON.stringify([schema, bundle.source_id.toLowerCase(), bundle.source_key])]);
-    const source = (await client.query(`select exclusions from ${t.sources} where id=$1 for share`, [bundle.source_id])).rows[0];
-    if (!source) throw archiveError("not_found");
-    const strings = value => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
-    const allText = strings(input).join("\n").toLowerCase();
-    // Match the whole packet so source text, reflection and metadata obey exclusions.
-    if (source.exclusions.some(x => allText.includes(String(x.value).toLowerCase()))) throw archiveError("excluded");
-    const existing = (await client.query(`select digest, stored_digest, receipt from ${t.records} where source_id=$1 and source_key=$2 and revision=$3`, [bundle.source_id, bundle.source_key, bundle.revision])).rows[0];
-    if (existing) {
-      if (existing.digest !== digest && existing.stored_digest !== digest) throw archiveError("conflict");
-      await client.query("commit");
-      return { ...existing.receipt, replayed: true };
+    // This separate statement sees the winning transaction after waiting for
+    // the advisory lock. Hold the source lock until the receipt is durable.
+    const row = (await client.query(`select s.exclusions, r.digest, r.stored_digest, r.receipt,
+        exists(select 1 from ${t.records} where source_id=s.id and source_key=$2) as has_previous,
+        parent.source_id as parent_source, parent.source_key as parent_key
+      from ${t.sources} s
+      left join ${t.records} r on r.source_id=s.id and r.source_key=$2 and r.revision=$3
+      left join ${t.records} parent on parent.id=$4
+      where s.id=$1 for share of s`,
+    [bundle.source_id, bundle.source_key, bundle.revision, bundle.relation?.receipt_id ?? null])).rows[0];
+    if (!row) throw archiveError("not_found");
+    if (row.exclusions.length) {
+      // Match the whole supplied packet, including original text, reflection and metadata.
+      const strings = value => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
+      const allText = strings(input).join("\n").toLowerCase();
+      if (row.exclusions.some(x => allText.includes(String(x.value).toLowerCase()))) throw archiveError("excluded");
     }
-    const previous = (await client.query(`select id from ${t.records} where source_id=$1 and source_key=$2 limit 1`, [bundle.source_id, bundle.source_key])).rows[0];
-    if (previous && !bundle.relation) throw archiveError("conflict");
+    if (row.receipt) {
+      if (row.digest !== digest && row.stored_digest !== digest) throw archiveError("conflict");
+      await client.query("commit");
+      return { ...row.receipt, replayed: true };
+    }
+    if (row.has_previous && !bundle.relation) throw archiveError("conflict");
     if (bundle.relation) {
-      const parent = (await client.query(`select source_id, source_key from ${t.records} where id=$1`, [bundle.relation.receipt_id])).rows[0];
-      if (!parent) throw archiveError("not_found");
-      if (parent.source_id !== bundle.source_id.toLowerCase() || parent.source_key !== bundle.source_key) throw archiveError("conflict");
+      if (!row.parent_source) throw archiveError("not_found");
+      if (row.parent_source !== bundle.source_id.toLowerCase() || row.parent_key !== bundle.source_key) throw archiveError("conflict");
     }
     const id = randomUUID();
     const episodeId = randomUUID();
@@ -60,12 +68,15 @@ export async function importTransfer(client, schema, input, { authorized = false
       message_count: spans.length, evidence_ids: evidence.ids,
       coverage: bundle.coverage, redactions, reflection_status: bundle.reflection ? "provisional" : null,
       created_at: (await client.query("select clock_timestamp() as at")).rows[0].at.toISOString() };
-    await client.query(`insert into ${t.records}(id,source_id,source_key,revision,episode_id,parent_id,digest,stored_digest,bundle,receipt)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [id,bundle.source_id,bundle.source_key,bundle.revision,episodeId,bundle.relation?.receipt_id ?? null,digest,stored_digest,JSON.stringify(bundle),JSON.stringify(receipt)]);
-    const associations = await client.query(`insert into ${t.messages}(evidence_id,archive_id,ordinal)
-      select m.evidence_id,$2,(m.ordinal-1)::integer from unnest($1::uuid[]) with ordinality as m(evidence_id,ordinal)`,
-    [evidence.ids, id]);
+    const associations = await client.query(`with saved as (
+        insert into ${t.records}(id,source_id,source_key,revision,episode_id,parent_id,digest,stored_digest,bundle,receipt)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id
+      )
+      insert into ${t.messages}(evidence_id,archive_id,ordinal)
+      select m.evidence_id,saved.id,(m.ordinal-1)::integer
+      from saved cross join unnest($11::uuid[]) with ordinality as m(evidence_id,ordinal)`,
+    [id, bundle.source_id, bundle.source_key, bundle.revision, episodeId, bundle.relation?.receipt_id ?? null,
+      digest, stored_digest, JSON.stringify(bundle), JSON.stringify(receipt), evidence.ids]);
     if (associations.rowCount !== spans.length) throw archiveError("unavailable");
     await client.query("commit");
     return { ...receipt, replayed: false };
