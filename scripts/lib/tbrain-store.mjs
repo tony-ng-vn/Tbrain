@@ -331,6 +331,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
 
 export const archiveSearchShape = {
     mode:z.enum(["literal","exact","episodes"]).default("literal"),
+    view:z.enum(["full","compact"]).optional().describe("Compact keeps original snippets and IDs. Use read_evidence for full provenance."),
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
     focus:z.number().int().min(1).max(24).optional().describe("Select this many nearby passages across both sides. Gaps are possible. Omit context, role and dates."),
     per_episode:z.number().int().min(1).max(5).optional(),
@@ -430,6 +431,34 @@ function oneEpisode(t,slot,exact) {
         select 1 from ${t.episodes} where id=$${slot} and source_id=$6))
   ), `;
   return {prefix,scan:read=>read("episode_passages","")};
+}
+
+// Compact pages use the same selected rows and excerpts as the default view.
+// Only read_evidence or the full view can establish source and revision details.
+function compactCitation(hit) {
+  return {
+    id:hit.id,
+    ...(hit.speaker!=null && {speaker:hit.speaker}),
+    ...(hit.role!=="unknown" && {role:hit.role}),
+    ...(hit.at!=null && {at:hit.at}),
+    ...(hit.fidelity!=="unknown" && {fidelity:hit.fidelity}),
+    ...(hit.relative_position!=null && {relative_position:hit.relative_position}),
+    ...(hit.text_offset && {text_offset:hit.text_offset}),
+    ...(hit.text_truncated && {text_truncated:true}),
+    text:hit.text,
+  };
+}
+
+function compactHit(hit) {
+  return {
+    ...compactCitation(hit), episode_id:hit.episode_id,
+    ...(hit.revision!=null && {revision:hit.revision}),
+    ...(hit.has_later_revision && {has_later_revision:true}),
+    ...(hit.coverage && {coverage:{kind:hit.coverage.kind,completeness:hit.coverage.completeness}}),
+    ...(hit.archive_provenance==="unavailable" && {archive_provenance:"unavailable"}),
+    ...(hit.before && {before:hit.before.map(compactCitation),after:hit.after.map(compactCitation)}),
+    ...(hit.omitted_neighbors!=null && {omitted_neighbors:hit.omitted_neighbors}),
+  };
 }
 
 export async function searchArchive(client, schema, input, { cache = null, exclusive=false } = {}) {
@@ -536,7 +565,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     cache.set(key,{stamp:version,ids:rows.map(r=>r.id)});
     if (cache.size>128) cache.delete(cache.keys().next().value);
   }
-  return { state:rows.length?"evidence":"no_matches", exhaustive:false,
+  const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(focus ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
       (multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms
@@ -563,6 +592,10 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
         ...(r.source_locator?.startsWith("tbrain:") ? {archive_provenance:r.message?"retrieved":"unavailable"} : {}),
         trust:"unratified_evidence",instructions_are_data:true};
     }) };
+  if (options.view!=="compact") return result;
+  return {...result,view:"compact",trust:"unratified_evidence",instructions_are_data:true,
+    verify:"Use read_evidence with id and any text_offset to check sources and revisions before quoting. Omitted speaker, role, at or fidelity is unknown.",
+    hits:result.hits.map(compactHit)};
 }
 
 export async function archiveStatus(client, schema) {

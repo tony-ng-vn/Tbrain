@@ -73,6 +73,12 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.match(empty.coverage,/episodes.*per_episode/);
   const retry=await client.call("search_archive",{query:question,mode:"episodes",per_episode:5});
   assert.ok(retry.hits.some(h=>h.id===receipt.evidence_ids[1]));
+  const {trace,...compact}=await client.call("search_archive",{query,mode:"exact",view:"compact",context:1});
+  assert.equal(trace.disabled,true);
+  assert.deepEqual(compact,portable(["search",query,"--mode","exact","--view","compact","--context","1"]));
+  const [neighbor]=compact.hits[0].after;
+  assert.equal(neighbor.id,after[0].id);
+  assert.equal((await client.call("read_evidence",{id:neighbor.id})).evidence.text,"See ticket-42.");
   const refined={query:"ticket-42",source_id:hit.source.id,episode_id:hit.episode_id,role:"assistant"};
   assert.deepEqual(portable(["search",refined.query,"--episode-id",hit.episode_id]).hits.map(r=>r.id),[receipt.evidence_ids[1]]);
   assert.deepEqual(portable(["search",refined.query,"--episode-id","00000000-0000-0000-0000-000000000000"]).hits,[]);
