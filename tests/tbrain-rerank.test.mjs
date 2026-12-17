@@ -444,3 +444,35 @@ test("shared failed or invalid inference does not poison subsequent attempts",as
     assert.equal(calls,2);
   }
 });
+
+test("reranked brief pages score only ten visible excerpts and widen for close or broad questions",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:12},(_,id)=>({id,gap:0,quote:String(id).repeat(600),
+    speaker:"user",source_locator:"tbrain:session",message:{speaker:id===3?"Lin":"Pat"}}));
+  const run=(query,logits,count=7,input=rows)=>rerankBrief(
+    {rows:input,firstPageSize:count},query,async(q,texts)=>{
+      assert.equal(q,query);
+      assert.deepEqual(texts,rows.slice(0,10).map(r=>r.quote.slice(0,500)));
+      return logits;
+    });
+  const scores=[4,0,0,4,0,0,0,0,0,0];
+  const question="What did Lin choose?";
+  const page=await run(question,scores);
+  assert.deepEqual(page.rows.map(r=>r.id),[3,0,1,2,4,5,6,7,8,9,10,11]);
+  assert.equal(page.firstPageSize,2);
+  assert.equal((await run(question,scores.with(0,4.5))).firstPageSize,2);
+  assert.equal((await run(question,scores.with(0,4.51))).firstPageSize,7);
+  assert.equal((await run("Which books did Lin choose?",scores)).firstPageSize,7);
+  assert.equal((await run("What did Lin choose?",scores.with(0,5),1)).firstPageSize,3);
+  for (const query of ["What did Lina choose?","What did the user choose?","What did I prefer?"]) {
+    const fallback={rows,firstPageSize:1};
+    assert.equal(await rerankBrief(fallback,query,()=>assert.fail()),fallback);
+  }
+  assert.equal((await run("What did the user choose?",scores)).rows[0].id,0);
+  await assert.rejects(run(question,scores.slice(1)));
+  await assert.rejects(run(question,scores.with(0,NaN)));
+  for (const input of [[],rows.slice(0,1),rows.map(r=>({...r,gap:1}))]) {
+    const fallback={rows:input,firstPageSize:null};
+    assert.deepEqual(await rerankBrief(fallback,question,()=>assert.fail()),fallback);
+  }
+});

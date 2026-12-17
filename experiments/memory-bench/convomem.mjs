@@ -9,7 +9,7 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample,flag]=process.argv.slice(2);
-assert.ok(!flag || flag==="--brief");
+assert.ok(!flag || flag==="--brief" || flag==="--check-brief");
 const part=["published","second","third","fourth","fifth"].indexOf(sample);
 assert.ok(dir && part>=0);
 assert.equal(WEIGHTS_DTYPE,"q8");
@@ -48,6 +48,32 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
 }
 assert.equal(cases.length,[525,522,515,514,517][part]);
 assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395][part]);
+
+// Reuse the saved shortlist to test the generic-speaker fallback. No
+// model calls or new retrieval scores are needed for this check.
+if (flag==="--check-brief") {
+  const {rerankBrief}=await import("../../scripts/lib/archive-rerank.mjs");
+  const {load}=await import("./score.mjs");
+  const rankings=load("brief-updates").filter(([name])=>name===sample);
+  const selected=cases.filter(c=>c.gold.length);
+  assert.equal(rankings.length,selected.length);
+  for (const [i,[,index,count,order]] of rankings.entries()) {
+    const {question,conversations,index:expected}=selected[i];
+    assert.equal(index,expected);
+    const messages=conversations.flatMap(c=>c.messages);
+    const rows=order.map(id=>{
+      const m=messages[id];
+      assert.ok(["User","Assistant"].includes(m.speaker));
+      return {id,quote:text(m),speaker:m.speaker==="User"?"tony":"assistant",gap:0};
+    });
+    const page={rows,firstPageSize:count===rows.length?null:count};
+    const result=await rerankBrief(page,question,()=>assert.fail("unexpected scoring request"));
+    assert.deepEqual(result.rows.map(row=>row.id),order);
+    assert.equal(result.firstPageSize??rows.length,count);
+  }
+  console.log(JSON.stringify({sample,unchanged:selected.length}));
+  process.exit(0);
+}
 
 // Fixed batch membership matters for quantized inference.
 const docs=[...distinct].sort((a,b)=>a.length-b.length);

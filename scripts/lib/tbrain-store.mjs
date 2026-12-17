@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive, rerankBrief } from "./archive-rerank.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
@@ -354,7 +354,7 @@ export function archiveSearchOptions({mode,brief,deep,contextual,context,focus,r
   if (deep && (!blend || contextual===false || rerank===false)) throw archiveError("invalid");
   if (contextual && !blend) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
-  if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
+  if (mode==="passages" && ((rerank && !brief) || wide || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
   if (rerank && !hybrid) throw archiveError("invalid");
@@ -511,15 +511,15 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
-  const events = rerank && !contextual && eventQuestion(query,ranking[2]);
+  const events = rerank && !brief && !contextual && eventQuestion(query,ranking[2]);
   // This preference outlives the model window. Keep it in the cache key
   // even when stop-word removal leaves the same terms and intent.
   const history = rerank && per_episode>5 && ranking[2]==="personal"
     ? historyPreference(query,events) : null;
   // Keep role- and time-constrained searches citation-only.
   const withOpenings = wide && events && !role && !from && !until;
-  const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
-  const quantity = rerank && quantityQuestion(query,ranking[2],per_episode);
+  const recommendations = rerank && !brief && recommendationQuestion(query,ranking[2],per_episode);
+  const quantity = rerank && !brief && quantityQuestion(query,ranking[2],per_episode);
   // A short page inside the fixed prefix can reuse combined scoring.
   const expand = deep && offset+limit>5;
   const depth = expand ? DEEP_CONTEXT_DEPTH : contextual ? CONTEXT_DEPTH : brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
@@ -557,7 +557,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,contextual,extended,expand,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,expand,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -636,7 +636,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     const version = rows[0]?.ranking_stamp;
     let partial=false;
     if (brief && reorder) {
-      ({rows,firstPageSize}=briefPassages(rows,query,ranking[2]));
+      const result=briefPassages(rows,query,ranking[2]);
+      try {
+        ({rows,firstPageSize}=rerank && ranking[2]==="neutral" ? await rerankBrief(result,query,scorePassages) : result);
+      } catch { throw archiveError("unavailable"); }
     } else if (reorder) {
       try {
         if (contextual) ({rows,partial}=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1}));
@@ -657,7 +660,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       (contextual ? (deep ? "Deep blend keeps the first five combined results and can reorder the rest through rank twenty. " : "Contextual blend can reorder the first ten conversations, including the first hit. ") +
       (role || from || until ? "Filters restrict scoring to the citation. " : rerank ? "Scoring can combine one and two visible neighbors per side. " : "Scoring can include one visible message on each side. ") +
       "Read each citation in context. Missing evidence is unknown."
-      : brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
+      : brief ? (rerank ? "Local scoring can reorder the first ten passages for named speakers. Keep rerank enabled when continuing. " : "") +
+        "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
       : mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
       : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`

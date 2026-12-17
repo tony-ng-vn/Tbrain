@@ -286,17 +286,24 @@ const nameWords = text => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
 
 // A list, comparison or hypothetical can depend on several turns even
 // when one message scores well above the next.
-const broadQuestion = /\b(?:would|could|might|likely|many|both|different|all|list|multiple|recently|usually|over time|how (?:has|have)|(?:what|which) (?:\w+ )?\w{3,}s)\b/i;
+export const broadQuestion = /\b(?:would|could|might|likely|many|both|different|all|list|multiple|recently|usually|over time|how (?:has|have)|(?:what|which) (?:\w+ )?\w{3,}s)\b/i;
 
-function namedBrief(rows,query) {
+export function speakerMatch(query) {
   const question=" "+nameWords(query).join(" ")+" ";
-  const names=new Set();
-  const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
+  return row=>{
     const label=row.source_locator?.startsWith("tbrain:") ? row.message?.speaker : row.speaker;
     const words=nameWords(label??"");
     const name=words.join(" ");
-    const named=words.length>0 && !roleLabel.test(name) && question.includes(" "+name+" ") && episodeTerms(name).length>0;
-    if (named) for (const word of words) names.add(word);
+    return !roleLabel.test(name) && question.includes(" "+name+" ") && episodeTerms(name).length ? words : null;
+  };
+}
+
+function namedBrief(rows,query) {
+  const match=speakerMatch(query);
+  const names=new Set();
+  const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
+    const named=match(row);
+    if (named) for (const word of named) names.add(word);
     return {row,named};
   });
   if (!names.size) return null;

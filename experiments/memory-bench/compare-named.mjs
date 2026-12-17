@@ -38,12 +38,14 @@ function page(row,key,limit) {
   return {any:hits>0,all:row.required>0 && hits===row.required,tokens:tokens(chars)};
 }
 
-export function namedSummary(rows=load("named")) {
+export function namedSummary(rows=load("named"),groups=[
+  ["first six",r=>r.index<6],["last four",r=>r.index>=6],
+]) {
   validate(rows);
   const results=[];
-  for (const group of ["all","first six","last four",1,2,3,4]) {
-    const part=rows.filter(r=>group==="all" || (group==="first six" ? r.index<6 :
-      group==="last four" ? r.index>=6 : r.category===group));
+  const categories=[1,2,3,4].map(category=>[category,r=>r.category===category]);
+  for (const [group,include] of [["all",()=>true],...groups,...categories]) {
+    const part=rows.filter(include);
     const n=part.filter(r=>r.category!==5).length;
     for (const limit of [1,2,5,null,10]) {
       const metric=limit===1?"any":"all";
@@ -74,8 +76,7 @@ export function namedSummary(rows=load("named")) {
 
 // The probe replay uses the same timestamped passages but supplies its own
 // question order. Check both readers against independent calls on that set.
-export function namedProbes(rows=load("named"),replay=load("named-probes")) {
-  const old=load("probe-results");
+export function namedProbes(rows=load("named"),replay=load("named-probes"),old=load("probe-results")) {
   for (const [i,r] of replay.entries()) {
     assert.equal(r.q,old[i].q);
     const row=rows[r.q];

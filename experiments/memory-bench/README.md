@@ -6,6 +6,7 @@ There are 542 external result rows, including variants and controls, with 9,128 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [optional brief reranking](brief-rerank.md) for first-hit coverage, local scoring cost and checks on generic speaker labels.
 See [named speakers](named.md) for first hits, context size and evidence after continuing across all ten timestamped LoCoMo histories.
 See [Agent Memory Bench](probes.md) for a replay of the 120 public questions and the tradeoff between supporting turns and context size.
 See [updates across conversations](brief-updates.md) for changing facts, first-page precision and paired gains and losses across five personas.

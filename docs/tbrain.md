@@ -356,7 +356,8 @@ node scripts/tbrain.mjs search "How have my travel plans changed?" --mode passag
 Each message competes for a slot on its own.
 One conversation can fill the page.
 Use hybrid search with a per-episode cap when you need a range of conversations.
-Passages mode rejects `per_episode`, `wide=true` and `rerank=true`.
+Passages mode rejects `per_episode` and `wide=true`.
+It accepts `rerank=true` only with `brief=true`.
 
 The reader combines up to 512 eligible keyword matches and up to 200 eligible indexed neighbors with cosine similarity of at least 0.4.
 A keyword match outside those neighbors gets a baseline of 0.4, including when its message has no embedding.
@@ -399,6 +400,30 @@ See the [paired speaker results](../experiments/memory-bench/named.md) for cover
 
 The rule leaves the usual order and page size alone when any keyword candidate lacks an embedding.
 Otherwise the same candidates remain available through pagination while the underlying records and search conditions stay the same.
+
+### Optional local scoring for a named speaker
+
+To spend more local computation on the first result, combine `--brief` with `--rerank` in passages mode.
+Use `mode: "passages"`, `brief: true` and `rerank: true` in local MCP.
+
+```sh
+node scripts/tbrain.mjs search "When did Kai join the project?" --mode passages --brief --rerank --limit 10
+```
+
+Scoring requires a neutral question and a matching speaker label on an eligible citation in the first ten.
+The reader matches the full name and does not infer nicknames.
+Other questions and searches with missing keyword embeddings keep the ordinary brief page.
+The first scoring request can download the [local reranker](#reranking-local-hybrid-results).
+It reads up to 500 characters of each of those ten citations without fetching neighbors.
+Ranking adds a preference for a named speaker and can change the first hit.
+For a clear lead the page can end after two citations.
+Close scores and broad questions keep at least three and at least the original brief page length when available.
+The requested limit still applies.
+
+Keep both options and use `next_offset` to check for further evidence.
+The top ten retain the same set of citations when the search conditions and underlying records stay fixed.
+If the model fails, restart at offset zero without `--rerank`.
+The [paired comparison](../experiments/memory-bench/brief-rerank.md) measures the extra latency, first hits and context size.
 
 ## Searching more conversations
 

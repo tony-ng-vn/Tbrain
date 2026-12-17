@@ -120,6 +120,8 @@ test("only local MCP opts into hybrid archive search", async t => {
   assert.equal((await local.call("search_archive",passages)).mode,"passages");
   assert.equal((await local.call("search_archive",{...passages,brief:true})).mode,"passages");
   await local.call("search_archive",{...request,brief:true},true);
+  assert.equal((await local.call("search_archive",{...passages,brief:true,rerank:true})).rerank,true);
+  await remote.call("search_archive",{...passages,brief:true,rerank:true},true);
   await remote.call("search_archive",{...passages,brief:true},true);
   await remote.call("search_archive",passages,true);
   for (const extra of [{wide:true},{rerank:true},{per_episode:1}]) {
