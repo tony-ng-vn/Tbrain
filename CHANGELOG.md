@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.6
+
+2026-12-16
+
+**API**
+
+- Preserve the browser origin for logout, agent management and OAuth consent while suppressing external referrers.
+
 ## v0.70.5
 
 2026-12-16
