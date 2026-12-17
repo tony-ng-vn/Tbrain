@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase, laneProbe } from "./helpers/tbrain-database.mjs";
 import { recall } from "./helpers/rank-shadow.mjs";
 import { tokenize } from "../scripts/lib/retrieval/text.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
@@ -56,15 +56,11 @@ test("held-out bilingual candidate, ordering and source contracts", async t => {
     assert.ok(expected.size > 0);
     let first = 0, topTen = 0, present = 0, direct = 0;
     for (let run = 0; run < 20; run++) {
-      let rows;
-      const probe = { async query(sql, params) {
-        const result = await client.query(sql, params);
-        if (/ as lane\b/.test(sql)) rows = result.rows;
-        return result;
-      } };
+      const probe = laneProbe(client);
       const start = performance.now();
       const result = await recall(query, { ...options, client: probe, embedQuery: async () => family === "vector" ? vector(i) : null });
       samples.push(performance.now() - start);
+      const { rows } = probe;
       present += new Set(rows.filter(r => expected.has(r.id)).map(r => r.id)).size / expected.size;
       direct += Number(rows.some(r => expected.has(r.id) && r.lane === lane + ":node"));
       first += Number(expected.has(result.hits[0]?.node_id));

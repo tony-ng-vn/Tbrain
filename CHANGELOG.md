@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.8
+
+2026-12-16
+
+**Tests**
+
+- Measure bilingual near misses with local embeddings and share the database probe across recall tests.
+
 ## v0.66.7
 
 2026-12-16

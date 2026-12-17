@@ -58,3 +58,14 @@ export async function isolatedDatabase(t) {
   t.after(() => database.close());
   return database;
 }
+
+// Observe the actual candidates before ranking or force the per-lane path.
+export function laneProbe(client, { fallback = false } = {}) {
+  return { async query(sql, args) {
+    if (!/ as lane\b/.test(sql)) return client.query(sql, args);
+    if (fallback) throw new Error("Synthetic fused query failure");
+    const result = await client.query(sql, args);
+    this.rows = result.rows;
+    return result;
+  } };
+}
