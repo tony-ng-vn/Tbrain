@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.57.0
+
+2026-12-16
+
+**Tools**
+
+- Archive the standalone snapshot CLI and temporary draft overlay at 73dfc17. Keep the live graph worker and ranking replay together.
+
 ## v0.56.2
 
 2026-12-16
