@@ -1,6 +1,5 @@
 import { pool } from "@/lib/db";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
-import { privateHeaders } from "@/lib/cloud-mcp.mjs";
 import { approve, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
 
 export async function GET(request: Request) {
@@ -21,7 +20,7 @@ export async function GET(request: Request) {
     <h1>Connect ${label}?</h1><p>${label} will be able to read your private stories, reminders and archive.
     It cannot save or edit them. You can revoke access under Agents.</p>
     <form method="post"><button style="padding:12px">Allow read access</button> <a href="/">Cancel</a></form></main></html>`,
-  { headers: { ...privateHeaders, "Content-Type":"text/html; charset=utf-8",
+  { headers: { "Cache-Control":"private, no-store", "Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" } });
 }
 

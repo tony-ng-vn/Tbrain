@@ -177,3 +177,11 @@ test("redirects must match one configured HTTPS client exactly", async () => {
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good])}),[good]);
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good,good])}),[]);
 });
+
+test("browser forms retain Origin for same-site POSTs without external referrers", async () => {
+  const {default: config} = await import("../next.config.mjs");
+  const [{headers}] = await config.headers();
+  assert.equal(headers.find(h => h.key === "Referrer-Policy").value, "same-origin");
+  const auth = cloudAuth(env);
+  assert.equal(auth.deny(request("/api/auth/logout", {cookie:auth.session(), origin:"null"}, "POST")).status, 403);
+});
