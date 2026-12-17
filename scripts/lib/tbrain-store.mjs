@@ -1,5 +1,5 @@
 import { projectedRead } from "./read-projection.mjs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { schemaTables, insertEvidenceRows } from "../brain.mjs";
 import { prepareTransfer, sourceIsAllowed } from "./tbrain-transfer.mjs";
@@ -328,7 +328,19 @@ export const archiveSearchShape = {
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
-export async function searchArchive(client, schema, input) {
+// The snapshot is captured and compared inside the statements reading the data.
+// Own writes can be visible without a snapshot change. Policy predicates can
+// also depend on session state. In either case, always rank from scratch.
+function rankingStamp(t) {
+  const policies = [t.evidence, t.episodes, t.sources, t.messages]
+    .map(table => `row_security_active('${table}'::regclass)`).join(" or ");
+  return `(select case when pg_current_xact_id_if_assigned() is null
+    and not pg_is_in_recovery() and not (${policies})
+    then json_build_array(current_database(),current_user,session_user,
+      current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
+}
+
+export async function searchArchive(client, schema, input, { cache = null } = {}) {
   const { query, from, until, limit, offset, source_id, role } = z.object(archiveSearchShape).parse(input);
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
@@ -338,7 +350,11 @@ export async function searchArchive(client, schema, input) {
   // Keep the full provenance check below: unknown roles can have any speaker.
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
-  const sql = projection => `with ranked as (
+  const params = [query,from,until,limit+1,offset,source_id,role];
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params])).digest("hex");
+  const entry = cache?.get(key);
+  const stamp = cache && rankingStamp(t);
+  const rank = `with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${t.evidence} e
       where e.fts @@ websearch_to_tsquery('english',$1) ${speakerFilter}
@@ -354,10 +370,16 @@ export async function searchArchive(client, schema, input) {
         left join ${t.messages} m on m.evidence_id=r.id
         where ep.id=r.episode_id)
       order by r.score desc, r.id limit $4 offset $5
-    ), matched as materialized (
+    )`;
+  const reuse = `with page as materialized (
+      select id, -position as score from unnest($1::uuid[]) with ordinality ids(id,position)
+      where ${stamp}=$2
+    )`;
+  const sql = (projection, warm) => `${warm ? reuse : rank}, matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
     )
-    select e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
+    select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+      e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
       a.coverage, a.ordinal, a.message,
@@ -366,7 +388,19 @@ export async function searchArchive(client, schema, input) {
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
     left join (${archiveAttributionSql(t.records, projection)}) a on a.evidence_id=e.id
     order by p.score desc,p.id`;
-  const { rows } = await projectedRead(client, sql(t), sql(), [query,from,until,limit+1,offset,source_id,role], true);
+  const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
+  // Re-read text, permissioned joins, revisions and attribution on every hit.
+  // Never use a partial page, even if just the lookahead disappeared.
+  let rows = entry && (await read(true, [entry.ids,entry.stamp])).rows;
+  if (!rows || rows.length !== entry.ids.length) {
+    ({ rows } = await read(false, params));
+    const version = rows[0]?.ranking_stamp;
+    if (cache && version && version.length <= 2048) {
+      cache.delete(key);
+      cache.set(key, { stamp: version, ids: rows.map(r => r.id) });
+      if (cache.size > 128) cache.delete(cache.keys().next().value);
+    }
+  }
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:"Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",

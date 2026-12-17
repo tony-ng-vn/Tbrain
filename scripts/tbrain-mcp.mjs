@@ -47,7 +47,7 @@ export function tbrainRuntimeConfig(env = process.env) {
 }
 
 export function productionTbrainServices(config = tbrainRuntimeConfig(), {
-  pool = residentPool(), embedQuery, cacheSources = true,
+  pool = residentPool(), embedQuery, cacheSources = true, searchCache = new Map(),
 } = {}) {
   const reads = productionServices({ pool, embedQuery, logError() {} });
   const sourceCache = cacheSources ? new SourceTextCache() : null;
@@ -72,7 +72,7 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
     readEvidence: input => stored("readEvidence", input),
     readArchive: input => stored("readArchive", input),
     readSource: input => stored("readSource", input, { cache: sourceCache }),
-    searchArchive: input => stored("searchArchive", input),
+    searchArchive: input => stored("searchArchive", input, { cache: searchCache }),
     archiveStatus: () => stored("archiveStatus"),
     async archiveDay(transfer) {
       if (config.allowCapture !== true || !sourceIsAllowed(transfer.source_id, config.allowedSourceIds)) throw codedError("unauthorized");
