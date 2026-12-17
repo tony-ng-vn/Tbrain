@@ -297,6 +297,16 @@ Check the passage and keep the original search separate when wording matters.
 The same option works per search in `explore_archive`.
 Literal and exact modes reject it.
 
+To look for other conversations after reading a hit, pass its `episode_id` in the `exclude_episode_ids` array.
+For example, after reviewing three conversations, retry with `role: "user"` and exclude those three IDs.
+The filter works in every mode of `search_archive` and per search in `explore_archive`.
+The CLI accepts `--exclude-episode-ids UUID,UUID`.
+Supply one to 40 IDs and omit the single-episode `episode_id` filter.
+This excludes the whole episode, including other messages that may still matter.
+It does not hide revisions stored as separate episodes.
+Start at offset zero after changing exclusions because removing candidates can change term rarity and order.
+For the next page of the same search, keep all filters unchanged and use `next_offset`.
+
 ### Standalone CLI and MCP without local models
 
 Use a clean Git checkout and a new directory outside the repository.

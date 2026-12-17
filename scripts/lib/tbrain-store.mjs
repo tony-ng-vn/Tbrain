@@ -343,12 +343,14 @@ export const archiveSearchShape = {
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
+    exclude_episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Omit previously seen episodes before ranking. Start at offset zero when changing this list. Omit episode_id."),
     episode_id: z.guid().optional().describe("Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
 
-export function archiveSearchOptions({mode,hints,context,context_limit,focus,role,per_episode,from,until}) {
+export function archiveSearchOptions({mode,hints,episode_id,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
+  if (episode_id && exclude_episode_ids) throw archiveError("invalid");
   if (context_limit!==undefined && !context) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (role || from || until)) throw archiveError("invalid");
@@ -504,7 +506,11 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   // projection but keep its source predicate ($6) on the evidence table.
   const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
     : archiveScope(t,exact ? null : source_id);
+  // Exclude before the 512-candidate cutoff. Filtering returned hits can
+  // leave the entire shortlist occupied by one already explored episode.
+  const excluded=options.exclude_episode_ids;
   const filters = `${speakerFilter}
+        ${excluded ? `and e.episode_id <> all($${params.push(excluded)}::uuid[])` : ""}
         and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;

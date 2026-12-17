@@ -294,3 +294,38 @@ test("one episode uses passage rarity so a shared word cannot bury a rare identi
     else assert.equal(found.id,id);
   }
 });
+
+test("excluding a seen episode frees candidate slots before ranking and keeps independent pages",async t=>{
+  const {client,explore}=await setup(t);
+  const source_id=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source_id]);
+  const [seen,a,b]=[randomUUID(),randomUUID(),randomUUID()];
+  await client.query(`insert into brain_dev.episodes(id,source_id,raw)
+    select id,$1,'synthetic' from unnest($2::uuid[]) e(id)`,[source_id,[seen,a,b]]);
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+    select $1,'agate agate agate','tony',20*i,20*i+17 from generate_series(1,513) i
+    union all select id,'agate','tony',0,5 from unnest($2::uuid[]) e(id)`,[seen,[a,b]]);
+  const cache=new Map();
+  const find=input=>searchArchive(client,"brain_dev",input,{cache});
+  const base={query:"agate",mode:"episodes",source_id};
+  assert.deepEqual((await find(base)).hits.map(h=>h.episode_id),[seen]);
+  const next={...base,exclude_episode_ids:[seen],limit:1};
+  const first=await find(next);
+  assert.equal(first.next_offset,1);
+  const second=await find({...next,offset:first.next_offset});
+  assert.equal(second.next_offset,null);
+  assert.deepEqual([first,second].map(p=>p.hits[0].episode_id).sort(),[a,b].sort());
+  const searches=["exact","literal","episodes","messages"].map(mode=>({
+    ...next,mode,exclude_episode_ids:[seen,a.toUpperCase()],role:"user",
+  }));
+  const result=await explore({searches});
+  assert.equal(result.passages.length,1);
+  assert.equal(result.passages[0].episode_id,b);
+  for (const page of result.pages) assert.deepEqual(page,{matches:[0],next_offset:null});
+  for (const options of [{episode_id:a},{exclude_episode_ids:[]},{exclude_episode_ids:["bad"]},
+    {exclude_episode_ids:Array(41).fill(a)}]) {
+    const search={...next,...options};
+    await assert.rejects(find(search),{code:"invalid"});
+    await assert.rejects(explore({searches:[search]}),{code:"invalid"});
+  }
+});
