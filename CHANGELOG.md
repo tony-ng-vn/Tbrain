@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.69.0
+
+2026-12-16
+
+**API**
+
+- Connect remote MCP clients with individually revocable keys, optional source-limited capture and text retrieval.
+
 ## v0.68.0
 
 2026-12-16

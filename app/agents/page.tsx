@@ -1,0 +1,33 @@
+import { headers } from "next/headers";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { cloudAuth } from "@/lib/cloud-auth.mjs";
+import { pool } from "@/lib/db";
+
+export default async function Agents() {
+  const auth = cloudAuth();
+  if (!auth.hosted) notFound();
+  if (auth.deny(new Request("https://localhost/", { headers: await headers() }))) redirect("/api/auth/login");
+  const { rows } = await pool.query("select id,label,capture,created from tbrain_access.grants where not revoked order by created desc");
+  return <main style={{ height:"100dvh", overflow:"auto", padding:32 }}>
+    <section style={{ maxWidth:620, margin:"auto", lineHeight:1.6 }}>
+      <Link href="/" style={{color:"inherit"}}>Back to Tbrain</Link>
+      <h1>Agent access</h1>
+      <p>Streamable HTTP endpoint</p>
+      <code style={{overflowWrap:"anywhere"}}>{process.env.TBRAIN_ORIGIN}/api/mcp</code>
+      <p>Each key can read your private stories and archive. Use one per trusted client.
+        Keys stay active until revoked. Store them in the client secret settings.</p>
+      <form action="/api/agents" method="post">
+        <input name="label" required maxLength={80} aria-label="Agent name" placeholder="Agent name" style={{padding:10}} />
+        <p><label><input type="checkbox" name="capture" value="yes" /> Allow archive capture for approved sources</label></p>
+        <button style={{padding:10}}>Create key</button>
+      </form>
+      <h2>Active connections</h2>
+      {rows.length === 0 && <p>No agents connected.</p>}
+      {rows.map(row => <form key={row.id} action="/api/agents" method="post" style={{marginBottom:16}}>
+        <strong>{row.label}</strong> ({row.capture ? "read and capture" : "read only"}) {row.created.toISOString().slice(0,10)}{" "}
+        <button name="revoke" value={row.id}>Revoke</button>
+      </form>)}
+    </section>
+  </main>;
+}

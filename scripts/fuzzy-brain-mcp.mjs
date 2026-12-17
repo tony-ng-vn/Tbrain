@@ -113,6 +113,7 @@ function logFailure(event, error) {
 }
 
 export function productionServices({
+  embedQuery,
   logError = (error) => logFailure("fuzzy_brain.connection_failed", error),
   pool = residentPool({ logError }),
 } = {}) {
@@ -126,7 +127,7 @@ export function productionServices({
     indexStatus: input => pool.withClient(client => indexStatus(client, schema(), input)),
     recall: (question, filters = {}) => {
       const scope = parseRecallScope(filters);
-      return pool.withClient((client) => recall(question, { ...scope, client, schema: schema() }));
+      return pool.withClient((client) => recall(question, { ...scope, embedQuery, client, schema: schema() }));
     },
     listReminders: (at) => pool.withClient((client) => listReminders(client, tables(), at)),
     getNode: (id) => pool.withClient((client) => getNode(client, tables(), id)),

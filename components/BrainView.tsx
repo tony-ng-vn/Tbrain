@@ -217,7 +217,7 @@ export default function BrainView({ hosted = false }: { hosted?: boolean }) {
         >
           talk
         </button>
-        {hosted ? <form action="/api/auth/logout" method="post"><button style={styles.addButton}>sign out</button></form> :
+        {hosted ? <><form action="/agents"><button style={styles.addButton}>agents</button></form><form action="/api/auth/logout" method="post"><button style={styles.addButton}>sign out</button></form></> :
         <button style={styles.addButton} disabled={ingesting} onClick={runIngest}>
           {ingesting ? "syncing sessions..." : "sync sessions"}
         </button>}

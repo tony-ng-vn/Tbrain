@@ -37,3 +37,23 @@ test("GitHub return is bound to browser, verifier and numeric owner", async () =
   assert.equal(ok.status,303);
   assert.match(ok.headers.get("set-cookie"),/HttpOnly.*Secure/);
 });
+
+test("remote MCP checks the hashed key before discovery and isolates capture grants", async () => {
+  const {remoteMcp, digest} = await import("../lib/cloud-mcp.mjs");
+  const token = "a".repeat(43);
+  let capture = false;
+  const pool = {query:async (_, [hash])=>({rows:hash === digest(token)?[{capture}]:[]})};
+  const invoke = (key, origin) => remoteMcp(new Request(env.TBRAIN_ORIGIN+"/api/mcp", {
+    method:"POST", headers:{ Authorization:"Bearer "+key, "Content-Type":"application/json",
+      Accept:"application/json, text/event-stream", ...(origin && {origin})},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
+  }), pool, {...env, TBRAIN_ALLOW_CAPTURE:"1"});
+  assert.equal((await invoke("x".repeat(43))).status,401);
+  assert.equal((await invoke(token,"https://other.example")).status,401);
+  for (capture of [false,true]) {
+    const tools = (await (await invoke(token)).json()).result.tools.map(tool=>tool.name);
+    assert.ok(tools.includes("recall") && tools.includes("search_archive"));
+    assert.equal(tools.includes("archive_day"),capture);
+    assert.ok(!tools.includes("remember") && !tools.includes("mark_complete"));
+  }
+});
