@@ -52,7 +52,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent, contextual, preview } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent, contextual, preview, repeated } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -98,10 +98,10 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide}) : ""}
+    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide,repeated}) : ""}
     ${blend ? blendRanks(adjacent) : ""}
     ${multiple ? messagePage(t, ranking, citationScore, deep, history) : `selected as materialized (
-      select id,episode_id,score from ${ranking}
+      select id,episode_id,score${repeated ? ",candidate_id" : ""} from ${ranking}
       order by score desc,id limit ${preview || "$4"} offset $5
     ), citations as (
       select distinct on (s.episode_id) s.episode_id,p.id
@@ -111,8 +111,11 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       order by s.episode_id, ${citationScore} desc,p.id
     ), ${preview ? "shortlist" : "page"} as materialized (
       select coalesce(c.id,s.id) as id,${contextual ? "s.score as blend_score," : ""}
+        ${repeated ? `case when exists(select 1 from candidates where missing)
+          then 0.4 else coalesce(n.fifth,0.4) end as fifth,` : ""}
         -row_number() over (order by s.score desc,s.id) as score
       from selected s left join citations c using(episode_id)
+      ${repeated ? "left join neighbors n on n.episode_id=s.candidate_id and n.ordinal=1" : ""}
     )${preview ? ", page as materialized (select * from shortlist where score >= -$4::int)" : ""}`}`;
 }
 
@@ -448,7 +451,7 @@ function neighborScan(scan,filters,setSearchBreadth,withDetails=false) {
 // Only keywords supply an episode_id for choosing among lexical passages.
 // Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
 // This keeps the first eligible keyword result stable even if unindexed.
-function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
+function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide,repeated}) {
   const neighbors = neighborScan(scan,filters,setSearchBreadth);
   return `
     distances as materialized (
@@ -456,6 +459,7 @@ function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
     ), neighbors as materialized (
       select * from (
         select *,row_number() over (partition by episode_id order by distance,id) as ordinal
+          ${repeated ? ",1-lead(distance,4) over (partition by episode_id order by distance,id) as fifth" : ""}
         from distances where distance<=${wide ? 0.6 : 0.55}
       ) ranked_neighbors where ordinal<=${multiple ? "$12::int" : "1"}
     ), semantic as (
@@ -531,7 +535,7 @@ function blendRanks(adjacent) {
             stddev_pop(${local}) over ()
           else ${words} end` : words;
   return `${adjacent ? adjacentCoverage : ""} blended as (
-      select e.id,e.episode_id,
+      select e.id,e.episode_id,e.candidate_id,
         case when max(word_score) over ()=0 then similarity else
         ${lexical}
         + 0.8 * greatest(-1,(similarity-avg(similarity) over ()) /

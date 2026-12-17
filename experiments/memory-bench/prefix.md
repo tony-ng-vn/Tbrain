@@ -1,5 +1,8 @@
 # Repeating a first result or narrowing a deep search
 
+To reproduce this historical result, run the reader at `063f983`.
+See [repeated matches](repeated.md) for the current order.
+
 A local client with a ranking cache can reuse the first result even when contextual scoring stopped as soon as it knew the winner.
 A client can also ask for up to the first five results after a longer deep search.
 Both changes avoid ranking the same conversations again on an unchanged database snapshot.

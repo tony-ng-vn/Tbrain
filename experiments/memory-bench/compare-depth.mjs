@@ -27,16 +27,19 @@ export function depthControl(index) {
   });
 }
 
-function rankedRows(index,replay) {
-  const changes=load("depth-"+index);
-  const control=depthControl(index);
+function rankedRows(index,replay,repeated=false) {
+  const changes=load((repeated?"repeated-":"depth-")+index);
+  const control=repeated ? rankedRows(index).current : depthControl(index);
   assert.equal(control.length,changes.length);
   const current=control.map((r,i)=>{
     const key=r.id===undefined?[r.index,r.q]:[r.id];
     assert.deepEqual(changes[i].slice(0,-1),key);
     return {...r,order:depthOrder(r.order,changes[i].at(-1))};
   });
-  if (replay) assert.deepEqual(current,replay);
+  if (replay) {
+    assert.equal(replay.length,current.length);
+    current.forEach((row,i)=>assert.deepEqual(replay[i],row));
+  }
   return {control,current};
 }
 
@@ -81,58 +84,85 @@ function diagnose(rows) {
 }
 const percent=x=>+(100*x).toFixed(4);
 
-function compareSessions(control,current) {
+function compareSessions(control,current,repeated) {
+  const baseline=repeated?"deep":"combined";
+  const candidate=repeated?"repeated":"deep";
   const hebb=load("hebb-support"),palace=palaceCounts();
   const targets=goals().filter(g=>g.group==="LoCoMo Hebb Mind v4");
   const cases=current.map((row,i)=>{
     const [index,q,count]=hebb[i];
     assert.deepEqual([index,q],[row.index,row.q]);
-    return {index,n:row.gold.length,hebb:count,...palace[i],combined:covered(control[i]),deep:covered(row)};
+    return {index,n:row.gold.length,hebb:count,...palace[i],[baseline]:covered(control[i]),[candidate]:covered(row)};
   });
   const scores=[];
   for (const group of ["overall","first six","last four"]) {
     const part=cases.filter(r=>group==="overall" || (r.index<6)===(group==="first six"));
-    for (const reference of ["combined","hebb","hybrid","raw"]) {
+    for (const reference of [baseline,"hebb","hybrid","raw"]) {
       for (const metric of ["hit10","recall10","all10"]) {
         const score=(r,key)=>metric==="hit10"?Number(r[key]>0):metric==="all10"?Number(r[key]===r.n):r[key]/r.n;
         const mean=key=>part.reduce((sum,r)=>sum+score(r,key),0)/part.length;
-        const delta=r=>score(r,"deep")-score(r,reference);
+        const delta=r=>score(r,candidate)-score(r,reference);
         const clusters=change=>[...new Set(part.map(r=>r.index))].map(index=>{
           const rows=part.filter(r=>r.index===index);
           return {n:rows.length,delta:rows.reduce((sum,r)=>sum+change(r),0)};
         });
         const target=group==="overall" && reference==="hebb" && targets.find(t=>t.metric===metric);
         if (target) assert.ok(Math.abs(100*mean(reference)-target.best)<1e-8);
-        scores.push({group,reference,metric,n:part.length,before:percent(mean(reference)),deep:percent(mean("deep")),
+        // The shared session labels allow an exact miss budget even when
+        // the source reports only fractional recall. Never round a half
+        // miss up to a whole miss or use the displayed percentage.
+        const binary=metric!=="recall10" && reference!==baseline && group==="overall";
+        const misses=key=>part.filter(r=>!score(r,key)).length;
+        const allowed=binary && Math.floor(misses(reference)/2);
+        scores.push({group,reference,metric,n:part.length,before:percent(mean(reference)),[candidate]:percent(mean(candidate)),
           gains:part.filter(r=>delta(r)>0).length,losses:part.filter(r=>delta(r)<0).length,
           paired95:interval(clusters(delta)).join(" to "),
           // Positive margins mean the new error is less than half the reference error.
-          ...(reference!=="combined" && {halfError95:interval(clusters(r=>
-            (1-score(r,reference))/2-(1-score(r,"deep")))).join(" to ")}),
-          ...(target && {target:target.goal,met:100*mean("deep")>=target.goal})});
+          ...(reference!==baseline && {halfError95:interval(clusters(r=>
+            (1-score(r,reference))/2-(1-score(r,candidate)))).join(" to ")}),
+          ...(binary && {misses:misses(candidate),allowed,withinBudget:misses(candidate)<=allowed}),
+          ...(target && {target:target.goal,met:100*mean(candidate)>=target.goal})});
       }
     }
   }
   return scores;
 }
 
-export function scoreDepth(replays=[]) {
+// Keep history-level regressions visible even if another question in
+// the same history replaces the lost complete hit.
+function breakdown(control,current,key) {
+  const groups=new Map();
+  for (const [i,row] of current.entries()) {
+    const id=row[key];
+    if (!groups.has(id)) groups.set(id,{[key]:id,n:0,gains:0,losses:0});
+    const group=groups.get(id);
+    const before=covered(control[i])===row.gold.length;
+    const after=covered(row)===row.gold.length;
+    group.n++;
+    if (after && !before) group.gains++;
+    if (before && !after) group.losses++;
+  }
+  return [...groups.values()].sort((a,b)=>a[key]-b[key]);
+}
+
+export function scoreDepth(replays=[],repeated=false) {
   assert.ok(!replays.length || replays.length===3);
-  const {control,current}=rankedRows("locomo",replays[0]);
+  const {control,current}=rankedRows("locomo",replays[0],repeated);
   const users=new Map(load("users").map(r=>[r.id,r]));
   const transfer=["expanded","opening"].flatMap((index,j)=>{
-    const {control,current}=rankedRows(index,replays[j+1]);
+    const {control,current}=rankedRows(index,replays[j+1],repeated);
     const cases=current.map(({id,wide,order},i)=>{
       const {split,gold,supporting}=users.get(id);
       return {split,gold,supporting,previous:control[i].order.map(k=>wide[k]),ranked:order.map(k=>wide[k])};
     });
     return scoreCases(index,cases,[true],[5,10,20]);
   });
-  return {locomo:compareSessions(control,current),transfer,misses:diagnose(current)};
+  return {locomo:compareSessions(control,current,repeated),transfer,misses:diagnose(current),
+    histories:breakdown(control,current,"index"),categories:breakdown(control,current,"category")};
 }
 
-export function depthTimes(samples=load("depth-times")) {
-  const {control,current}=rankedRows("locomo");
+export function depthTimes(samples=load("depth-times"),repeated=false) {
+  const {control,current}=rankedRows("locomo",null,repeated);
   assert.equal(samples.length,Math.ceil(control.length/9));
   const cases=samples.map(({index,q,ids,ms},i)=>{
     const row=control[i*9];
@@ -141,7 +171,7 @@ export function depthTimes(samples=load("depth-times")) {
     assert.ok(ms.length===2 && ms.every(t=>Number.isFinite(t) && t>0));
     return {ms,hits:ids.map(list=>list.some(id=>row.gold.includes(id)))};
   }).slice(4);
-  return ["combined","deep"].map((reader,j)=>{
+  return (repeated?["deep","repeated"]:["combined","deep"]).map((reader,j)=>{
     const times=cases.map(r=>r.ms[j]).sort((a,b)=>a-b);
     const quantile=p=>+times[Math.ceil(times.length*p)-1].toFixed(2);
     const hits=cases.filter(r=>r.hits[j]);
@@ -152,11 +182,15 @@ export function depthTimes(samples=load("depth-times")) {
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const files=process.argv.slice(2);
+  const repeated=files[0]==="--repeated";
+  if (repeated) files.shift();
   assert.ok([0,3,4].includes(files.length));
   const read=p=>readFileSync(p,"utf8").trim().split("\n").map(JSON.parse);
-  const {locomo,transfer,misses}=scoreDepth(files.slice(0,3).map(read));
-  console.table(locomo.filter(r=>r.group==="overall" || r.reference==="combined"));
+  const {locomo,transfer,misses,histories,categories}=scoreDepth(files.slice(0,3).map(read),repeated);
+  console.table(locomo.filter(r=>r.group==="overall" || r.reference===(repeated?"deep":"combined")));
   console.table(misses);
+  console.table(histories);
+  console.table(categories);
   console.table(transfer.filter(r=>r.k===10));
-  console.table(depthTimes(files.length===4?read(files[3]):undefined));
+  console.table(depthTimes(files.length===4?read(files[3]):load(repeated?"repeated-times":"depth-times"),repeated));
 }

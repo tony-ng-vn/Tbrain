@@ -85,7 +85,7 @@ export function goals() {
     record(group,"recall10",row.config,100*row.meanRecall);
     record(group,"avgRetrievalMs",row.config,row.avgRetrievalMs,"lower");
   }
-  for (const row of [...load("studies"),...load("mempalace")]) {
+  for (const row of [...load("studies"),...load("mempalace"),...load("memorai")]) {
     for (const [key,value] of Object.entries(row.scores)) record(row.group,key,row.name,value);
   }
   // D-ACR evaluates dialogue evidence in variable-size results. Covered

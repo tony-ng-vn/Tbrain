@@ -157,6 +157,30 @@ Hebb Mind can count related turns alongside ten primary memories and can repeat 
 Tbrain returns one citation per distinct session.
 Neither score measures answer quality.
 
+## MemORAI retrieval and answer quality
+
+[MemORAI](https://aclanthology.org/2026.findings-acl.1408.pdf) reports results for LongMemEval-S and LoCoMo-10.
+[The ledger](data/memorai.jsonl) includes all 30 answer rows in Table 1, all 30 dataset and method combinations from Tables 2 and 3, and four additional retrieval rows for the two Qwen backbones in Table 12.
+We checked that the six retrieval scores for gpt-oss-20B in Table 12 match Tables 2 and 3 and counted them once.
+The paper specifies Contriever embeddings, three retrieved results for generation, temperature zero and GPT-4o judging.
+Keep these reported values separate from local results until question eligibility, recall aggregation, retrieved units and answer scoring match.
+
+In Table 12, Qwen3-30B-A3B reaches 92.28% session recall and 74.13% turn recall at ten on LoCoMo-10.
+These imply half-error targets of 96.14% and 87.065% respectively.
+The strongest session recall at ten in Table 2 on LongMemEval-S is 98.54%, implying 99.27%.
+It cannot substitute for the fraction of questions with every required session retrieved.
+
+Table 13 prints six numbers for seven named generation metrics, and the middle row conflicts with the column positions of Table 1.
+We retain the six numbers in printed order here and exclude the ambiguous table from target selection.
+
+| Backbone | First | Second | Third | Fourth | Fifth | Sixth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen3-8B | 50.65 | 45.58 | 29.66 | 47.15 | 35.02 | 89.52 |
+| gpt-oss-20B | 60.22 | 56.71 | 33.00 | 57.90 | 42.57 | 91.71 |
+| Qwen3-30B-A3B | 63.26 | 57.82 | 34.97 | 58.88 | 44.58 | 91.80 |
+
+The PDF SHA-256 is `131b42a05e96e04345af1a46fd8ab7b27fa04b3b75042de84b23b64ee9044c12`.
+
 ## MemPalace LoCoMo
 
 The [pinned results table](https://github.com/MemPalace/mempalace/blob/f95a9a279fa19d0712d9e369c47e3032ae65a7d9/benchmarks/BENCHMARKS.md#locomo-1986-multi-hop-qa-pairs) supplies the published percentages in [mempalace.jsonl](data/mempalace.jsonl).

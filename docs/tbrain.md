@@ -591,6 +591,10 @@ node scripts/tbrain.mjs search "Who arranged each reunion?" --mode blend --deep 
 This enables both contextual scoring and reranking.
 It keeps the first five combined hits, then uses the wider view to order the remaining candidates through position twenty.
 It preserves the cited passage for each conversation and the order after twenty.
+When at least half the conversations in the scoring window have five close matches, positions six through twenty can favor a sustained discussion.
+The reader uses only passages already eligible for this search and skips this adjustment when a keyword candidate lacks an embedding.
+Repeated statements can also be duplicates.
+Check [the coverage tradeoff](../experiments/memory-bench/repeated.md) before relying on the order.
 The same withdrawal and filter rules apply.
 It cannot be combined with an explicit false value for `contextual` or `rerank`.
 

@@ -1,5 +1,8 @@
 # Overlapping pages of the same search
 
+To reproduce this historical result, run the reader at `3a8b995`.
+See [repeated matches](repeated.md) for the current order.
+
 A local caller can issue several pages of a deep search before the first page finishes.
 Each request reads its own database rows.
 Identical model inputs can share pending work inside one process while the entry remains cached.

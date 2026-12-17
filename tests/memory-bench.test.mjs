@@ -1278,6 +1278,20 @@ test("deep blend changes only a complete permutation of ranks six through twenty
   }
 });
 
+test("MemORAI keeps QA, session and turn recall separate across backbone sizes",()=>{
+  const rows=load("memorai");
+  assert.equal(new Set(rows.map(r=>r.group+"/"+r.name)).size,64);
+  assert.equal(rows.length,64);
+  assert.equal(rows.flatMap(r=>Object.values(r.scores)).length,312);
+  const targets=goals().filter(r=>r.group.startsWith("MemORAI "));
+  assert.equal(targets.length,26);
+  const goal=(group,key)=>targets.find(r=>r.group==="MemORAI "+group && r.metric===key).goal;
+  assert.equal(goal("LoCoMo-10 sessions","recall10"),96.14);
+  assert.equal(goal("LoCoMo-10 turns","recall10"),87.065);
+  assert.equal(goal("LongMemEval-S sessions","recall10"),99.27);
+  assert.equal(goal("LoCoMo-10 QA","gpt4oJudge"),80.11);
+});
+
 test("MemPalace counts match the published totals before restricting the evidence labels",async()=>{
   const {palaceCounts}=await import("../experiments/memory-bench/compare-depth.mjs");
   const data=load("mempalace-support");
@@ -1309,6 +1323,35 @@ test("deep blend separates complete coverage from lost first-ten hits across dat
     [["expanded",458,460,2,0,469,468],["opening",453,456,4,1,467,466]]);
   assert.ok(transfer.filter(r=>r.k!==10).every(r=>r.gains+r.losses===0));
   assert.throws(()=>scoreDepth([[]]));
+});
+
+test("repeated matches preserve the prefix and meet the strict MemPalace miss budget by one",async()=>{
+  const {scoreDepth,depthTimes}=await import("../experiments/memory-bench/compare-depth.mjs");
+  const {locomo,transfer,histories,categories}=scoreDepth([],true);
+  assert.deepEqual(histories.filter(r=>r.losses>r.gains).map(r=>r.index),[2]);
+  assert.deepEqual(categories.map(r=>[r.gains,r.losses]),[[5,2],[3,1],[1,1],[0,0],[1,1]]);
+  const complete=locomo.filter(r=>r.reference==="deep" && r.metric==="all10");
+  assert.deepEqual(complete.map(r=>[r.n,r.gains,r.losses]),[[1978,10,5],[1154,4,2],[824,6,3]]);
+  const metric=(ref,key)=>locomo.find(r=>r.group==="overall" && r.reference===ref && r.metric===key);
+  const palace=metric("hybrid","all10");
+  assert.deepEqual([palace.misses,palace.allowed,palace.withinBudget],[150,151,true]);
+  assert.equal(metric("hebb","hit10").misses,36);
+  assert.equal(metric("hebb","all10").withinBudget,false);
+  assert.equal(metric("hebb","recall10").met,false);
+  assert.ok(transfer.every(r=>r.gains+r.losses===0 && r.anyBefore===r.anyAfter));
+  const times=load("repeated-times");
+  assert.deepEqual(depthTimes(times,true).map(r=>[r.reader,r.n]),[["deep",216],["repeated",216]]);
+  assert.throws(()=>depthTimes(times.with(0,{...times[0],ids:times[0].ids.map(a=>a.toReversed())}),true));
+  assert.throws(()=>scoreDepth([[],[],[]],true));
+});
+
+test("both deep readers must reuse the shortlist and reproduce the scale responses",async()=>{
+  const {scaleTimes}=await import("../experiments/memory-bench/compare-prefix.mjs");
+  const samples=load("repeated-scale");
+  const check=rows=>scaleTimes(rows,false,true);
+  assert.deepEqual(check(samples).map(r=>[r.total.n,r.followUp.avoided]),[[28,0],[28,0],[28,0]]);
+  assert.throws(()=>check(samples.with(0,{...samples[0],ranked:[1,0]})));
+  assert.throws(()=>check(samples.map(r=>({...r,digest:"a".repeat(64)}))));
 });
 
 test("timed ten-result searches must reproduce both complete top tens",async()=>{

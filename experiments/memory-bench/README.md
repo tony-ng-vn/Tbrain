@@ -1,11 +1,12 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16, with CueMap, Grove, D-ACR, Hebb Mind, MemPalace, Agent Memory Bench and ConvoMem retrieval added on 2026-12-17.
+Snapshot taken on 2026-12-16, with CueMap, Grove, D-ACR, [MemORAI](sources.md#memorai-retrieval-and-answer-quality), Hebb Mind, MemPalace, Agent Memory Bench and ConvoMem retrieval added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 542 external result rows, including variants and controls, with 9,128 scored values across 296 target groups.
+There are 606 external result rows, including variants and controls, with 9,440 scored values across 322 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [repeated matches within a conversation](repeated.md) for the latest deep search comparison with MemPalace and Hebb Mind.
 See [the optional user index](user-index.md) for role-filtered search costs on ten million passages.
 See [reusing passage candidates](resume.md) for the cost of repeating and continuing a short page.
 See [paired search timings](scoring-time.md) for the effect of starting longer scoring batches earlier.

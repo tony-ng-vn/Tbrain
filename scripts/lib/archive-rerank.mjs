@@ -554,7 +554,15 @@ export async function contextPage(rows,query,scorePassages=contextualLocal,{exte
   checkScores(later,extra.length);
   const values=contributions([...wideScores,...later],head.length+extra.length,0.8);
   const fixed=ranked.slice(0,5).map(hit=>hit.row);
-  const rest=[...head,...extra].map((row,i)=>({row,score:row.blend_score+values[i]}))
+  // A fifth related passage can distinguish a sustained discussion from
+  // a single matching aside. Skip this signal on sparsely indexed windows.
+  const window=[...head,...extra];
+  const fifths=window.map(row=>row.fifth ?? 0.4);
+  if (fifths.filter(x=>x>0.4).length*2>=window.length) {
+    const repeated=contributions(fifths,window.length,0.4);
+    for (let i=0;i<window.length;i++) values[i]+=repeated[i];
+  }
+  const rest=window.map((row,i)=>({row,score:row.blend_score+values[i]}))
     .filter(hit=>!fixed.includes(hit.row)).sort((a,b)=>b.score-a.score);
   return {rows:[...fixed,...rest.map(hit=>hit.row),...rows.slice(DEEP_CONTEXT_DEPTH)]};
 }
