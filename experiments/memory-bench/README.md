@@ -6,6 +6,7 @@ There are 606 external result rows, including variants and controls, with 9,440 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [broad keyword searches](keyword.md) for paired timings, heap reads and index costs on ten million synthetic passages and public conversations.
 See [skipping seen conversations](refine.md) for two-step searches that change the speaker or vocabulary.
 See [agent vocabulary and scoped identifiers](hints.md) for the LongMemEval-S replay, losses and ten-million-passage checks.
 See [sharing a first page](hit-budget.md) for precision, complete evidence and pagination across nine public samples.

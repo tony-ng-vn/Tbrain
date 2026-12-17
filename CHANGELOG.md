@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.136.0
+
+2026-12-17
+
+**Data**
+
+- Add an optional partial full-text index for broad single-word searches.
+  The reader uses a smaller candidate set only when it can preserve the original ordering.
+
+**Tools**
+
+- Build the index with `npm run search:keyword-index` after checking storage and write costs.
+
 ## v0.135.0
 
 2026-12-17
