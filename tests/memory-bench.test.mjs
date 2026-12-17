@@ -1440,3 +1440,27 @@ test("vector transport measurements require matching citations, opposite order a
     assert.throws(()=>vectorSummary(forward.with(0,{...forward[0],...change}),reverse));
   }
 });
+
+test("brief support comparisons preserve first hits, continuation and the independent probe pages",async()=>{
+  const {supportSummary}=await import("../experiments/memory-bench/compare-support.mjs");
+  const rows=load("brief-support"),probes=load("brief-support-probes");
+  const {summary,costs}=supportSummary(rows,probes);
+  const overall=summary.filter(r=>r.group==="all");
+  for (const r of overall.filter(r=>r.limit===1 || r.limit===10)) {
+    assert.equal(r.losses+r.gains,0);
+  }
+  const page=overall.find(r=>r.limit==="page");
+  assert.ok(page.after>page.before && page.losses===0 && page.meanAfter<page.meanBefore);
+  assert.equal(costs.find(r=>r.name==="brief").all,57);
+  assert.throws(()=>supportSummary(rows.slice(1),probes));
+  const [index,q,count,order]=rows[0];
+  for (const bad of [[index,q,1,order],[index,q,count,order.toReversed()],[index,q,count,Array(10).fill(order[0])]]) {
+    assert.throws(()=>supportSummary(rows.with(0,bad),probes));
+  }
+  const j=rows.findIndex(([, ,size])=>size>=3);
+  const [history,question,size,positions]=rows[j];
+  const swapped=positions.with(1,positions[2]).with(2,positions[1]);
+  assert.throws(()=>supportSummary(rows.with(j,[history,question,size,swapped]),probes));
+  const first=probes[0];
+  assert.throws(()=>supportSummary(rows,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
+});

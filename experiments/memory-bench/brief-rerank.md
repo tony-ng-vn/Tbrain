@@ -78,6 +78,9 @@ This check reuses the existing candidates, so it isolates the new step and does 
 
 ## Reproduce
 
+For the historical page rules in this report, use commit `b65152f` for the live replays.
+For the current reader, follow the [supporting citation comparison](support.md#reproduce).
+
 Run `node experiments/memory-bench/compare-brief-rerank.mjs` to check stored permutations, page sizes, overlapping probe rankings and costs.
 For live reads, follow the [probe setup](probes.md#reproduce) to obtain the pinned input files and configure a disposable local database.
 Run the two replays separately to avoid competing with the timing run.

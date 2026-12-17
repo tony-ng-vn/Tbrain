@@ -58,6 +58,6 @@ node "$bench/compare-vector.mjs" "$tmp/forward.jsonl" "$tmp/reverse.jsonl"
 The [warm search test](../../tests/tbrain-warm-search.test.mjs) also compares the binary binding directly with PostgreSQL's `vector_send` output for the previous text input.
 It covers both signed zeros, typed and ordinary arrays, opposite vectors sharing a question, and invalid inputs.
 
-A separate [ten-history replay](brief-rerank.md#reproduce) with six embedding threads and three extra ranking workers reproduced all 1,986 earlier first-page sizes and citation permutations.
+A separate [ten-history replay](brief-rerank.md#reproduce) at `b65152f` with six embedding threads and three extra ranking workers reproduced all 1,986 earlier first-page sizes and citation permutations.
 That check includes reranking and continuation.
 It does not time either operation.

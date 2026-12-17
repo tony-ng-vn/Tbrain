@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.114.0
+
+2026-12-17
+
+**API**
+
+- Prefer supporting turns from the leading named speaker in the same conversation during optional brief reranking.
+- Defer weak trailing citations to the next page while preserving the first hit and the full set of ten.
+
+**Tools**
+
+- Compare first-page support, context size and continued results across ten timestamped histories.
+
+**Docs**
+
+- Explain the new page boundaries and when to follow the next offset.
+
+---
+
 ## v0.113.2
 
 2026-12-17

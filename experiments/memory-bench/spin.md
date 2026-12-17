@@ -66,7 +66,7 @@ The document trial uses short passages and cannot establish a long-document inde
 ## Reproduce
 
 Run `node experiments/memory-bench/compare-spin.mjs` to read the stored times.
-For live measurement, use the pinned inputs and disposable local database in the [probe instructions](probes.md#reproduce).
+For the original live measurement, check out `5262d16` and use the pinned inputs and disposable local database in the [probe instructions](probes.md#reproduce).
 Run from the repository root with `dir` pointing to the input files.
 Use a temporary copy of the runner for the previous model modules so both versions share the current fixture and reader.
 
