@@ -114,26 +114,44 @@ export async function scoreBatches({tokenizer,network,workers},query,texts,conte
       for (const tensor of [...Object.values(inputs),...Object.values(output ?? {})]) tensor.dispose?.();
     }
   };
+  const batches=[];
+  for (let i=0;i<order.length;) {
+    const size=contextual ? (i<4 ? 2 : 3) : 5;
+    batches.push(order.slice(i,i+size));
+    i+=size;
+  }
+  // Four batches on three sessions used to leave one batch waiting for
+  // all the others. Start the two largest on workers and let the main
+  // session run the two smaller ones back to back. For four sessions
+  // start the heaviest full contextual batch first to hide setup time.
+  const split=workers.length===2 && batches.length===4;
+  if (split || (workers.length===3 && contextual && texts.length===CONTEXT_DEPTH)) {
+    // Tokenization pads each batch to its longest pair. Estimate cost
+    // from character lengths without changing any quantized group.
+    const cost=ids=>ids.length*(query.length+Math.max(...ids.map(i=>texts[i].length)));
+    batches.sort((a,b)=>cost(b)-cost(a));
+  }
   const scores=[];
-  for (let i=0;i<texts.length;) {
-    const group=[];
-    for (let lane=0;lane<=workers.length && i<texts.length;lane++) {
-      const size=contextual ? (i<4 ? 2 : 3) : 5;
-      const batch=order.slice(i,i+size).map(j=>texts[j]);
-      i+=size;
-      group.push(score(batch,i<texts.length ? workers[lane] : null));
-    }
+  async function run(ids,worker) {
+    const values=await score(ids.map(i=>texts[i]),worker);
+    checkScores(values,ids.length);
+    ids.forEach((id,j)=>{ scores[id]=values[j]; });
+  }
+  const extra=split ? batches.pop() : null;
+  const width=workers.length+1;
+  for (let i=0;i<batches.length;i+=width) {
+    const group=batches.slice(i,i+width);
+    const pending=group.map(async(ids,lane)=>{
+      const local=lane===group.length-1;
+      await run(ids,local ? null : workers[lane]);
+      if (local && extra) await run(extra,null);
+    });
     // Wait for sibling cleanup before releasing the model on a failure.
-    for (const result of await Promise.allSettled(group)) {
+    for (const result of await Promise.allSettled(pending)) {
       if (result.status==="rejected") throw result.reason;
-      scores.push(...result.value);
     }
   }
-  if (!contextual) return scores;
-  checkScores(scores,texts.length);
-  const restored=[];
-  order.forEach((original,i)=>{ restored[original]=scores[i]; });
-  return restored;
+  return scores;
 }
 
 function checkScores(logits,length) {

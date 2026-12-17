@@ -8,6 +8,7 @@ It cannot count every product, private run or unpublished metric.
 
 See [the optional user index](user-index.md) for role-filtered search costs on ten million passages.
 See [reusing passage candidates](resume.md) for the cost of repeating and continuing a short page.
+See [paired search timings](scoring-time.md) for the effect of starting longer scoring batches earlier.
 See [shorter first pages](single-pages.md) for when a named match can stand alone without changing the order.
 See [continuation coverage](followups.md) for supporting turns recovered after the first page.
 See [short replies](short-replies.md) for the effect of dropping the vocabulary bonus after ten candidates.

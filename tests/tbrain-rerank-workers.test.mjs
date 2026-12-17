@@ -101,7 +101,9 @@ test("contextual scoring groups long excerpts in pairs and restores every score 
     const model=fixture(Array(lanes).fill(worker));
     model.network=async inputs=>({logits:{data:await worker(inputs)}});
     assert.deepEqual(await scoreBatches(model,"q",texts,true),lengths);
-    assert.deepEqual(model.batches.map(batch=>batch.map(s=>s.length)),[[10,9],[8,7],[6,5,4],[3,2,1]]);
+    const groups=model.batches.map(batch=>batch.map(s=>s.length));
+    const original=[[10,9],[8,7],[6,5,4],[3,2,1]];
+    assert.deepEqual(groups,lanes<2 ? original : [original[0],original[2],original[1],original[3]]);
     assert.deepEqual(model.disposed.sort(),texts.slice().sort());
   }
 });
@@ -127,4 +129,47 @@ test("q8 sessions bound idle spinning without resizing thread pools or changing 
       ...options,extra:{session:{intra_op:{spin_duration_us:"100"}}},
     });
   }
+});
+
+test("two workers start long batches while the main session finishes both shorter ones",async()=>{
+  const texts=Array.from({length:20},(_,i)=>String(i).padEnd([25,60,5,40][Math.floor(i/5)],"x"));
+  const values=batch=>batch.map(t=>parseInt(t,10));
+  const pending=[],started=[],local=[];
+  const worker=inputs=>{
+    const batch=inputs.input_ids.data;
+    started.push(values(batch));
+    return new Promise(resolve=>pending.push(()=>resolve(values(batch))));
+  };
+  const model=fixture([worker,worker]);
+  model.network=async inputs=>{
+    const data=values(inputs.input_ids.data);
+    local.push(data);
+    return {logits:{data}};
+  };
+  const scored=scoreBatches(model,"q",texts);
+  await new Promise(resolve=>setImmediate(resolve));
+  const completed=local.length;
+  for (const finish of pending.reverse()) finish();
+  assert.deepEqual(await scored,values(texts));
+  assert.equal(completed,2);
+  assert.deepEqual(started,[[5,6,7,8,9],[15,16,17,18,19]]);
+  assert.deepEqual(local,[[0,1,2,3,4],[10,11,12,13,14]]);
+  assert.deepEqual(model.disposed.sort(),texts.slice().sort());
+});
+
+test("a bad local batch cannot shift later scores and waits for other workers to finish",async()=>{
+  const texts=Array.from({length:20},(_,i)=>String(i));
+  let finished=0;
+  const worker=async inputs=>{
+    await new Promise(resolve=>setImmediate(resolve));
+    finished++;
+    return inputs.input_ids.data.map(Number);
+  };
+  const model=fixture([worker,worker]);
+  let calls=0;
+  model.network=async()=>({logits:{data:Array(++calls===1?4:6).fill(1)}});
+  await assert.rejects(scoreBatches(model,"q",texts),/Invalid ranking scores/);
+  assert.equal(finished,2);
+  assert.equal(calls,1);
+  assert.equal(model.disposed.length,15);
 });
