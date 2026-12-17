@@ -165,10 +165,12 @@ const {client,close}=await createTbrainTestDatabase();
 let n=0,scorer;
 try {
   if (flag==="--time-leader" || flag==="--time-depth") {
-    const {loadReranker,scoreBatches}=await import("../../scripts/lib/archive-rerank.mjs");
+    const {loadReranker,scoreBatches,scoreViews}=await import("../../scripts/lib/archive-rerank.mjs");
     const model=await loadReranker();
     scorer={
-      score:(query,texts)=>scoreBatches(model,query,texts,true),
+      score:Object.assign((query,texts)=>scoreBatches(model,query,texts,true),{
+        views:(query,views)=>scoreViews(model,query,views),
+      }),
       async close(){
         for (const worker of model.workers) worker.close();
         await model.network.dispose();
@@ -203,16 +205,19 @@ try {
           const position=n++;
           if (position%9) continue;
           const vector=await embedQueryCached(question.trim());
-          const ids=[],ms=[];
+          const ids=[],ms=[],responses=[];
           const deps={embedQuery:async()=>vector,scorePassages:scorer.score};
-          for (const j of position%2?[1,0]:[0,1]) {
+          const reverse=process.env.TBRAIN_BENCH_REVERSE==="1";
+          for (const j of (position%2)!==Number(reverse)?[1,0]:[0,1]) {
             const input={mode:"blend",query:question,contextual:true,rerank:true,deep:!!previous || !!j,limit:10};
             const reader=!j && previous ? previous : searchArchive;
             const start=performance.now();
             const page=await reader(client,"brain_dev",input,deps);
             ms[j]=performance.now()-start;
+            responses[j]=page;
             ids[j]=page.hits.map(hit=>known.get(hit.id).i);
           }
+          if (process.env.TBRAIN_BENCH_IDENTICAL==="1") assert.deepEqual(responses[0],responses[1]);
           assert.deepEqual(ids[0].slice(0,5),ids[1].slice(0,5));
           console.log(JSON.stringify({index,q,ms,ids}));
           continue;

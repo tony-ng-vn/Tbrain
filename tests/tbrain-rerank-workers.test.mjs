@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { scoreBatches } from "../scripts/lib/archive-rerank.mjs";
+import { cachedScorer, scoreBatches, scoreViews } from "../scripts/lib/archive-rerank.mjs";
 import { batchWorker, workerCount } from "../scripts/lib/archive-workers.mjs";
 
 test("extra CPU workers are opt-in and bounded by four batches",()=>{
@@ -172,4 +172,86 @@ test("a bad local batch cannot shift later scores and waits for other workers to
   assert.equal(finished,2);
   assert.equal(calls,1);
   assert.equal(model.disposed.length,15);
+});
+
+test("context views share idle lanes without mixing padded batches or scores",async()=>{
+  const views=[10,10,7].map((n,j)=>Array.from({length:n},(_,i)=>"x".repeat(1+i+j*12)));
+  const reference=fixture([]);
+  reference.network=async inputs=>({logits:{data:inputs.input_ids.data.map(t=>t.length)}});
+  const expected=[];
+  for (const texts of views) expected.push(await scoreBatches(reference,"q",texts,true));
+  for (let n=0;n<=3;n++) {
+    const workers=Array.from({length:n},()=>async inputs=>inputs.input_ids.data.map(t=>t.length));
+    const model=fixture(workers);
+    model.network=reference.network;
+    assert.deepEqual(await scoreViews(model,"q",views),expected);
+    assert.deepEqual(model.batches.sort(),[...reference.batches].sort());
+    assert.deepEqual(model.disposed.sort(),views.flat().sort());
+  }
+});
+
+test("group scoring joins pending and cached views and retries a failed group",async()=>{
+  const calls=[];
+  const score=cachedScorer(async()=>[1],32,async(q,views)=>{
+    calls.push(views);
+    if (calls.length===1) throw Error("busy");
+    return views.map(([text])=>[text.length]);
+  });
+  const a=["a"],b=["bb"],c=["ccc"];
+  await score("q",a);
+  await assert.rejects(score.views("q",[b,c]),/busy/);
+  const both=score.views("q",[a,b,c,b]);
+  assert.deepEqual(await score("q",b),[2]);
+  assert.deepEqual(await both,[[1],[2],[3],[2]]);
+  assert.deepEqual(await score.views("q",[c,a]),[[3],[1]]);
+  assert.deepEqual(calls,[[b,c],[b,c]]);
+});
+
+test("a failed view waits for active workers and never starts the remaining batches",async()=>{
+  let done=0;
+  const worker=async inputs=>{
+    await new Promise(resolve=>setImmediate(resolve));
+    done++;
+    return inputs.input_ids.data.map(Number);
+  };
+  const model=fixture([worker,worker]);
+  model.network=async()=>{throw Error("unavailable");};
+  const texts=Array.from({length:10},(_,i)=>String(i));
+  await assert.rejects(scoreViews(model,"q",[texts,texts]),/unavailable/);
+  assert.equal(done,2);
+  assert.equal(model.batches.length,3);
+  assert.deepEqual(model.disposed.sort(),model.batches.flat().sort());
+});
+
+test("two workers can start a second view while the first is still scoring",async()=>{
+  const pending=[];
+  const worker=inputs=>new Promise(resolve=>pending.push(()=>resolve(inputs.input_ids.data.map(Number))));
+  const model=fixture([worker,worker]);
+  model.network=async inputs=>({logits:{data:inputs.input_ids.data.map(Number)}});
+  const views=[Array(10).fill("100"),Array(10).fill("2")];
+  const result=scoreViews(model,"q",views);
+  await new Promise(resolve=>setImmediate(resolve));
+  const started=model.batches.some(batch=>batch.includes("2"));
+  for (const resolve of pending) resolve();
+  assert.deepEqual(await result,views.map(texts=>texts.map(Number)));
+  assert.equal(started,true);
+});
+
+test("only unconditional context views are grouped, including a short final view",async()=>{
+  const {contextPage}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:13},(_,i)=>({
+    quote:String(i),preceding:["a","b"],following:["c","d"],blend_score:i===0?1:0,
+  }));
+  const batches=[];
+  const separate=async (_,texts)=>texts.map((text,i)=>text.length+i);
+  const grouped=Object.assign(async(q,texts)=>separate(q,texts),{
+    async views(q,views) {
+      batches.push(views.map(texts=>texts.length));
+      return Promise.all(views.map(texts=>separate(q,texts)));
+    },
+  });
+  for (const opts of [{firstOnly:true,deep:true,extended:true},{extended:true},{deep:true},{deep:true,extended:true}]) {
+    assert.deepEqual(await contextPage(rows,"q",grouped,opts),await contextPage(rows,"q",separate,opts));
+  }
+  assert.deepEqual(batches,[[10,10],[10,3],[10,10,3]]);
 });
