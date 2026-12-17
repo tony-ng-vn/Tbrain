@@ -6,7 +6,8 @@ import { load, metrics } from "./score.mjs";
 
 const ids = pairs => pairs.map(pair=>pair.join("/"));
 
-export function compareMultiple(rows) {
+export function compareMultiple(rows,cap=3) {
+  assert.ok(cap===3 || cap===5);
   const baseline = new Map(load("turns").map(r=>[r.id,r]));
   const histories = new Map(load("hybrid").map(r=>[r.id,r]));
   const types = new Map(load("longmemeval").map(r=>[r.id,r.type]));
@@ -23,7 +24,7 @@ export function compareMultiple(rows) {
       const [session] = pair;
       if (!counts.has(session)) first.push(pair);
       counts.set(session,(counts.get(session) ?? 0)+1);
-      assert.ok(counts.get(session)<=3);
+      assert.ok(counts.get(session)<=cap);
     }
     // The control stops after 20 results. A full 50-message page may contain
     // fewer distinct sessions, but an exhausted stream must include them all.
