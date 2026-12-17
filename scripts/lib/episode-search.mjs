@@ -20,7 +20,7 @@ export function archiveScope(t,sourceId,hybrid) {
       select id from ${t.episodes} where source_id=$6::uuid limit 33
     ), source_passages as materialized (
       select id,episode_id,fts,speaker,occurred_at
-        ${hybrid ? ",embedding,sender_deleted_at,redaction_reason" : ""}
+        ${hybrid ? ",embedding,sender_deleted_at,redaction_reason,start_offset,end_offset" : ""}
       from ${t.evidence}
       where (select count(*) from source_episodes)<=32
         and episode_id=any(array(select id from source_episodes))
@@ -40,7 +40,8 @@ export function archiveScope(t,sourceId,hybrid) {
   return {prefix,scan};
 }
 
-// Count distinct episodes for rarity. Reward coverage across passages,
+// Each row in counts represents one episode and normalized term. Compute
+// rarity once per term and reuse it across episodes. Reward coverage,
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
@@ -68,16 +69,18 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
         least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency,
         length(e.fts) as size
-      from candidates c join ${t.evidence} e on c.id=e.id
+      from candidates e
       cross join terms t where e.fts @@ t.term
     ), counts as (
       select episode_id,term,sum(strength) as mentions,max(weight) as weight
       from matches group by episode_id,term
+    ), rarity as materialized (
+      select term,max(weight) * ln(1 +
+        (select count(distinct episode_id) from matches)::numeric / count(*)) as importance
+      from counts group by term
     ), weights as materialized (
-      select episode_id,term,mentions,weight * ln(1 +
-        (select count(distinct episode_id) from matches)::numeric /
-        count(*) over (partition by term)) as importance
-      from counts
+      select episode_id,term,mentions,importance
+      from counts join rarity using(term)
     ), totals as (
       select episode_id,sum(importance * mentions / (2+mentions)) as score
       from weights group by episode_id
@@ -222,7 +225,7 @@ function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
 // Adding two puts them above the maximum combined reciprocal score (1+1).
 // For every old hit, retain its ID and nullable lexical episode_id.
 // A null prevents a wider keyword match replacing a semantic citation.
-const expandedRanks = `original as (
+const expandedRanks = `original as materialized (
       select *,row_number() over (order by score desc,id) as pos from fused
     ), more_keywords as (
       select episode_id,id,score,row_number() over (order by score desc,id) as pos
@@ -243,19 +246,20 @@ const expandedRanks = `original as (
     ),`;
 
 // Only use matches that already passed all filters and made the keyword
-// shortlist. A source can separate consecutive turns by one or two newlines.
+// shortlist. Materialize coverage once so a nested loop cannot repeat the
+// window and JSON work per candidate. Consecutive turns can have two newlines.
 // Never join across a larger gap, even if intervening evidence was excluded.
 const adjacentCoverage = `clues as (
       select m.episode_id,m.id,m.start_offset,m.end_offset,m.size,
         jsonb_object_agg(m.term::text,w.importance) as words
       from matches m join weights w using(episode_id,term)
-      join more_keywords k using(episode_id)
+      where m.episode_id=any(array(select episode_id from more_keywords))
       group by m.episode_id,m.id,m.start_offset,m.end_offset,m.size
     ), pairs as (
       select *,start_offset-lag(end_offset) over span as gap,
         lag(words) over span as previous,lag(size) over span as previous_size
       from clues window span as (partition by episode_id order by start_offset,end_offset,id)
-    ), coverage as (
+    ), coverage as materialized (
       select episode_id,max(greatest(
         (select sum(value::float8) from jsonb_each_text(words)) / (1+size/1000.0),
         case when gap between 0 and 2 then

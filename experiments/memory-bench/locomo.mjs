@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
-import { embedDocuments, WEIGHTS_DTYPE } from "../../scripts/lib/embeddings.mjs";
+import { embedDocuments, embedQueryCached, WEIGHTS_DTYPE } from "../../scripts/lib/embeddings.mjs";
 
 function uuid(label) {
   const hex=createHash("sha256").update(label).digest("hex");
@@ -63,7 +63,11 @@ async function search(client,known,query,mode) {
   return ids;
 }
 
-const bytes=readFileSync(process.argv[2]);
+const [file,flag,control]=process.argv.slice(2);
+assert.ok(process.argv.length===3 || (process.argv.length===5 && flag==="--time-against"),
+  "Supply the LoCoMo file and optionally --time-against <previous checkout>");
+const compare=flag ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
+const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
 const {client,close}=await createTbrainTestDatabase();
@@ -78,6 +82,13 @@ try {
       for (const [q,{question,evidence,category}] of qa.entries()) {
         const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
         if (!refs.length) continue;
+        if (compare) {
+          const input={query:question,mode:"blend",limit:20};
+          const {ms}=await compare(client,input,await embedQueryCached(question),n%2);
+          console.log(JSON.stringify({n,index,q,ms}));
+          n++;
+          continue;
+        }
         const wide=await search(client,known,question,"hybrid");
         const blend=await search(client,known,question,"blend");
         assert.deepEqual(new Set(blend),new Set(wide));

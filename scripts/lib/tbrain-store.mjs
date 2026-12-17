@@ -450,17 +450,21 @@ export async function searchArchive(client, schema, input, { cache = null, embed
         ${hybrid ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
+  // Pass the indexed fields through the shortlist instead of looking up
+  // the same 512 rows again by ID. Literal search only needs ID and rank.
+  const adjacent = blend && ranking[2]==="neutral" && terms.length>1;
   const eligible = scan((table,condition)=>`
     with ranked as (
-      select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
+      select e.id, e.episode_id, e.speaker,
+        ${terms ? "e.fts," : ""}${adjacent ? "e.start_offset,e.end_offset," : ""}
+        ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
       where e.fts @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
       order by score desc, e.id offset 0
     )
-    select r.id,r.score from ranked r where ${eligibleRole("r")}
+    select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const adjacent = blend && ranking[2]==="neutral" && terms.length>1;
   const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
