@@ -365,6 +365,27 @@ For up to ten reads, choose a per-passage `text_limit` of 1 to 8000 units, defau
 The product of read count, passages per window including the anchor and text limit cannot exceed 64000.
 Use the single-search tool for automatic context selection or full hit metadata.
 
+### Share a reading budget across leads
+
+Use `hit_budget` when queries compete for limited reading space.
+For example, ask for up to six hits split across three searches with at most four from any one.
+
+```json
+{"searches":[{"query":"GL-49","mode":"exact"},{"query":"blue glaze","mode":"messages"},{"query":"kiln schedule","mode":"messages"}],"hit_budget":6}
+```
+
+Choose an integer from the number of searches through 40.
+The sum of individual limits may exceed 40 when the shared cap is present.
+Each nonempty query gets its first result.
+The remaining slots favor earlier ranks and, for message searches, hits close in score to that query's first match on this page.
+Other modes use rank alone.
+Ties favor earlier ranks and then input order.
+An empty query releases its share.
+The budget counts matches before deduplication and excludes explicit reads and neighbors.
+For cited requests the text budget still covers every possible opened window, including neighbors.
+The shared cap may shorten a page even when a later match is relevant.
+Continue each search using its own `next_offset`, or omit the shared cap for fixed page sizes.
+
 ### Open ranked originals immediately
 
 Use `view: "cited"` when you already know how many results you want to verify.

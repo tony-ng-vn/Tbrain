@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.133.0
+
+2026-12-17
+
+**API**
+
+- Set `hit_budget` in `explore_archive` to share a result cap across independent searches.
+  Each search keeps its order and can resume at its first omitted result.
+
+**Tools**
+
+- The portable `explore` command accepts the same optional budget.
+
 ## v0.132.0
 
 2026-12-17

@@ -72,9 +72,10 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   const fromCli=JSON.parse(execFileSync(process.execPath,["scripts/tbrain.mjs","explore","-"],
     {env,input:JSON.stringify(plan),encoding:"utf8",timeout:10000}));
   assert.deepEqual(fromCli,scan);
-  const request={...plan,view:"cited",context:1};
+  const request={...plan,view:"cited",context:1,hit_budget:2};
   const {trace:citedTrace,...cited}=await client.call("explore_archive",request);
   assert.equal(citedTrace.disabled,true);
+  assert.deepEqual(cited.pages.map(page=>page.matches.length),[1,1]);
   assert.deepEqual(JSON.parse(execFileSync(process.execPath,["scripts/tbrain.mjs","explore","-"],
     {env,input:JSON.stringify(request),encoding:"utf8",timeout:10000})),cited);
   assert.equal(cited.passages[cited.pages[0].matches[0]].id,hit.id);

@@ -1,0 +1,2 @@
+{"depth":2,"groups":20,"checked":640,"faster":10,"fixed":{"p50_ms":10.19,"p95_ms":17.96},"shared":{"p50_ms":10.93,"p95_ms":15.67}}
+{"depth":5,"groups":20,"checked":1600,"faster":1,"fixed":{"p50_ms":8.48,"p95_ms":8.97},"shared":{"p50_ms":8.91,"p95_ms":9.2}}

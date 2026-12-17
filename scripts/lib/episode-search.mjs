@@ -46,7 +46,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, {mode,per_episode}) {
+export function episodePage(t, eligible, {mode,per_episode}, includePriority=false) {
   const messages=mode==="messages";
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
@@ -100,7 +100,7 @@ export function episodePage(t, eligible, {mode,per_episode}) {
         then detail else 12 end as priority
       from scored
     ), page as materialized (
-      select id,-row_number() over (order by priority desc,detail desc,id) as score
+      select id,-row_number() over (order by priority desc,detail desc,id) as score${includePriority ? ",priority" : ""}
       from boosted order by priority desc,detail desc,id limit $4 offset $5
     )`;
   return `${shared}, totals as (
