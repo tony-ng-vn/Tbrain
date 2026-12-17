@@ -1,7 +1,5 @@
 /** @type {import("next").NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ["@huggingface/transformers"],
-  outputFileTracingExcludes: { "/api/*": ["node_modules/@huggingface/**", "node_modules/onnxruntime*/**"] },
   async headers() {
     return [{ source: "/:path*", headers: [
       { key: "X-Frame-Options", value: "DENY" },

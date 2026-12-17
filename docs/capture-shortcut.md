@@ -34,7 +34,7 @@ Each clip is one JSON file with any of these fields, all optional:
 ```
 
 A plain `.txt` file works too; its whole content becomes the note.
-The `selection` is stored as quoted evidence with no speaker, and the `note` is stored as your words (speaker "Tony"), so recall and embeddings work over the meat of the clip.
+The `selection` is stored as quoted evidence with no speaker, and the `note` is stored as your words (speaker "Tony"), so recall can find the text and preserve attribution.
 
 ## Shortcut 1: "Brain" (the instant one)
 

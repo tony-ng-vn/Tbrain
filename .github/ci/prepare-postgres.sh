@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# Run only on fresh GitHub-hosted runners. The two suites have separate databases.
+# Run only on fresh GitHub-hosted runners.
 set -euo pipefail
 state="$RUNNER_TEMP/tbrain-$1"
 case "$1" in
   capture)
-    image=pgvector/pgvector:0.8.6-pg17
+    image=postgres:17
     port=5432 user=tbrain_test password=isolated_test_only database=tbrain_test
-    ;;
-  recall)
-    image=pgvector/pgvector:pg17
-    port=55433 user=bench password=bench database=recallbench
     ;;
   *) exit 2 ;;
 esac
@@ -30,14 +26,14 @@ start_database() {
   return 1
 }
 
-# The app job installs and audits the entire lock. These jobs use only the
+# The app job installs and audits the entire lock. This job uses only the
 # backend runtime. Keep the same lock and the original manifests at test time.
 install_backend() {
   local staging
   staging=$(mktemp -d)
   cp package-lock.json "$staging/"
   jq 'del(.devDependencies) | .dependencies |= {
-    "@huggingface/transformers", "@modelcontextprotocol/sdk", "chrono-node", pg, zod
+    "@modelcontextprotocol/sdk", "chrono-node", pg, zod
   }' package.json > "$staging/package.json"
   npm ci --prefix "$staging" --prefer-offline
   mv "$staging/node_modules" node_modules
@@ -52,9 +48,7 @@ case "$2" in
       start_database &
       postgres=$!
       status=0
-      if [[ "$1" == capture ]]; then
-        cargo build --release --locked --example rank-shadow || status=$?
-      fi
+      cargo build --release --locked --example rank-shadow || status=$?
       wait "$postgres" || status=$?
       echo "$status" > "$state/result"
     ) </dev/null > "$state/log" 2>&1 &

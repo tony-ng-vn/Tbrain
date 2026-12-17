@@ -17,7 +17,7 @@ test("recall claims a conflict only for an explicit link between returned nodes"
     ($1,'moment','Copper orchard meeting','The copper orchard meeting is Monday.','The copper orchard meeting is Monday.','2026-09-20'),
     ($2,'moment','Copper orchard schedule','The copper orchard meeting is Tuesday.','The copper orchard meeting is Tuesday.','2026-09-10')`, [first, second]);
   const edge = (await db.client.query("insert into brain_dev.edges(source,target,why) values($1,$2,'These memories do not contradict each other.') returning id", [first, second])).rows[0].id;
-  const read = filters => recall("copper orchard", { client: db.client, schema: "brain_dev", embedQuery: async () => null, layer: "nodes", ...filters });
+  const read = filters => recall("copper orchard", { client: db.client, schema: "brain_dev", layer: "nodes", ...filters });
 
   await t.test("a free-form mention or negation is not an explicit conflict label", async () => {
     for (const why of ["These memories do not contradict each other.", "The earlier claim was called contradictory, but Tony has not agreed."]) {

@@ -24,7 +24,7 @@ test("recall points both servers and CLI to exact passages with bounded context"
   const first = await save(session);
   const long = await save(fixture({ source_id, source_key: "other", reflection: null, messages: [{ ...session.messages[0], text }] }));
   async function lookup(query, id, length) {
-    const { hits } = await recall(query, { client: db.client, schema: "brain_dev", embedQuery: async () => null });
+    const { hits } = await recall(query, { client: db.client, schema: "brain_dev" });
     const hit = hits.find(item => item.provenance?.evidence_id === id);
     assert.ok(hit);
     assert.equal(hit.quote_truncated, true);
@@ -40,10 +40,8 @@ test("recall points both servers and CLI to exact passages with bounded context"
   assert.ok(hit.quote.length <= 700);
   assert.equal(hit.quote, text.slice(hit.quote_offset, hit.quote_offset + hit.quote.length));
   assert.equal(hit.read.arguments.text_offset, hit.quote_offset);
-  // Text output must work in CI without a model download.
-  const offline = `import { env } from ${JSON.stringify(import.meta.resolve("@huggingface/transformers"))}; env.allowRemoteModels = false;`;
   const output = execFileSync(process.execPath, [
-    "--import", `data:text/javascript,${encodeURIComponent(offline)}`, "scripts/recall.mjs", question, "--source-id", source_id,
+    "scripts/recall.mjs", question, "--source-id", source_id,
   ], { env, encoding: "utf8", timeout: 60000 });
   for (const phrase of [target, `evidence ${long.evidence_ids[0]}`, `text offset ${hit.quote_offset} of ${text.length}`]) {
     assert.ok(output.includes(phrase), phrase);

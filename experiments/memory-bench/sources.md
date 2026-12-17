@@ -76,7 +76,7 @@ Coding resource tiers are ordinal and cannot support a numeric speedup claim.
   Missing build cost is left null, never treated as a measured zero.
   The individual category denominators are 70, 32, 37 and 13.
 - The [ConvoMem report](https://github.com/Markgatcha/memos/blob/a2e30a68004fa5746297387bbee82e3f1966f558/docs/artifacts/convomem-525-retrieval.json) from Markgatcha/memos contributes 16 overall and 36 category percentages to studies.jsonl.
-  The [message rankings](convomem.md) reproduce the reported scores using the matched evidence in 387 of 525 questions.
+  The [published message rankings](data/convomem-reported.jsonl) reproduce the reported scores using the matched evidence in 387 of 525 questions.
   The name identifies this repository only.
   The raw report records local changes at run time and no immutable model revision.
 - [studies.jsonl](data/studies.jsonl) includes [Memora Table 3](https://arxiv.org/html/2604.20006v1) on obsolete memories across three durations, [MemoryArena Table 3](https://arxiv.org/html/2608.13883v1) on multi-session task success and partial progress, and [lexical-dense fusion Tables 2 and 4](https://arxiv.org/html/2606.04194v1) on LoCoMo retrieval.
@@ -147,15 +147,8 @@ We multiplied each confidence by its gold session count, checked that it was wit
 Timing uses the report's `avg_retrieval_latency_ms` under concurrency four.
 We did not run their software or match their hardware, concurrency or database, so the time is a reference only.
 
-Run `node experiments/memory-bench/compare-hebb.mjs` to compare the first ten blend hits with those reported scores.
-Each contextual variant only permutes the same ten sessions.
-Tbrain returned at least one supporting conversation for 1,935 questions versus 1,894 in the report, gaining 61 and losing 20.
-Halving 84 misses requires 1,936 hits.
-Mean recall was 94.9125% versus 91.6697%, below the 95.8348% target.
-The runs share labels and a nominal result limit but differ in evidence budgets.
-Hebb Mind can count related turns alongside ten primary memories and can repeat sessions.
-Tbrain returns one citation per distinct session.
-Neither score measures answer quality.
+The [historical comparison](../../archive/local-models/memory-bench/reports/sources.md#hebb-mind-session-retrieval) used a different evidence budget.
+It does not establish current retrieval or answer quality.
 
 ## MemORAI retrieval and answer quality
 

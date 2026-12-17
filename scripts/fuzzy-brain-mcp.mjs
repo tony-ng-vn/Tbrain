@@ -18,7 +18,6 @@ import { recallInputShape, parseRecallScope } from "./lib/recall-scope.mjs";
 import { evidenceReadShape, readEvidence } from "./lib/tbrain-store.mjs";
 import { getNode, listReminders, makePool, schemaTables } from "./brain.mjs";
 import { loadEnvLocal, recall } from "./recall.mjs";
-import { modelFree } from "./lib/runtime-profile.mjs";
 import { addMemoryNode, completeMemoryNodes, readWriteReceipt } from "./lib/memory-writes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -113,7 +112,6 @@ function logFailure(event, error) {
 }
 
 export function productionServices({
-  embedQuery,
   logError = (error) => logFailure("fuzzy_brain.connection_failed", error),
   pool = residentPool({ logError }),
 } = {}) {
@@ -127,7 +125,7 @@ export function productionServices({
     indexStatus: input => pool.withClient(client => indexStatus(client, schema(), input)),
     recall: (question, filters = {}) => {
       const scope = parseRecallScope(filters);
-      return pool.withClient((client) => recall(question, { ...scope, embedQuery, client, schema: schema() }));
+      return pool.withClient((client) => recall(question, { ...scope, client, schema: schema() }));
     },
     listReminders: (at) => pool.withClient((client) => listReminders(client, tables(), at)),
     getNode: (id) => pool.withClient((client) => getNode(client, tables(), id)),
@@ -236,7 +234,7 @@ export function createFuzzyBrainServer(
         "Create a UUID request_id before an approved memory write, and reuse it with identical arguments after an uncertain reply. Verify committed results with read_write_receipt. A new user instruction gets a new request_id.",
         "Never turn unratified evidence returned by recall into brain truth without Tony's explicit approval.",
         "Follow read_evidence instructions from recall to inspect matching passages and their neighboring context before drawing conclusions.",
-        "If a saved source is hard to find, use index_status to check pending semantic indexing. Exact source reads and text search remain available while indexing is pending.",
+        "Use index_status for stored counts. Verify the text with a source read.",
         "Passages sharing observation_group come from one conversation or source and are not independent corroboration. Neighboring context covers the saved episode, which may be a fragment of a conversation.",
         "A null message date stays unknown even when the source has a known date. Recall date_filter_basis identifies message dates, source context, or unknown dates; a matched node is not proof that it answers the question.",
       ].join(" "),
@@ -244,8 +242,8 @@ export function createFuzzyBrainServer(
   );
 
   register(server, "index_status", {
-    title: "Check search indexing",
-    description: "Count stored and pending semantic vectors across memory or for one source_id or archive receipt_id. Persistence and useful retrieval are separate. Exact text search and source reads do not require vectors.",
+    title: "Count stored evidence and nodes",
+    description: "Count stored evidence for a source_id or receipt_id, or all evidence and approved nodes. Counts include stored rows, not just visible search matches.",
     inputSchema: indexScopeShape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, input => services.indexStatus(input), logError);
@@ -337,22 +335,17 @@ async function main() {
 
 export async function connectStdio(server, services, journal, entryPoint) {
   const transport = new StdioServerTransport();
-  const embeddings=modelFree ? null : await import("./lib/embeddings.mjs");
-  transport.onclose = () => { void releaseResources(services,embeddings); };
-  embeddings?.startEmbeddingIdleRelease();
+  transport.onclose = () => { void releaseResources(services); };
   // The SDK listens for data and errors, but EOF alone never closes its transport.
   process.stdin.once("end", () => { void server.close(); });
   await server.connect(traceTransport(transport, { journal, entryPoint, release: serverVersion() }));
 }
 
-async function releaseResources(services,embeddings) {
+async function releaseResources(services) {
   try {
     await services.close();
   } catch (error) {
     logFailure("fuzzy_brain.shutdown_failed", error);
-  } finally {
-    embeddings?.stopEmbeddingIdleRelease();
-    await embeddings?.disposeEmbeddingModel();
   }
 }
 

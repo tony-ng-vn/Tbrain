@@ -35,7 +35,7 @@ test("retrieval identifies conversation fragments consistently without inventing
     spec.group = spec.key ? `${sources[spec.source]}:${spec.key}` : spec.episode;
   }
   await t.test("recall groups one session across captures and keeps other sources distinct", async () => {
-    const result = await recall(marker, { client: db, schema: "brain_dev", embedQuery: async () => null });
+    const result = await recall(marker, { client: db, schema: "brain_dev" });
     assert.equal(result.hits.length, specs.length);
     for (const spec of specs) {
       const hit = result.hits.find(hit => hit.provenance.evidence_id === spec.id);
@@ -91,7 +91,7 @@ test("recall separates a passage timestamp from the source date used for retriev
     await db.query("insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset,occurred_at) values($1,$2,$3,'tony',0,$4,$5)",
       [item.id, item.episode, marker, marker.length, item.at]);
   }
-  const options = { client: db, schema: "brain_dev", embedQuery: async () => null };
+  const options = { client: db, schema: "brain_dev" };
   const result = await recall(marker, options);
   for (const item of cases) {
     const hit = result.hits.find(hit => hit.provenance.evidence_id === item.id);

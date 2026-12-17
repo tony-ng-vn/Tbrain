@@ -363,7 +363,6 @@ async function readableEdit(id, schema, client) {
   if (typeof body !== "string" || !body.trim()) throw new Error("set-readable needs a non-empty body: the ratified readable");
   let row;
   try {
-    // The recall trigger invalidates vectors. Requesting its revision fails on unmigrated databases.
     const result = await client.query(
       `update ${schemaTables(schema).nodes} set body = $2 where id = $1 returning id, title, body, reading_revision`,
       [id, body],

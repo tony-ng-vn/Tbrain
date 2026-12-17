@@ -11,10 +11,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The CPU runtime is bundled. Avoid downloading optional CUDA binaries.
-env:
-  ONNXRUNTIME_NODE_INSTALL: skip
-
 jobs:
   capture:
     runs-on: ubuntu-latest

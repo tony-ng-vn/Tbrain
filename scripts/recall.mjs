@@ -1,31 +1,5 @@
-// The recall verb: find -> prove over the evidence store and the ratified
-// brain. Usage: node scripts/recall.mjs "<question>" [--json], or import
-// recall() and call it in-process -- the CLI is a thin wrapper over it, and a
-// long-lived caller like the MCP server keeps the embedding model loaded
-// between questions instead of paying a fresh load per spawn.
-//
-// READ-ONLY by law: this file contains SELECT statements and nothing else;
-// tests/sandbox-routing.test.mjs audits that claim on every run. Recall
-// reads; it never writes (the processing-layer spec's non-goals).
-//
-// find: the retrieval design the recall bench proved on a frozen 50,000-memory
-// corpus, where it took Recall@10 from 0.697 to 0.977. Every piece of that
-// design that does not depend on the bench's schema lives in
-// scripts/lib/retrieval/ and is imported here, so the harness and the product
-// cannot drift apart. Per layer:
-//   - AND full-text (websearch semantics: every term must appear),
-//   - OR full-text (fragments: some terms appear -- feeds "partial"),
-//   - vector cosine over the local embeddings (paraphrase reach),
-//   - pg_trgm word similarity (a mistyped question, or a rare token no
-//     stemmer normalizes).
-// Plus one lane the bench has no equivalent of: ratified edge whys, searched
-// as text, with the nodes they join surfacing behind them.
-// Lane weights are chosen per question (parseQueryFeatures/laneWeights), a
-// question naming a month filters every lane by date, the lanes fuse by
-// reciprocal-rank fusion, and a linear reranker refines the fused order.
-// Rows without embeddings still surface through the text lanes, so a sweep
-// lag never hides evidence.
-//
+// Read-only retrieval over full-text matches, typos and approved edge explanations.
+// Search both evidence and approved nodes, keeping their provenance separate.
 // prove: classify what the hits amount to, honestly:
 //   supported    a ratified node carries it (brain truth, node named)
 //   conflicting  ratified nodes disagree -- detected ONLY through a ratified
@@ -40,14 +14,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { projectedRead, completeCounts } from "./lib/read-projection.mjs";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { NODE_EMBEDDING_CONFIG } from "./lib/embedding-config.mjs";
-import { modelFree, optionalQueryVector } from "./lib/runtime-profile.mjs";
-import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
 import { retrievalDefaults as cfg } from "./lib/retrieval/config.mjs";
 import { STOPWORDS, tokenize, stem } from "./lib/retrieval/text.mjs";
 import { parseQueryFeatures, laneWeights } from "./lib/retrieval/features.mjs";
 import { denseRanks, fuseRrf } from "./lib/retrieval/fuse.mjs";
-import { rerank } from "./lib/retrieval/rerank.mjs";
 import { evidenceExcerpt } from "./lib/retrieval/excerpt.mjs";
 import { observationEnvelopePattern } from "./lib/observation-envelope.mjs";
 import { archiveAttributionSql, evidenceRoleSql, legacyEvidenceProvenance } from "./lib/evidence-provenance.mjs";
@@ -56,8 +26,8 @@ import { parseRecallScope, parseRecallArgs, recallHelp } from "./lib/recall-scop
 const here = dirname(fileURLToPath(import.meta.url));
 
 const LANE_LIMIT = 24; // per-lane candidates before fusion
-const RERANK_TOP_K = 25; // fused candidates the reranker sees
-const MAX_HITS = 10; // hits shown after reranking
+const SHORTLIST_SIZE = 25; // fused candidates the ordering sees
+const MAX_HITS = 10; // hits shown after ordering
 // Long pastes repeat incidental terms; divide text ranks by document length.
 const TEXT_LENGTH_NORMALIZATION = 2;
 
@@ -100,34 +70,8 @@ const TONY_BOOST = 1.2;
 const EDGE_WHY_SCALE = 0.5;
 const EDGE_HOP_SCALE = 0.35;
 
-// Cosine thresholds for nomic-embed-text-v1.5, recalibrated 2026-08-30
-// against the brain_dev corpus (451 embedded spans of real session text).
-// 150 random letter-soup queries landed at p50 0.6135, p99 0.6508, max
-// 0.6510: garbage never scores near zero, because a nonsense query still
-// lands somewhere in the machine-voice centroid. Real answers and
-// paraphrases scored 0.72-0.87, the floor of that band being 0.7438 for a
-// paraphrase with no shared words at all. STRONG sits in the empty gap
-// between the two, with about 0.05 of margin on each side.
-//
-// The old 0.65 sat on the garbage ceiling itself and let roughly one soup
-// query in fifty read as evidence. Note the ceiling is a max over the
-// corpus, so it creeps up as brain_dev grows; re-measure when it does.
-//
-// SIM_FLOOR keeps the admission rule below: a sub-STRONG vector hit is
-// trusted only when some other lane matched the same row. Uncorroborated ones
-// are indistinguishable from centroid noise and drop.
-const SIM_STRONG = 0.7;
-const SIM_FLOOR = 0.5;
-
-// One row earns "strong" the same way everywhere: an exact lexical match, or
-// a vector hit clear of the garbage band. Fragments are handled separately.
-const isStrongHit = (c) => c.strongLex || (c.sim ?? 0) >= SIM_STRONG;
+const isStrongHit = c => c.strongLex;
 const compareMatchPriority = (a, b) => Number(Boolean(b.exactTitle)) - Number(Boolean(a.exactTitle)) || Number(isStrongHit(b)) - Number(isStrongHit(a));
-
-// Recall asks one profile of the shared weighting rules: the query-dependent
-// one the bench measured. The fixed-weight profiles exist only as bench
-// baselines and have no product meaning.
-const PROFILE = { weighting: "query-dependent" };
 
 function clip(text, max) {
   return text.length > max ? `${text.slice(0, max)} ...` : text;
@@ -166,7 +110,7 @@ async function loadQueryVocab(client, tables, question) {
   const { terms } = tokenize(question);
   const content = [...new Set(terms.filter((t) => !STOPWORDS.has(t) && !/^\d+$/.test(t)))]
     .slice(0, MAX_QUERY_TERMS);
-  if (content.length === 0) return { totalDocs: 1, df: new Map(), stem };
+  if (content.length === 0) return { totalDocs: 1, df: new Map() };
 
   const now = Date.now();
   const entries = [];
@@ -211,10 +155,10 @@ async function loadQueryVocab(client, tables, question) {
     const key = stem(entry.term);
     df.set(key, Math.max(df.get(key) ?? 0, entry.df));
   }
-  return { totalDocs, df, stem };
+  return { totalDocs, df };
 }
 
-// The calendar parser and reranker use UTC, regardless of the DB session zone.
+// The calendar parser and ordering use UTC, regardless of the DB session zone.
 function dayInstant(day) { return day ? `${day}T00:00:00.000Z` : null; }
 
 function dateRangeSql(ctx, p) {
@@ -228,17 +172,6 @@ function dateFilterSql(expression, ctx, p) {
   return range ? ` and ${expression} <@ ${range}` : "";
 }
 
-// Text and edge matches also feed cosine into ranking. An unknown or stale
-// node vector must contribute neither a candidate nor a ranking signal.
-function nodeSimilarity(p, vecParam) {
-  return vecParam
-    ? `case when n.embedding_config = ${p.bind(NODE_EMBEDDING_CONFIG)} then 1 - (n.embedding <=> ${vecParam}::vector) end`
-    : "null::float8";
-}
-
-// One lane, one layer, one statement. Every lane returns the same envelope --
-// the row's own payload, its lane score, its cosine, and whether it carries a
-// rare word -- so fusion and reranking never care which lane a row came from.
 function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
   const isEvidence = layer === "evidence";
   const a = isEvidence ? "v" : "n";
@@ -257,12 +190,6 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
        join ${tables.sources} s on s.id = e.source_id
        ${ctx.archiveRoles ? `left join ${tables.archiveMessages} rm on rm.evidence_id=v.id` : ""}`
     : `from ${tables.nodes} n`;
-
-  // Bound once and reused: the lane's own ordering and the cosine every lane
-  // reports are the same 768-float literal, and binding it twice doubles the
-  // bytes on the wire for nothing. When the lanes ride one fused statement,
-  // ctx.vecParam is that statement's single shared binding of it.
-  const vecParam = ctx.vecParam ?? (ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null);
 
   let laneScore;
   let exactTitle = "false";
@@ -296,11 +223,6 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
       : terms.map(test => `(${test})::int`).join(" + ") + " >= 2";
     where = `${a}.fts @@ to_tsquery('english', ${q}) and (${fragments})`;
     orderBy = "lane_score desc";
-  } else if (mode === "vector") {
-    laneScore = `1 - (${a}.embedding <=> ${vecParam}::vector)`;
-    where = `${a}.embedding is not null`;
-    if (!isEvidence) where += ` and n.embedding_config = ${p.bind(NODE_EMBEDDING_CONFIG)}`;
-    orderBy = `${a}.embedding <=> ${vecParam}::vector`;
   } else if (mode === "trigram") {
     const q = p.bind(ctx.trigramQuery);
     laneScore = `word_similarity(${q}, ${trigramText})`;
@@ -310,9 +232,6 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     throw new Error(`buildLaneSql: unknown lane "${mode}"`);
   }
 
-  const simExpr = isEvidence && vecParam
-    ? `1 - (v.embedding <=> ${vecParam}::vector)`
-    : nodeSimilarity(p, vecParam);
   const rareExpr = ctx.rareQuery
     ? `(${a}.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))`
     : "false";
@@ -331,45 +250,10 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
 
   const select = `select ${payload},
        ${laneScore} as lane_score,
-       ${simExpr} as sim,
        ${rareExpr} as rare_hit, ${exactTitle} as exact_title
      ${from}
      where ${where}${dateClause}${conversationClause}${scopeClause}`;
-  let sql = `${select} order by ${orderBy} limit ${LANE_LIMIT}`;
-  if (mode === "vector" && (dateClause || scopeClause)) {
-    // HNSW can exhaust its candidate window on rows the explicit filter rejects.
-    // The + 0 prevents PostgreSQL from reusing HNSW for the exact fallback.
-    sql = `with nearest as materialized (${sql})
-      select * from nearest where (select count(*) from nearest) = ${LANE_LIMIT}
-      union all
-      (${select} and (select count(*) from nearest) < ${LANE_LIMIT}
-        order by (${orderBy}) + 0, ${a}.id limit ${LANE_LIMIT})`;
-  }
-  if (mode === "vector" && !isEvidence && ctx.storyPassages) {
-    // Keep the indexed head search. Compare only approved readable windows
-    // under the same date/profile predicates and take one vote per node.
-    sql = `with heads as (${sql}), passages as (
-      select ${payload}, best.score as lane_score, best.score as sim,
-        ${rareExpr} as rare_hit, false as exact_title, best.bounds as story_range
-      ${from}
-      cross join lateral (
-        select 1 - (w.embedding <=> ${vecParam}::vector) as score,
-          array[lower(w.span), upper(w.span)] as bounds
-        from unnest(n.story_embeddings, n.story_offsets) w(embedding, span)
-        where w.embedding is not null and w.span is not null
-        order by score desc, lower(w.span) limit 1
-      ) best
-      where ${where}${dateClause} and n.story_profile = ${p.bind(STORY_PROFILE)}
-        and n.story_revision = n.reading_revision and best.score >= ${SIM_STRONG}
-      order by best.score desc, n.id limit ${LANE_LIMIT}
-    ), candidates as (
-      select *, null::integer[] as story_range from heads
-      union all select * from passages
-    )
-    select * from (
-      select distinct on (id) * from candidates order by id, lane_score desc, story_range nulls first
-    ) winners order by lane_score desc, id limit ${LANE_LIMIT}`;
-  }
+  const sql = `${select} order by ${orderBy} limit ${LANE_LIMIT}`;
   return { sql, values: p.values };
 }
 
@@ -398,18 +282,15 @@ function buildEdgeSql(mode, tables, ctx, p = paramBag()) {
 }
 
 // Node rows for ids that arrived through an edge rather than through a lane,
-// carrying the same cosine and rare-word columns the lanes produce so the
-// reranker sees one shape.
 function buildNodeFetchSql(tables, ids, ctx) {
   const p = paramBag();
   const idParam = p.bind(ids);
-  const simExpr = nodeSimilarity(p, ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null);
   const rareExpr = ctx.rareQuery
     ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))`
     : "false";
   return {
     sql: `select n.id, n.type, n.title, n.body, n.created_at, n.created_at as occurred_at,
-            0::float as lane_score, ${simExpr} as sim, ${rareExpr} as rare_hit
+            0::float as lane_score, ${rareExpr} as rare_hit
      from ${tables.nodes} n where n.id = any(${idParam}::uuid[])${dateFilterSql("n.created_at", ctx, p)}`,
     values: p.values,
   };
@@ -429,7 +310,6 @@ function candidateKey(layer, id) {
 // side splits the rows back into the per-lane buckets fusion always read.
 function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   const p = paramBag();
-  const fctx = { ...ctx, vecParam: ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null };
 
   // A union matches its arms by POSITION, so every arm lays its columns out
   // in this exact order: lane, id, the evidence payload, the node payload,
@@ -442,44 +322,39 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   const edgeNulls = `null::uuid as source, null::uuid as target, null::text as why,
        null::text as source_title, null::text as target_title`;
 
-  const noRange = ctx.storyPassages ? ", null::integer[] as story_range" : "";
   const ctes = [];
   const arms = [];
   laneJobs.forEach(({ mode, layer }, i) => {
-    const { sql } = buildLaneSql(mode, layer, tables, fctx, p);
+    const { sql } = buildLaneSql(mode, layer, tables, ctx, p);
     const cte = `lane_${i}`;
     ctes.push(`${cte} as (${sql})`);
-    // Weak vectors still affect dense ranks. Only a text or edge match can
-    // admit one, and that match already carries the full passage.
-    const passage = column => mode === "vector"
-      ? `case when c.lane_score >= ${SIM_STRONG} then c.${column} end as ${column}` : `c.${column}`;
     if (layer === "evidence") {
       arms.push(`select '${mode}:evidence' as lane, c.id,
-       ${passage("quote")}, c.speaker, c.occurred_at, c.episode_id, c.source_locator, c.source_kind, c.source_label, c.source_id,
+       c.quote, c.speaker, c.occurred_at, c.episode_id, c.source_locator, c.source_kind, c.source_label, c.source_id,
        c.source_occurred_at, c.source_occurred_until,
        ${nodeNulls},
        ${edgeNulls},
-       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title${noRange}
+       c.lane_score::float8 as lane_score, c.rare_hit, c.exact_title
      from ${cte} c`);
     } else {
       arms.push(`select '${mode}:node' as lane, c.id,
        ${quoteNulls}, c.occurred_at, ${provNulls},
-       c.type, c.title, ${passage("body")}, c.created_at,
+       c.type, c.title, c.body, c.created_at,
        ${edgeNulls},
-       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title${ctx.storyPassages && mode === "vector" ? ", c.story_range" : noRange}
+       c.lane_score::float8 as lane_score, c.rare_hit, c.exact_title
      from ${cte} c`);
     }
   });
 
   for (const mode of edgeModes) {
-    const { sql } = buildEdgeSql(mode, tables, fctx, p);
+    const { sql } = buildEdgeSql(mode, tables, ctx, p);
     const cte = `edge_${mode}`;
     ctes.push(`${cte} as (${sql})`);
     arms.push(`select 'edge-${mode}' as lane, c.id,
        ${quoteNulls}, null::timestamptz as occurred_at, ${provNulls},
        ${nodeNulls},
        c.source, c.target, c.why, c.source_title, c.target_title,
-       c.lane_score::float8 as lane_score, null::float8 as sim, false as rare_hit, false as exact_title${noRange}
+       c.lane_score::float8 as lane_score, false as rare_hit, false as exact_title
      from ${cte} c`);
   }
 
@@ -489,15 +364,14 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
     const endpoints = edgeModes
       .map((mode) => `select source as id from edge_${mode} union select target from edge_${mode}`)
       .join(" union ");
-    const simExpr = nodeSimilarity(p, fctx.vecParam);
-    const rareExpr = fctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(fctx.rareQuery)}))` : "false";
+    const rareExpr = ctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))` : "false";
     arms.push(`select 'edge-node' as lane, n.id,
        ${quoteNulls}, n.created_at as occurred_at, ${provNulls},
        n.type, n.title, n.body, n.created_at,
        ${edgeNulls},
-       0::float8 as lane_score, ${simExpr}::float8 as sim, ${rareExpr} as rare_hit, false as exact_title${noRange}
+       0::float8 as lane_score, ${rareExpr} as rare_hit, false as exact_title
      from ${tables.nodes} n
-     where n.id in (${endpoints})${dateFilterSql("n.created_at", fctx, p)}`);
+     where n.id in (${endpoints})${dateFilterSql("n.created_at", ctx, p)}`);
   }
 
   return { sql: `with ${ctes.join(",\n")}\n${arms.join("\nunion all\n")}`, values: p.values };
@@ -509,15 +383,15 @@ async function archiveMetadataReady(client, tables) {
   return result.rows[0]?.ready === true;
 }
 
-async function findCandidates(client, tables, question, queryVec, notes, scope, vocab, trace) {
+async function findCandidates(client, tables, question, notes, scope, vocab, trace) {
   const features = parseQueryFeatures(question, vocab, cfg);
   const explicitDates = Boolean(scope.from || scope.until);
   if (explicitDates) features.dateRange = { from: scope.from, to: scope.until };
-  const weights = laneWeights(features, PROFILE, cfg);
+  const weights = laneWeights(features, cfg);
 
   const contentTerms = [...new Set(features.terms.filter((t) => !STOPWORDS.has(t)))].slice(0, MAX_QUERY_TERMS);
   const orQuery = contentTerms.map(quoteLexeme).join(" | ") || null;
-  // Rare words go back to the reranker as the words the person typed, not as
+  // Rare words go back to the ordering as the words the person typed, not as
   // this file's stems: to_tsquery stems them again, and Postgres's stemmer is
   // the one that has to agree with the stored tsvector.
   const rareWords = contentTerms.filter((t) => features.rareTerms.includes(stem(t)));
@@ -542,11 +416,9 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     trigramQuery: contentTerms.join(" "),
     orQuery,
     lexemes: contentTerms,
-    vecLiteral: queryVec ? `[${queryVec.join(",")}]` : null,
     rareQuery,
     span,
     scope, explicitDates, archiveRoles,
-    storyPassages: !!queryVec && scope.layer !== "evidence" && storyPassagesEnabled(),
   };
 
   // A lane weighted zero contributes nothing to the fused score, so running it
@@ -554,10 +426,9 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   // against the real evidence store. Skipping it is not just an optimization:
   // a lane that cannot contribute must not be able to admit a row either.
   const active = [];
-  for (const mode of ["and", "or", "vector", "trigram"]) {
+  for (const mode of ["and", "or", "trigram"]) {
     if ((weights[mode] ?? 0) === 0) continue;
     if (mode === "or" && !orQuery) continue;
-    if (mode === "vector" && !ctx.vecLiteral) continue;
     if (mode === "trigram" && !ctx.trigramQuery) continue;
     active.push(mode);
   }
@@ -585,7 +456,7 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
   const flagsFor = (key) => {
     let f = flags.get(key);
     if (!f) {
-      f = { exactTitle: false, strongLex: false, weakLex: false, trigramLex: false, viaEdge: false, sim: null, cosine: null, lexical: 0, rareHit: false };
+      f = { exactTitle: false, strongLex: false, weakLex: false, trigramLex: false, viaEdge: false, rareHit: false };
       flags.set(key, f);
     }
     return f;
@@ -605,26 +476,17 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
 
   // Rows land in the same accumulators whichever transport brought them: the
   // fused single statement, or the per-lane fallback below it.
-  const ingestLane = (mode, layer, laneRows) => {
-    // The vector lane is the one lane that returns something for every
-    // question, so it needs its own floor before anything else sees it.
-    const rows = mode === "vector" ? laneRows.filter((r) => r.lane_score >= SIM_FLOOR) : laneRows;
+  const ingestLane = (mode, layer, rows) => {
     const laneName = `${mode}:${layer}`;
     laneWeightsByName[laneName] = weights[mode];
     laneResults[laneName] = denseRanks(rows, (r) => r.lane_score).map(({ row, rank }) => {
       const key = candidateKey(layer, row.id);
-      // Keep a matching story excerpt over a later trigram row and never
-      // let a rank-only vector overwrite a matching text row.
-      if ((mode !== "vector" || row.lane_score >= SIM_STRONG) &&
-          (!ctx.storyPassages || !rowByKey.get(key)?.story_range)) rowByKey.set(key, row);
+      rowByKey.set(key,row);
       const f = flagsFor(key);
       if (mode === "and") f.strongLex = true;
       if (row.exact_title === true) f.exactTitle = true;
       if (mode === "or") f.weakLex = true;
       if (mode === "trigram") f.trigramLex = true;
-      if (mode === "vector") f.sim = Math.max(f.sim ?? 0, row.lane_score);
-      if (row.sim !== null && row.sim !== undefined) f.cosine = Math.max(f.cosine ?? 0, Number(row.sim));
-      if (mode === "and" || mode === "or") f.lexical = Math.max(f.lexical, Number(row.lane_score));
       if (row.rare_hit) f.rareHit = true;
       return { key, rank };
     });
@@ -727,19 +589,11 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
       weakLex: f.weakLex,
       trigramLex: f.trigramLex,
       viaEdge: f.viaEdge,
-      sim: f.sim,
-      cosine: f.cosine,
-      lexical: f.lexical,
       rareHit: f.rareHit,
       via: whyByNode.get(key) ?? null,
     });
   }
 
-  // The admission rule, and the reason letter soup gets no answer. A vector
-  // score alone is only trusted when it clears the garbage band; below that a
-  // row has to have been matched by some lane that reads actual words -- a
-  // lexeme, a fragment, a trigram, or a ratified why. This is the same rule
-  // the old two-lane find had, widened to the lanes that now exist.
   candidates = candidates.filter((c) => c.weakLex || c.trigramLex || c.viaEdge || isStrongHit(c));
   if (!candidates.length && failedLanes) {
     throw Object.assign(new Error("Recall is unavailable. Retry the lookup; failed retrieval does not mean a memory is absent."), { code: "unavailable" });
@@ -775,20 +629,28 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     return true;
   });
 
-  const shortlist = candidates.slice(0, RERANK_TOP_K);
+  const shortlist = candidates.slice(0, SHORTLIST_SIZE);
   for (const c of shortlist) {
     c.features = {
-      cosine: c.cosine ?? 0,
-      lexical: c.lexical,
       rareHit: c.rareHit,
       titleHit: titleHit(features, c),
-      dupGroup: null,
       occurredAt: c.row.occurred_at ? new Date(c.row.occurred_at).toISOString() : null,
-      people: [],
-      tags: [],
     };
   }
-  const ranked = rerank(features, shortlist, cfg);
+  // Normalize reciprocal ranks within this page. Only observable text
+  // matches and known dates affect the final order.
+  const peak = Math.max(0,...shortlist.map(c=>c.rrf));
+  const from=Date.parse(features.dateRange.from);
+  const to=Date.parse(features.dateRange.to);
+  for (const c of shortlist) {
+    const f=c.features;
+    const time=Date.parse(f.occurredAt);
+    const distance=time<from ? from-time : time>to ? time-to : 0;
+    f.dateFit=Number.isFinite(time) && (Number.isFinite(from)||Number.isFinite(to))
+      ? Math.pow(0.5,distance/(365.25*86400000)) : 0;
+    c.score=6*(peak ? c.rrf/peak : 0)+0.5*f.dateFit+0.5*Number(f.rareHit)+0.2*Number(f.titleHit);
+  }
+  const ranked = shortlist.sort((a,b)=>b.score-a.score || (a.id<b.id?-1:a.id>b.id?1:0));
   ranked.sort(compareMatchPriority);
   // Ranking does not read edges. Attach them only to visible nodes, in hop
   // order, before conflict classification and serialization.
@@ -805,7 +667,7 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     if (edge.target !== edge.source) visible.get(edge.target)?.push(edge);
   }
   if (trace) trace.candidates = candidates;
-  return { hits, features, weights, span, explicitDates, incomplete };
+  return { hits, span, explicitDates, incomplete };
 }
 
 function explicitConflict(edge) {
@@ -880,8 +742,6 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
   // neighbour those edges reach, so arrivals never need a fetch of their own.
   const p = paramBag();
   const ids = p.bind(nodeIds);
-  const vecParam = ctx.vecLiteral ? p.bind(ctx.vecLiteral) : null;
-  const simExpr = nodeSimilarity(p, vecParam);
   const rareExpr = ctx.rareQuery ? `(n.fts @@ to_tsquery('english', ${p.bind(ctx.rareQuery)}))` : "false";
 
   const range = dateRangeSql(ctx, p);
@@ -900,13 +760,13 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
        select 'edge' as kind, h.id, h.source, h.target, h.why, h.source_title, h.target_title, h.in_scope,
               null::text as type, null::text as title, null::text as body,
               null::timestamptz as created_at, null::timestamptz as occurred_at,
-              null::float8 as sim, false as rare_hit, false as exact_title
+              false as rare_hit, false as exact_title
        from hop h
        union all
        select 'node' as kind, n.id, null::uuid as source, null::uuid as target, null::text as why,
               null::text as source_title, null::text as target_title, true as in_scope,
               n.type, n.title, n.body, n.created_at, n.created_at as occurred_at,
-              ${simExpr}::float8 as sim, ${rareExpr} as rare_hit, false as exact_title
+              ${rareExpr} as rare_hit, false as exact_title
        from ${tables.nodes} n
        where n.id in (select source from hop union select target from hop)
          and not (n.id = any(${ids}::uuid[]))${dateFilterSql("n.created_at", ctx, p)}`,
@@ -959,8 +819,6 @@ async function expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode
       viaEdge: true,
       // A neighbour arrives on the strength of a ratified why, never on its
       // own retrieval score, so it can never make a question look answered.
-      sim: null,
-      cosine: row.sim === null || row.sim === undefined ? null : Number(row.sim),
       lexical: 0,
       rareHit: Boolean(row.rare_hit),
       via: whyByNode.get(key),
@@ -991,11 +849,11 @@ const STATE_NOTES = {
 };
 
 function toJsonHit(c, question) {
-  const score = Number((c.rerankScore ?? c.rrf).toFixed(4));
+  const score = Number((c.score ?? c.rrf).toFixed(4));
   const match_strength = isStrongHit(c) ? "strong" : "partial";
   if (c.layer === "node") {
     const fullBody = c.row.body ?? "";
-    const [start, stop] = c.row.story_range ?? [0, 700];
+    const start = 0, stop = 700;
     let end = Math.min(fullBody.length, stop, start + 700);
     if (end < fullBody.length && /[\uD800-\uDBFF]/.test(fullBody[end - 1]) && /[\uDC00-\uDFFF]/.test(fullBody[end])) end--;
     return {
@@ -1004,7 +862,6 @@ function toJsonHit(c, question) {
       type: c.row.type,
       title: c.row.title,
       body: fullBody.slice(start, end),
-      ...(c.row.story_range ? { body_offset: start } : {}),
       body_length: fullBody.length,
       body_truncated: start > 0 || end < fullBody.length,
       read: { tool: "get_node", arguments: { id: c.row.id } },
@@ -1177,54 +1034,33 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
   if (archived.some(hit => !hit.archive.message)) notes.push("archive provenance unavailable; speaker, dates and fidelity are unknown for affected passages");
 }
 
-/**
- * One question, answered: exactly the object the `--json` CLI prints, as a
- * value -- { question, state, note, hits }. The CLI below is a thin wrapper
- * over this, and the MCP server calls it directly so the embedding model
- * loads once for the life of that process instead of once per question.
- *
- * A caller holding its own connected client passes it in and keeps it; without
- * one this opens a client and closes it again. Tearing the model down is the
- * CLI's job alone, never this function's.
- */
 export async function recall(question, options = {}) {
-  const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = optionalQueryVector } = options;
+  const { client, schema = process.env.BRAIN_SCHEMA || "public" } = options;
   const scope = parseRecallScope(options);
   // Only fixture tests with their own sandbox client may inspect the ranker.
   const inspect = schema === "brain_dev" && process.env.NODE_TEST_CONTEXT ? options.inspectRanking : undefined;
-  if (client) return answerQuestion(client, question, schema, embedQuery, scope, inspect);
+  if (client) return answerQuestion(client, question, schema, scope, inspect);
   const own = makeClient();
   await own.connect();
   try {
-    return await answerQuestion(own, question, schema, embedQuery, scope);
+    return await answerQuestion(own, question, schema, scope);
   } finally {
     await own.end();
   }
 }
 
-async function answerQuestion(client, question, schema, embedQuery, scope, inspect) {
+async function answerQuestion(client, question, schema, scope, inspect) {
   const tables = { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
     archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
 
-  // The vector lane degrades, never blocks: if the local model cannot load,
-  // recall still answers from full-text and says so.
   const notes = [];
-  // Start the independent database probe before local inference. Wait for
-  // both even on failure so the caller can safely dispose of the model.
   const timing = operationContext.getStore()?.timings;
   const start = timing && performance.now();
-  const measure = (key, promise) => timing ? promise.finally(() => { timing[key] = performance.now() - start; }) : promise;
-  const [probe, embedding] = await Promise.allSettled([
-    measure("vocabulary", loadQueryVocab(client, tables, question)),
-    measure("embedding", Promise.resolve().then(() => embedQuery(question))),
-  ]);
+  const probe = await loadQueryVocab(client, tables, question);
   const ready = timing && performance.now();
-  if (timing) timing.parallel = ready - start;
-  if (probe.status === "rejected") throw probe.reason;
-  if (embedding.status === "rejected") notes.push("vector lane unavailable; text lanes only");
-  const queryVec = embedding.status === "fulfilled" ? embedding.value : null;
+  if (timing) timing.vocabulary = ready - start;
   const trace = inspect ? {} : null;
-  const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value, trace);
+  const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, notes, scope, probe, trace);
   if (timing) timing.candidates = performance.now() - ready;
   const classified = classifyState(hits);
   const state = incomplete && classified === "supported" ? "partial" : classified;
@@ -1255,14 +1091,8 @@ async function main() {
   }
   loadEnvLocal();
 
-  try {
-    const result = await recall(question, scope);
-    emitTracedOutput(json ? JSON.stringify(result, null, 2) : formatHuman(result));
-  } finally {
-    // The one place the model is torn down. A resident caller keeps it loaded
-    // for the next question; this process is about to exit anyway.
-    if (!modelFree) await (await import("./lib/embeddings.mjs")).disposeEmbeddingModel();
-  }
+  const result = await recall(question, scope);
+  emitTracedOutput(json ? JSON.stringify(result, null, 2) : formatHuman(result));
 }
 
 export function loadEnvLocal() {

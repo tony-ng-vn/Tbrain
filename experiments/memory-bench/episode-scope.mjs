@@ -5,7 +5,16 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 import * as current from "../../scripts/lib/tbrain-store.mjs";
-import { timingSummary } from "./compare-reuse.mjs";
+
+function timingSummary(sample) {
+  const percentile=(column,q)=>{
+    const values=sample.map(r=>r.ms[column]).sort((a,b)=>a-b);
+    return +values[Math.ceil(values.length*q)-1].toFixed(2);
+  };
+  return {n:sample.length,before:percentile(0,.5),after:percentile(1,.5),
+    p95Before:percentile(0,.95),p95After:percentile(1,.95),
+    faster:sample.filter(r=>r.ms[1]<r.ms[0]).length};
+}
 
 const [host,port,control]=process.argv.slice(2);
 assert.ok(host?.startsWith("/") && +port>0 && +port<=65535 && control);

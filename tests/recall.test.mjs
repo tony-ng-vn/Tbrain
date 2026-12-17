@@ -1,14 +1,10 @@
 // End-to-end tests for the recall verb, against brain_dev fixtures.
-// Covers the hybrid find (lexical exact, fragment, vector paraphrase, trigram
-// typo rescue, the date filter, the ratified-edge lane, speaker-aware
-// ordering, null-embedding tolerance) and the five epistemic answer states.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,45 +22,7 @@ const NODE_TITLES = [
   "the cedar hinge box",
 ];
 
-// Two cosine scores measured 2026-08-30 against the brain_dev corpus (451
-// embedded session spans, all of them real transcript text):
-//   - 150 random letter-soup queries peaked at 0.6510, so anything at or
-//     below that number is centroid noise and must never read as an answer.
-//   - the rent paraphrase below scored 0.7438, and it is the only assertion
-//     in this file with no lexical overlap at all, so it is the weakest hit
-//     the vector lane has to call strong.
-// The strong-hit threshold has to sit between them. Pinning both edges here
-// keeps that calibration deterministic; the end-to-end "missing" case only
-// samples it, and sampled it wrong about two percent of the time.
-const GARBAGE_CEILING = 0.651;
-const WEAKEST_TRUE_POSITIVE = 0.7438;
-
-test("recall: the strong-hit threshold clears the measured garbage ceiling", async () => {
-  const { classifyState } = await import("../scripts/recall.mjs");
-  const evidenceHit = (sim) => ({ layer: "evidence", sim, strongLex: false, weakLex: true, row: {} });
-
-  assert.equal(classifyState([]), "missing");
-  assert.equal(
-    classifyState([evidenceHit(GARBAGE_CEILING)]),
-    "partial",
-    "a vector score inside the garbage band is a fragment, never an answer",
-  );
-  assert.equal(
-    classifyState([evidenceHit(WEAKEST_TRUE_POSITIVE)]),
-    "evidence",
-    "a real paraphrase must still carry the answer",
-  );
-});
-
-test("recall: hybrid find and epistemic answer states", async (t) => {
-  // recall's vector lane needs the local model; same skip rule as the sweep.
-  try {
-    const { embedDocument } = await import("../scripts/lib/embeddings.mjs");
-    await embedDocument("probe");
-  } catch (err) {
-    t.skip(`embedding model unavailable (${err.message}); run once online to cache the weights`);
-    return;
-  }
+test("recall: text search and epistemic answer states", async (t) => {
 
   const database = await isolatedDatabase(t);
   const { client, url } = database;
@@ -114,11 +72,6 @@ test("recall: hybrid find and epistemic answer states", async (t) => {
     [desk, hinge, EDGE_WHY],
   );
 
-  // Keep the embedding sweep on the isolated database and a private lock.
-  env.FUZZY_BRAIN_EMBED_LOCK = join(tmpdir(), `fuzzy-brain-recall-embed-${process.pid}.lock`);
-  run("embed-sweep.mjs", "--limit", "12");
-
-  // Inserted AFTER the sweep: stays null-embedding on purpose.
   await client.query(
     "insert into brain_dev.evidence (episode_id, quote, start_offset, end_offset, speaker) values ($1, 'the copper weathervane squeaked at midnight', 150, 193, 'tony')",
     [ep.rows[0].id],
@@ -153,16 +106,7 @@ test("recall: hybrid find and epistemic answer states", async (t) => {
     assert.ok(kayakHits[0].score > kayakHits[1].score);
   });
 
-  await t.test("vector find surfaces a paraphrase with no shared words, state = evidence", () => {
-    const res = recall("how much did the cost of my apartment increase");
-    assert.equal(res.state, "evidence");
-    assert.ok(
-      res.hits.some((h) => h.quote === quoteRent),
-      "the rent span must surface on meaning alone",
-    );
-  });
-
-  await t.test("null-embedding rows still surface through full-text", () => {
+  await t.test("new rows still surface through full-text", () => {
     const res = recall("copper weathervane squeaked");
     assert.ok(res.hits.some((h) => h.quote === "the copper weathervane squeaked at midnight"));
   });
@@ -188,7 +132,7 @@ test("recall: hybrid find and epistemic answer states", async (t) => {
   });
 
   await t.test("state partial: fragments match but the direct answer does not", () => {
-    // Two of four terms hit the (null-embedding) weathervane span, so it
+    // Two of four terms hit the weathervane span, so it
     // clears the fragment bar in the OR lane but never a strong signal.
     const res = recall("copper weathervane parliament budget");
     assert.equal(res.state, "partial");
@@ -200,9 +144,7 @@ test("recall: hybrid find and epistemic answer states", async (t) => {
 
   await t.test("the trigram lane rescues a mistyped question no other lane can reach", () => {
     // Every word is misspelled, so not one lexeme matches and both text
-    // lanes come back empty. The row it is asking for is the weathervane
-    // span, which was inserted after the sweep and has no embedding, so the
-    // vector lane cannot reach it either. Only trigrams can.
+    // lanes come back empty. Only trigrams can find the passage.
     const res = recall("coper wethervane squeeked");
     assert.ok(
       res.hits.some((h) => h.quote === "the copper weathervane squeaked at midnight"),

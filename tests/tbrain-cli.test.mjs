@@ -57,30 +57,14 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   cli("set-exclusions", { exclusions: [] }, source_id);
 
   const query = "pottery";
-  assert.throws(()=>portable(["search",query,"--mode","blend","--focus","2"],unavailable),e=>/unavailable/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","episodes","--focus","2"],unavailable),e=>/unavailable/.test(e.stderr));
   for (const args of [["--focus","25"],["--focus","0"],["--focus","1","--context","2"],["--focus","1","--role","user"]])
-    assert.throws(()=>portable(["search",query,"--mode","blend",...args],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--context","12"],unavailable),e=>/unavailable/.test(e.stderr));
+    assert.throws(()=>portable(["search",query,"--mode","episodes",...args],unavailable),e=>/invalid/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","episodes","--context","12"],unavailable),e=>/unavailable/.test(e.stderr));
   for(const flags of [["--context","13"],["--context","2","--role","user"]])
-    assert.throws(()=>portable(["search",query,"--mode","blend",...flags],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--deep"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","hybrid","--deep"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages","--brief"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--rerank","--wide"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--wide"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","hybrid","--brief"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","passages","--rerank"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--per-episode","2"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--wide"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","hybrid","--wide","--per-episode","2"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","hybrid","--wide"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--rerank"],unavailable),e=>/invalid/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","hybrid","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
+    assert.throws(()=>portable(["search",query,"--mode","episodes",...flags],unavailable),e=>/invalid/.test(e.stderr));
+  for(const mode of ["hybrid","blend","passages"])
+    assert.throws(()=>portable(["search",query,"--mode",mode],unavailable),e=>/invalid/.test(e.stderr));
   const search = options => searchArchive(db.client, "brain_dev", { query, ...options });
   const { hits } = await search({ source_id, role: "user" });
   assert.deepEqual(hits.map(hit => hit.role), ["user"]);

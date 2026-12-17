@@ -21,12 +21,12 @@ test("background failure logs omit captured child output and private errors", ()
   assert.doesNotMatch(lines.join("\n"), /PRIVATE/);
 });
 
-test("background sync and its independent index child retain linked traces", async t => {
+test("background sync records only valid capture runs", async t => {
   const database = await isolatedDatabase(t);
   const home = tempDirectory(t);
   const directory = join(home, "traces");
   const env = { HOME: home, USER: process.env.USER, PATH: process.env.PATH, DATABASE_URL: database.url, DATABASE_URL_DEV: database.url,
-    BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory, FUZZY_BRAIN_EMBED_LOCK: join(home, "sweep.lock") };
+    BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory };
   const script = fileURLToPath(new URL("../scripts/fusion-sync.mjs", import.meta.url));
   try { await run(process.execPath, [script], { env, timeout: 30000 }); }
   catch (error) { assert.equal(error.killed, false); assert.equal(error.code, 1); }
@@ -35,13 +35,9 @@ test("background sync and its independent index child retain linked traces", asy
   assert.ok(parent, "the sync itself needs an observed result");
   assert.equal(parent.start.entry_point, "sync_cli");
   assert.ok(parent.finish);
-  const child = traces.find(trace => trace.start.operation === "index_repair");
-  assert.ok(child, "indexing runs even if another stage fails");
-  assert.equal(child.start.parent_id, parent.id);
-  assert.equal(child.finish.outcome, "success");
   await assert.rejects(run(process.execPath, [script, "--misspelled-flag"], { env, timeout: 30000 }), error => error.code === 1);
   const help = await run(process.execPath, [script, "--help"], { env, timeout: 30000 });
   assert.equal(JSON.parse(help.stdout).state, "help");
   const after = (await createOperationJournal({ directory }).list({ limit: 100 })).traces;
-  assert.equal(after.filter(trace => trace.start.operation === "index_repair").length, 1, "invalid arguments must not start capture or indexing");
+  assert.equal(after.filter(trace => trace.start.operation === "session_capture").length, traces.filter(trace => trace.start.operation === "session_capture").length, "invalid arguments must not start capture");
 });

@@ -38,7 +38,7 @@ test("standalone package omits model dependencies and exposes only model-free se
   const modes=["literal","exact","episodes"];
   assert.deepEqual(help.input_schema.properties.mode.enum,modes);
   const {createTbrainServer}=await import(pathToFileURL(join(dir,"scripts/tbrain-mcp.mjs")));
-  const server=await connect(t,createTbrainServer({}, {localHybrid:true}));
+  const server=await connect(t,createTbrainServer({}));
   assert.match(server.instructions,/episodes.*episode_id/);
   const search=(await server.list()).find(r=>r.name==="search_archive");
   assert.deepEqual(search.inputSchema.properties.mode.enum,modes);

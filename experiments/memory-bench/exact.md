@@ -1,7 +1,7 @@
 # Exact search on ten million passages
 
 A model-free archive search should be able to find code, a distinctive spelling or a literal phrase, then open the cited original.
-On the [synthetic scale fixture](expansion.md), 20 distinct seven-digit item identifiers each returned one passage.
+On the [synthetic scale fixture](../../archive/local-models/memory-bench/reports/runtime/expansion.md), 20 distinct seven-digit item identifiers each returned one passage.
 All 20 read instructions reproduced the returned ID and text.
 The first attempt found its item but could not open it because the synthetic UUID lacked standard version and variant bits.
 Evidence reads now accept the canonical PostgreSQL UUID format.

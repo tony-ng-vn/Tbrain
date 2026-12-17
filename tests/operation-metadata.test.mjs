@@ -51,11 +51,11 @@ test("the shared list allowance leaves space for every retained item's primary i
 test("background traces retain failed stage names without child errors", () => {
   const result = outputMetadata({ ok: false, failures: [
     { stage: "ingest", message: "PRIVATE source text" },
-    { stage: "embedding", message: "PRIVATE credentials" },
+    { stage: "watch-items", message: "PRIVATE credentials" },
     { stage: "PRIVATE name", message: "PRIVATE data" },
   ] });
   assert.equal(result.ok, false);
-  assert.deepEqual(result.failed_stages, ["ingest", "embedding"]);
+  assert.deepEqual(result.failed_stages, ["ingest", "watch-items"]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
 });
 

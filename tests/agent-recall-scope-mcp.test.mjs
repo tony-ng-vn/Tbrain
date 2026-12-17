@@ -5,7 +5,7 @@ import { sandbox } from "./helpers/transport.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { productionServices } from "../scripts/fuzzy-brain-mcp.mjs";
 
-test("both servers enforce recall scope and distinguish pending indexing from committed storage", async t => {
+test("both servers enforce recall scope and report committed counts", async t => {
   const { cli, portable, env, start } = await sandbox(t);
   const source_id = cli("add-source", { kind: "test", label: "scope" }).id;
   env.TBRAIN_ALLOWED_SOURCE_IDS = source_id;
@@ -22,8 +22,8 @@ test("both servers enforce recall scope and distinguish pending indexing from co
     const tool = name => tools.find(item => item.name === name);
     assert.equal(tool("index_status").annotations.readOnlyHint, true);
     const status = await call("index_status", { receipt_id });
-    assert.equal(status.evidence.pending, 2);
-    assert.equal(status.semantic_index.state, "pending");
+    assert.equal(status.evidence.total, 2);
+    assert.equal(status.text_search_available, true);
     await call("index_status", { source_id, receipt_id }, true);
     await call("index_status", { receipt_id: randomUUID() }, "not_found");
     const filters = { question, source_id, role: "user", from: at, until: at };
@@ -34,7 +34,7 @@ test("both servers enforce recall scope and distinguish pending indexing from co
     assert.equal(result.scope.source_id, source_id);
     await call("recall", { question, layer: "nodes", role: "user" }, "invalid");
   });
-  assert.equal(portable(["index-status", "--receipt-id", receipt_id]).evidence.pending, 2);
+  assert.equal(portable(["index-status", "--receipt-id", receipt_id]).evidence.total, 2);
   assert.throws(() => portable(["index-status", "--limit", "4"]), e => JSON.parse(e.stderr).error.code === "invalid");
 });
 
@@ -47,10 +47,7 @@ test("contradictory scope is rejected before the resident service opens storage"
 
 test("resident recall follows committed edits and contradictory edges across a restart without embeddings", async t => {
   const { start, sql } = await sandbox(t);
-  // Model unavailability must exercise the actual text-only path on every machine.
-  const offline = `import { env } from ${JSON.stringify(import.meta.resolve("@huggingface/transformers"))};
-    env.allowLocalModels = false; env.allowRemoteModels = false;`;
-  const open = () => start("tbrain-mcp", { NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(offline) });
+  const open = () => start("tbrain-mcp");
   const marker = "copper orchard";
   const anchor = randomUUID(), other = randomUUID();
   await sql(`insert into brain_dev.nodes(id,type,title,raw,body) values
@@ -59,7 +56,7 @@ test("resident recall follows committed edits and contradictory edges across a r
     select 'note','Similar entry',$1,$1 from generate_series(1,12)`, marker);
   const ask = async server => {
     const answer = await server.call("recall", { question: marker, layer: "nodes" });
-    assert.match(answer.note, /vector lane unavailable/);
+    assert.equal(answer.degraded,false);
     assert.equal(answer.hits.length, 10);
     assert.equal(answer.hits[0].node_id, anchor);
     return answer;

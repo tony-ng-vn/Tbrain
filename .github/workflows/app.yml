@@ -1,9 +1,6 @@
 name: app
 
-# The type checker is the gate that was missing. `npm test` runs node:test over
-# the .mjs files and never looks at the TypeScript half of the repo, and the
-# only other workflow here covers the recall benchmark, so a type error in
-# lib/validation.ts reached main and stayed there.
+# The Node tests do not type-check the TypeScript app.
 #
 # This runs tsc directly rather than `next build`, on purpose: a full build
 # imports every route to collect page data, and lib/db.ts throws at import when
@@ -21,10 +18,6 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-# The CPU runtime is bundled. Avoid downloading optional CUDA binaries.
-env:
-  ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
   check:

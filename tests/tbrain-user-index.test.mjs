@@ -20,9 +20,8 @@ test("the optional user index preserves portable and legacy attribution across n
   // An unlinked user label is insufficient to establish a legacy user role.
   const unknown=await insert("user",10);
   const assistant=await insert("assistant",20);
-  const read=(mode,role)=>searchArchive(client,"brain_dev",{query:"quartz",mode,role,limit:10},
-    {embedQuery:async()=>[1,...Array(767).fill(0)]});
-  const modes=["literal","episodes","hybrid","blend","passages"];
+  const read=(mode,role)=>searchArchive(client,"brain_dev",{query:"quartz",mode,role,limit:10});
+  const modes=["literal","episodes","exact"];
   const before=[];
   for (const mode of modes) before.push(await read(mode,"user"));
   assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));

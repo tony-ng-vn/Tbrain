@@ -98,7 +98,7 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
     await source.query(await readFile(new URL("../scripts/scale-schema.sql", import.meta.url), "utf8"));
     await source.query(await readFile(new URL("../scripts/export-pages.sql", import.meta.url), "utf8"));
     await source.query("commit");
-    await source.query("create table backup_future_table (raw text, embedding vector(3))");
+    await source.query("create table backup_future_table (raw text, extra jsonb)");
     await source.query("insert into backup_future_table values ($1, '[1,2,3]')", [raw]);
 
     const at = "2027-03-14T01:59:59.999-08:00", after = "2027-03-14T03:00:00.000-07:00";
@@ -133,8 +133,8 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
     const output = join(dir, "full.dump");
     await backupDatabase({ databaseUrl: sourceUrl, output, schema });
     await restoreDatabase({ databaseUrl: targetUrl, input: output });
-    const { rows } = await target.query("select raw, embedding::text from brain_dev.backup_future_table");
-    assert.deepEqual(rows, [{ raw, embedding: "[1,2,3]" }]);
+    const { rows } = await target.query("select raw, extra from brain_dev.backup_future_table");
+    assert.deepEqual(rows, [{ raw, extra: [1,2,3] }]);
     assert.deepEqual(await addMemoryNode(target, schema, story), { ...receipt, replayed: true });
     await assert.rejects(addMemoryNode(target, schema, { ...story, raw: "changed" }), { code: "conflict" });
     assert.deepEqual(await completeMemoryNodes(target, schema, done),

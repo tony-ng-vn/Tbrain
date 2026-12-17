@@ -64,34 +64,6 @@ test("evidence-store tables have no delete path, and only one named update path 
   );
 });
 
-test("the sweep only updates derived vectors and node provenance", () => {
-  const source = readFileSync(join(root, "scripts", "embed-sweep.mjs"), "utf8");
-
-  // The sweep derives; it never creates or removes rows.
-  assert.doesNotMatch(source, /insert\s+into/i);
-  assert.doesNotMatch(source, /delete\s+from/i);
-
-  // Evidence stays fill-only. Node repairs must match the version and old profile.
-  const writes = [...source.matchAll(/updateSql: `([^`]+)`/g)].map(m => m[1].replace(/\s+/g, " "));
-  assert.equal(writes.length, 3);
-  const [node, evidence, stories] = writes;
-  assert.match(node, /^update \$\{tables.nodes\} t set embedding = v.vec::vector, embedding_config = \$5 from unnest\(/);
-  assert.ok(node.endsWith("where t.id = v.id and t.reading_revision = v.revision and t.embedding_config is not distinct from v.config and (t.embedding is null or t.embedding_config is distinct from $5)"));
-  assert.equal(evidence, "update ${tables.evidence} t set embedding = v.vec::vector " +
-    "from unnest($1::uuid[], $2::text[], $3::text[]) v(id, vec, version) " +
-    "where t.id = v.id and t.embedding is null and t.xmin::text = v.version");
-  assert.equal(stories, "update ${tables.nodes} t set story_embeddings = v.vec::vector(768)[], " +
-    "story_offsets = v.offsets::int4range[], story_revision = v.revision, story_profile = $6 " +
-    "from unnest($1::uuid[], $2::text[], $3::bigint[], $4::text[], $5::text[]) v(id, vec, revision, profile, offsets) " +
-    "where t.id = v.id and t.reading_revision = v.revision and t.story_profile is not distinct from v.profile " +
-    'and t.embedding is not null and t.embedding_config = $7 and ${pendingStory("$6")}');
-  assert.equal(
-    [...source.matchAll(/update\s+\$\{/gi)].length,
-    3,
-    "no update may exist beyond the three embedding fills",
-  );
-});
-
 test("temporal state is append-only in the brain CLI", () => {
   const source = readFileSync(join(root, "scripts", "brain.mjs"), "utf8");
   assert.doesNotMatch(source, /delete\s+from\s+\$\{tables\.temporalEvents\}/i);

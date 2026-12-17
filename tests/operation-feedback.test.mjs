@@ -117,12 +117,12 @@ test("summary counts each failed background step once per run without copying er
   const journal = setup(t);
   const first = await journal.start({ entry_point: "sync_cli", operation: "sync", input: [] });
   await journal.finish(first.id, { result: { ok: false, error: "PRIVATE ERROR", failures: [
-    { stage: "ingest", message: "PRIVATE ERROR" }, { stage: "ingest" }, { stage: "embedding" }, { stage: "PRIVATE STAGE" },
+    { stage: "ingest", message: "PRIVATE ERROR" }, { stage: "ingest" }, { stage: "watch-items" }, { stage: "PRIVATE STAGE" },
   ] }, duration_ms: 2 });
   const second = await journal.start({ entry_point: "sync_cli", operation: "sync", input: [] });
-  await journal.finish(second.id, { result: { ok: false, failures: [{ stage: "embedding" }] }, duration_ms: 1 });
+  await journal.finish(second.id, { result: { ok: false, failures: [{ stage: "watch-items" }] }, duration_ms: 1 });
   const summary = await journal.summary({ day: first.id.slice(0, 10) });
-  assert.deepEqual(summary.failed_stages, { ingest: 1, embedding: 2 });
+  assert.deepEqual(summary.failed_stages, { ingest: 1, "watch-items": 2 });
   assert.equal(JSON.stringify(summary).includes("PRIVATE"), false);
 });
 

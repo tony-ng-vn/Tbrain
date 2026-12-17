@@ -32,7 +32,7 @@ function clientFor({ archived = true, installed = true, failMetadata = false } =
     return { rows: [] };
   } };
 }
-const run = client => recall("pottery", { client, schema: "brain_dev", embedQuery: async () => { throw new Error("disabled in test"); } });
+const run = client => recall("pottery", { client, schema: "brain_dev" });
 
 test("shared recall distinguishes archived paraphrases, speakers, unknown dates and corrections", async () => {
   const client = clientFor();
@@ -95,7 +95,7 @@ test("real development storage returns archive metadata through shared recall", 
     packet.revision = "2";
     packet.relation = { receipt_id: first.id, kind: "correction", note: "Synthetic correction of the activity." };
     await importTransfer(client, "brain_dev", packet, opts);
-    const result = await recall(token, { client, schema: "brain_dev", embedQuery: async () => { throw new Error("disabled in test"); } });
+    const result = await recall(token, { client, schema: "brain_dev" });
     const old = result.hits.find(hit => hit.provenance?.archive_id === first.id);
     assert.ok(old, "the imported passage must survive the actual recall query and metadata join");
     assert.equal(old.role, "other");

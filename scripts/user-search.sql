@@ -1,7 +1,5 @@
 -- Optional for archives where user messages are a minority. The full
 -- provenance check still decides which candidate messages are eligible.
--- Keep fts IS NOT NULL even though @@ already implies it. Without it the
--- planner can use the entire GIN index for a vector-only speaker filter.
 set local lock_timeout = '5s';
 do $$
 begin

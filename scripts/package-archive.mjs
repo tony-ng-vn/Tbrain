@@ -22,12 +22,12 @@ const manifest={
 // New repository files stay out of the distribution unless explicitly needed.
 const files=["brain","recall","fuzzy-brain-mcp","tbrain","tbrain-mcp"].map(name=>"scripts/"+name+".mjs");
 for (const name of [
-  "citation-focus","embedding-config","episode-search","evidence-provenance","index-status",
+  "citation-focus","episode-search","evidence-provenance","index-status",
   "memory-writes","observation-envelope","operation-cli","operation-context","operation-feedback",
   "operation-journal","operation-metadata","operation-safety","operation-sqlite","operation-tools",
   "operation-transport","read-projection","recall-scope","retrieval/config","retrieval/dates",
-  "retrieval/excerpt","retrieval/features","retrieval/fuse","retrieval/rerank","retrieval/text",
-  "runtime-profile","session-parser","session-sync","source-text-cache","story-passages",
+  "retrieval/excerpt","retrieval/features","retrieval/fuse","retrieval/text",
+  "session-parser","session-sync","source-text-cache",
   "tbrain-help","tbrain-store","tbrain-transfer","temporal",
 ]) files.push("scripts/lib/"+name+".mjs");
 files.push("package-lock.json");

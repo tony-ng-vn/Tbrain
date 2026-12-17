@@ -1,5 +1,5 @@
 // One bounded background cycle: ingest settled Claude/Codex sessions into
-// the unratified evidence store, then fill a small number of missing vectors.
+// the unratified evidence store, then capture pasted transcripts.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,6 @@ import { loadEnvLocal } from "./recall.mjs";
 const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
-const DEFAULT_EMBEDDING_LIMIT = 256;
-const DEFAULT_EMBEDDING_MAX_SECONDS = 30;
 const DEFAULT_SESSION_LIMIT = 32;
 const LABEL = "com.tony.fuzzy-brain.sync";
 
@@ -77,17 +75,9 @@ async function runScript(script, args) {
 
 export async function runFusionSync({
   run = runScript,
-  embeddingLimit = DEFAULT_EMBEDDING_LIMIT,
-  embeddingMaxSeconds = DEFAULT_EMBEDDING_MAX_SECONDS,
   sessionLimit = DEFAULT_SESSION_LIMIT,
   onError = () => {},
 } = {}) {
-  if (!Number.isSafeInteger(embeddingLimit) || embeddingLimit <= 0) {
-    throw Object.assign(new Error("The indexing limit must be a positive integer."), { code: "invalid" });
-  }
-  if (!Number.isSafeInteger(embeddingMaxSeconds) || embeddingMaxSeconds <= 0 || !Number.isSafeInteger(embeddingMaxSeconds * 1000)) {
-    throw Object.assign(new Error("The indexing time allowance must be a positive whole number of seconds."), { code: "invalid" });
-  }
   if (!Number.isSafeInteger(sessionLimit) || sessionLimit <= 0) {
     throw Object.assign(new Error("The session limit must be a positive integer."), { code: "invalid" });
   }
@@ -95,13 +85,12 @@ export async function runFusionSync({
   const steps = [
     ["ingest", "ingest-sessions.mjs", ["--limit", String(sessionLimit)], "Session ingestion failed; completed batches remain saved and the next run can resume."],
     ["watch-items", "sweep-watch-items.mjs", [], "Pasted video transcripts did not land; the next run retries them."],
-    ["embedding", "embed-sweep.mjs", ["--limit", String(embeddingLimit), "--max-seconds", String(embeddingMaxSeconds)], "Some embeddings remain pending; the next run retries them."],
   ];
   for (const [stage, script, args, message] of steps) {
     try { output.push(await run(script, args)); }
     catch (error) {
       failures.push({ stage, message });
-      // Logging failures must not prevent independent capture or indexing work.
+      // Logging failures must not prevent independent capture work.
       try { onError(stage, error); } catch { /* The returned failure still records the stage. */ }
     }
   }
@@ -112,7 +101,7 @@ export async function runFusionSync({
 
 export function logSyncFailure(stage, error) {
   console.error(JSON.stringify({ event: "fusion_sync.stage_failed",
-    stage: ["ingest", "watch-items", "embedding", "startup"].includes(stage) ? stage : "unknown",
+    stage: ["ingest", "watch-items", "startup"].includes(stage) ? stage : "unknown",
     error_code: safeErrorCode(error?.code) }));
 }
 
@@ -152,7 +141,7 @@ async function main() {
   }
   if (["--help", "-h"].includes(process.argv[2])) {
     const help = { state: "help", commands: ["Run without arguments for one sync cycle.", "--install installs the configured background job.", "--print-plist prints its configuration without installing it."],
-      note: "Each cycle attempts session capture, pasted transcripts, and a bounded index pass independently." };
+      note: "Each cycle attempts session capture and pasted transcripts independently." };
     console.log(JSON.stringify(help, null, 2));
     return help;
   }

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const playbookPath = join(root, "docs", "playbooks", "fuzzy-brain-recall-playbook.html");
+const playbookPath = join(root, "archive", "local-models", "polygres-recall-lab", "reports", "fuzzy-brain-recall-playbook.html");
 
 test("the playbook is a self-contained, accessible field manual", () => {
   const html = readFileSync(playbookPath, "utf8");

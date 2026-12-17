@@ -5,7 +5,7 @@ const codes = new Set(["invalid", "not_found", "conflict", "unauthorized", "excl
 export const recallStates = Object.freeze(["supported", "conflicting", "evidence", "partial", "missing"]);
 const roles = new Set(["user", "assistant", "system", "tool", "other", "unknown"]);
 export const operationNames = Object.freeze([
-  "initialize", "tools/list", "ping", "recall", "remember", "mark_complete", "get_node", "list_reminders", "index_status", "index_repair", "sync", "sync_install", "sync_config", "session_capture", "list-session-checkpoints",
+  "initialize", "tools/list", "ping", "recall", "remember", "mark_complete", "get_node", "list_reminders", "index_status", "sync", "sync_install", "sync_config", "session_capture", "list-session-checkpoints",
   "read_write_receipt", "status", "transfer_format", "prepare_capture", "validate_transfer", "archive_day",
   "read_receipt", "read_archive", "read_source", "read_evidence", "search_archive", "trace_status", "read_trace",
   "list_traces", "report_outcome", "trace_summary", "validate", "import", "receipt", "verify", "export", "search",
@@ -144,24 +144,23 @@ export function outputMetadata(value) {
       }
     }
   }
-  for (const key of ["ok", "saved", "valid", "replayed", "degraded", "exhaustive", "truncated", "has_more", "time_limit_reached"]) {
+  for (const key of ["ok", "saved", "valid", "replayed", "degraded", "exhaustive", "truncated", "has_more"]) {
     if (typeof output[key] === "boolean") metadata[key] = output[key];
   }
-  for (const key of ["total_messages", "next_offset", "next_text_offset", "total", "indexed_evidence", "indexed_nodes"]) {
+  for (const key of ["total_messages", "next_offset", "next_text_offset", "total"]) {
     if (finite(output[key])) metadata[key] = output[key];
   }
   if (["committed", "prepared", "verified", "failed", "ready", ...recallStates, "conflict", "unavailable"].includes(output.state)) metadata.state = output.state;
   if (output.evidence && typeof output.evidence === "object") {
     metadata.evidence = { ...refs.read(output.evidence), source: refs.read(output.evidence.source) };
   }
-  if (["empty", "pending", "complete"].includes(output.semantic_index?.state)) {
-    const counts = value => value && ["total", "indexed", "pending"].every(key => Number.isSafeInteger(value[key]) && value[key] >= 0)
-      ? { total: value.total, indexed: value.indexed, pending: value.pending } : null;
-    metadata.indexing = { state: output.semantic_index.state, evidence: counts(output.evidence), nodes: counts(output.nodes) };
+  if (typeof output.text_search_available === "boolean") {
+    const counts=value=>Number.isSafeInteger(value?.total) && value.total>=0 ? {total:value.total} : null;
+    metadata.indexing={available:output.text_search_available,evidence:counts(output.evidence),nodes:counts(output.nodes)};
   }
   if (Array.isArray(output.failures)) {
     metadata.failed_stages = [...new Set(output.failures.map(item => item?.stage)
-      .filter(stage => ["ingest", "watch-items", "embedding"].includes(stage)))];
+      .filter(stage => ["ingest", "watch-items"].includes(stage)))];
   }
   if (output.capture_sources && typeof output.capture_sources === "object") {
     metadata.capture_sources = {};
