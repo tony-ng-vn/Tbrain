@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.82.0
+
+2026-12-17
+
+**API**
+
+- Let local hybrid reranking score independent batches on up to three optional CPU workers.
+- Keep the default serial path, model, batch boundaries and citation order unchanged.
+
+**Tools**
+
+- Replay paired scoring timings on fixed LongMemEval-S passages and check every parallel score against serial inference.
+
+**Docs**
+
+- Record latency, CPU time, peak memory and the cost of starting each configuration.
+
 ## v0.81.1
 
 2026-12-17
