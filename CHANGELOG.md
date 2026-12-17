@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.77.0
+
+2026-12-16
+
+**API**
+
+- Surface more user reports of past activity in positions 11 through 40 of opt-in local reranking for personal questions.
+- On a valid ranking cache hit, fetch the requested page and one lookahead passage while rechecking access and attribution.
+
+**Docs**
+
+- Record paired retrieval results, a rejected ranking change and local warm search measurements.
+
 ## v0.76.0
 
 2026-12-16

@@ -64,7 +64,8 @@ A separate CLI and local MCP smoke test agreed across two pages of four syntheti
 ## Reproduce
 
 The first command scores the stored rankings offline.
-Use the [pinned data and disposable database setup](README.md#how-to-run-it) for the next two.
+For later runs see [deeper personal evidence](deeper.md).
+To reproduce this historical run, use v0.76.0 and the [pinned data and disposable database setup](README.md#how-to-run-it) for the next two.
 The first run can download both models.
 The harness requests five hits separately and checks them against the longer page.
 The comparator rejects changes to the labels, first hit, candidate set or ordering after position twenty.

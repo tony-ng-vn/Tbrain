@@ -6,6 +6,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const RERANK_DEPTH = 20;
+const PRESERVE = 10;
+const EXTENDED_DEPTH = 40;
+const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|took|started|have|\w+ed)|ago|last|recently|yesterday|today)\b/i;
+
+// Pages contained in the first ten need only the original model candidates.
+export function candidateDepth(intent,offset,limit) {
+  return intent==="personal" && offset+limit>PRESERVE ? EXTENDED_DEPTH : RERANK_DEPTH;
+}
 const model = "Xenova/ms-marco-MiniLM-L-6-v2";
 const revision = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
 let runtime, idle, active = 0;
@@ -88,5 +96,16 @@ export async function rerankArchive(rows,query,intent,scorePassages=local) {
     return {row,score:i===0 ? Infinity : logits[i]/4 - Math.log(i+1) + (preferred ? 2 : 0)};
   });
   ranked.sort((a,b)=>b.score-a.score);
-  return [...ranked.map(entry=>entry.row),...rows.slice(RERANK_DEPTH)];
+  const ordered = [...ranked.map(entry=>entry.row),...rows.slice(RERANK_DEPTH)];
+  if (intent!=="personal" || ordered.length<=PRESERVE) return ordered;
+  // Leave the first ten unchanged. Reorder only positions 11-40, so a
+  // promising later personal account can surface without more model calls
+  // on the initial page. Scores and rank positions use the same log scale.
+  const tail = ordered.slice(PRESERVE,EXTENDED_DEPTH).map((row,i)=>{
+    const user = row.speaker==="user" || row.speaker==="tony";
+    const preference = !user ? 0 : pastEvent.test(row.quote.slice(0,700)) ? 1 : 0.5;
+    return {row,score:preference-Math.log(PRESERVE+i+1)};
+  });
+  tail.sort((a,b)=>b.score-a.score);
+  return [...ordered.slice(0,PRESERVE),...tail.map(entry=>entry.row),...ordered.slice(EXTENDED_DEPTH)];
 }

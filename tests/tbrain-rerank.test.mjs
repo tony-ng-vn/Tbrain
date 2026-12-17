@@ -32,3 +32,20 @@ test("reranking respects speaker intent, bounds excerpts and keeps original reco
   assert.equal(advice[1].quote.length,751);
   assert.deepEqual(await rerankArchive(rows.slice(0,2),"x","neutral",()=>assert.fail()),rows.slice(0,2));
 });
+
+test("deeper personal pages promote event accounts without changing the first ten hits or scoring more passages", async ()=>{
+  const rows = Array.from({length:44},(_,i)=>({quote:"Potential activity "+i,speaker:"assistant"}));
+  rows[31] = {quote:"I bought a ticket yesterday",speaker:"tony"};
+  rows[40] = {quote:"I ran last week",speaker:"user"};
+  const scores = async (_,texts)=>{
+    assert.deepEqual(texts,rows.slice(0,20).map(r=>r.quote));
+    return texts.map(()=>0);
+  };
+  const result = await rerankArchive(rows,"How many tickets did I buy?","personal",scores);
+  assert.deepEqual(result.slice(0,10),rows.slice(0,10));
+  assert.ok(result.indexOf(rows[31])<20);
+  assert.deepEqual(result.slice(40),rows.slice(40));
+  assert.deepEqual(new Set(result),new Set(rows));
+  assert.deepEqual(await rerankArchive(rows,"Which did you suggest first?","assistant",scores),rows);
+  assert.deepEqual(await rerankArchive(rows,"What happened first?","neutral",scores),rows);
+});

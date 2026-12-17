@@ -336,12 +336,17 @@ Each question and passage pair is truncated to 192 tokens.
 The first result stays fixed.
 Other passages in that prefix can move up or down, including across conversations.
 Ranking favors a user message for personal questions or a matching assistant reply for questions about prior advice.
+For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
+It reads up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.
+The first ten stay in their original reranked order.
+English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.
 Use the role filter when the speaker matters.
 
 The result count, passage text, permissions and citation IDs are unchanged.
 Scoring can add latency and does not retrieve new candidates.
 The process keeps up to 32 sets of scores keyed by hashes of the exact question and ordered excerpts.
+When the database snapshot allows it, repeated requests reuse the final order of IDs and reread only the requested page plus one lookahead passage.
 It rechecks eligibility and reads current text on every request.
 If model loading or scoring fails, the request reports `unavailable`.
 To retry without reranking, start again at offset zero and omit the option.

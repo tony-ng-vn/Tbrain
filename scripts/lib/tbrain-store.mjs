@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -369,12 +369,13 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
   const hybrid = mode === "hybrid";
   const terms = mode === "literal" ? null : episodeTerms(query);
-  // Fetch the same prefix on every overlapping page. The cache stores only
-  // the original SQL order. Page after scoring and preserve a lookahead hit.
-  const reorder = rerank && offset<RERANK_DEPTH;
-  const take = reorder ? Math.max(RERANK_DEPTH,offset+limit+1) : limit+1;
-  const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
+  // An overlapping page needs the full scoring window on a cold read.
+  // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
+  const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
+  const reorder = offset<depth;
+  const take = reorder ? Math.max(depth,offset+limit+1) : limit+1;
+  const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
@@ -389,7 +390,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // pg reports I only when idle. Under an existing transaction the caller
   // owns the settings. In autocommit the local change expires after this SQL.
   const widen = hybrid && client.getTransactionStatus?.() === "I";
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params,widen])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params,widen,reorder ? query : null])).digest("hex");
   const entry = cache?.get(key);
   const stamp = cache && rankingStamp(t);
   const filters = `${speakerFilter}
@@ -428,25 +429,30 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
   // Re-read text, permissioned joins, revisions and attribution on every hit.
   // Never use a partial page, even if just the lookahead disappeared.
-  let rows = entry && (await read(true, [entry.ids,entry.stamp])).rows;
-  if (!rows || rows.length !== entry.ids.length) {
-    ({ rows } = await read(false, params));
+  // An empty slice cannot prove snapshot equality. Recheck it with a cold
+  // read so newly available results cannot be hidden by an old short page.
+  const ids = reorder ? entry?.ids.slice(offset,offset+limit+1) : entry?.ids;
+  let rows = ids?.length ? (await read(true,[ids,entry.stamp])).rows : null;
+  const cold = !rows || rows.length!==ids.length;
+  if (cold) ({ rows } = await read(false, params));
+  if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
+  if (cold) {
     const version = rows[0]?.ranking_stamp;
+    if (reorder) {
+      try {
+        rows = await rerankArchive(rows,query,ranking[2],scorePassages);
+      } catch { throw archiveError("unavailable"); }
+    }
     if (cache && version && version.length <= 2048) {
       cache.delete(key);
       cache.set(key, { stamp: version, ids: rows.map(r => r.id) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }
-  }
-  if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
-  if (reorder) {
-    try {
-      rows = (await rerankArchive(rows,query,ranking[2],scorePassages)).slice(offset);
-    } catch { throw archiveError("unavailable"); }
+    if (reorder) rows = rows.slice(offset);
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:rerank
-      ? `Local hybrid search reranks up to the first ${RERANK_DEPTH} passages, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
+      ? `Local hybrid search scores up to ${RERANK_DEPTH} passages and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
