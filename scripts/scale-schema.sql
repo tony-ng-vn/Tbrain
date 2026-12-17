@@ -101,3 +101,49 @@ begin
       for each statement execute function maintain_read_counts()',target);
   end loop;
 end $$;
+
+-- Derive only display metadata from the retained, already scrubbed transfer.
+-- The original and message bodies stay in their existing immutable stores.
+create table if not exists archive_headers (
+  archive_id uuid primary key references archive_records(id),
+  source jsonb not null, coverage jsonb not null, reflection jsonb, relation jsonb,
+  original_available boolean not null, redactions jsonb not null, total_messages integer not null
+);
+create table if not exists archive_message_meta (
+  archive_id uuid references archive_headers(archive_id),
+  ordinal integer check (ordinal >= 0),
+  message jsonb not null check (not (message ? 'text')),
+  primary key(archive_id,ordinal)
+);
+create or replace function project_archive(record_id uuid, packet jsonb, committed jsonb) returns void
+language plpgsql set search_path from current as $$
+declare
+  messages jsonb := packet->'messages';
+begin
+  insert into archive_headers(archive_id,source,coverage,reflection,relation,original_available,redactions,total_messages)
+    values(record_id,packet->'source',packet->'coverage',packet->'reflection',packet->'relation',
+      packet ? 'original',committed->'redactions',jsonb_array_length(messages))
+    on conflict do nothing;
+  insert into archive_message_meta(archive_id,ordinal,message)
+    select record_id,idx-1,item-'text' from jsonb_array_elements(messages) with ordinality as m(item,idx)
+    on conflict do nothing;
+end;
+$$;
+revoke all on function project_archive(uuid,jsonb,jsonb) from public;
+create or replace function project_new_archive() returns trigger
+language plpgsql security definer set search_path from current as $$
+begin
+  perform project_archive(new.id,new.bundle,new.receipt);
+  return null;
+end;
+$$;
+revoke all on function project_new_archive() from public;
+create or replace trigger archive_project after insert on archive_records
+  for each row execute function project_new_archive();
+
+do $$
+begin
+  perform project_archive(a.id,a.bundle,a.receipt)
+    from archive_records a left join archive_headers h on h.archive_id=a.id
+    where h.archive_id is null or h.total_messages<>(select count(*) from archive_message_meta where archive_id=a.id);
+end $$;

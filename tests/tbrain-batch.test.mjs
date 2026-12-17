@@ -155,3 +155,29 @@ test("a page with overlapping ordinals keeps attribution local to each archive",
   }
   assert.equal(expected.size, 0);
 });
+
+test("projected pages and evidence match legacy reads and recover incomplete metadata", async t => {
+  const { db, packet, options } = await setup(t, 12);
+  const saved = await importTransfer(db.client, "brain_dev", packet, options);
+  const reads = async client => [
+    await readArchive(client, "brain_dev", { id: saved.id, offset: 3, limit: 4, text_offset: 2 }),
+    await readEvidence(client, "brain_dev", { id: saved.evidence_ids[4], context: 2 }),
+    await searchArchive(client, "brain_dev", { query: "synthetic" }),
+  ];
+  const legacy = { query(sql, params) {
+    if (sql.includes("archive_headers")) throw Object.assign(new Error("older installation"), { code: "42P01" });
+    return db.client.query(sql, params);
+  } };
+  const expected = await reads(legacy);
+  let projected = 0;
+  assert.deepEqual(await reads({ query(sql, params) {
+    if (sql.includes("archive_headers")) projected++;
+    return db.client.query(sql, params);
+  } }), expected);
+  assert.equal(projected, 3);
+  const meta = await db.client.query("select message from brain_dev.archive_message_meta");
+  assert.equal(meta.rowCount, 12);
+  assert.ok(meta.rows.every(row => !("text" in row.message)));
+  await db.client.query("delete from brain_dev.archive_message_meta where ordinal=4");
+  assert.deepEqual(await reads(db.client), expected);
+});

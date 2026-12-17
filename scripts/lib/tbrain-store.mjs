@@ -1,3 +1,4 @@
+import { projectedRead } from "./read-projection.mjs";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { schemaTables, insertEvidenceRows } from "../brain.mjs";
@@ -8,7 +9,8 @@ export function archiveError(code) { return Object.assign(new Error(`Tbrain ${co
 const safeCodes = new Set(["invalid", "unauthorized", "excluded", "conflict", "not_found", "unavailable"]);
 export function errorCode(error) { return safeCodes.has(error?.code) ? error.code : error instanceof z.ZodError ? "invalid" : "unavailable"; }
 function tables(schema) {
-  return { ...schemaTables(schema), records: `"${schema}".archive_records`, messages: `"${schema}".archive_messages` };
+  return { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
+    records: `"${schema}".archive_records`, messages: `"${schema}".archive_messages` };
 }
 
 export async function importTransfer(client, schema, input, { authorized = false, allowedSourceIds = [] } = {}) {
@@ -132,11 +134,12 @@ export async function readEvidence(client, schema, input) {
     // Legacy-only installations need no archive tables to inspect their evidence.
     const ready = (await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready", [t.records, t.messages])).rows[0]?.ready;
     if (ready) {
-      const result = await client.query(`with matched as materialized (
+      const query = projection => `with matched as materialized (
           select evidence_id, archive_id, ordinal from ${t.messages} where evidence_id=any($1::uuid[])
         )
         select a.*, exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
-        from (${archiveAttributionSql(t.records)}) a`, [archived.map(row => row.id)]);
+        from (${archiveAttributionSql(t.records, projection)}) a`;
+      const result = await projectedRead(client, query(t), query(), [archived.map(row => row.id)], true);
       metadata = new Map(result.rows.map(row => [row.evidence_id, row]));
     }
   }
@@ -186,7 +189,25 @@ export async function readArchive(client, schema, input) {
   const t = tables(schema);
   // Send only this page across the connection. Keep text slicing in JavaScript
   // so continuation positions still count UTF-16 code units, including pairs.
-  const row = (await client.query(`select a.id, a.source_key, a.revision, b.source, b.coverage,
+  const projected = `select a.id,a.source_key,a.revision,h.source,h.coverage,h.reflection,h.relation,
+      h.original_available,h.redactions,h.total_messages,page.messages,page.evidence_ids,
+      (select jsonb_agg(to_jsonb(history)-'created_at' order by history.created_at,history.id) from (
+        select r.id,r.revision,r.parent_id,case when rh.archive_id is null then r.bundle->'relation'
+          else rh.relation end as relation,r.created_at
+        from ${t.records} r left join ${t.headers} rh on rh.archive_id=r.id
+        where r.source_id=a.source_id and r.source_key=a.source_key order by r.created_at,r.id limit 101 offset $4
+      ) history) as related
+    from ${t.records} a join ${t.headers} h on h.archive_id=a.id
+    cross join lateral (
+      select coalesce(jsonb_agg(meta.message || jsonb_build_object('text',e.quote) order by m.ordinal),'[]') as messages,
+        coalesce(jsonb_agg(m.evidence_id order by m.ordinal),'[]') as evidence_ids
+      from ${t.messages} m join ${t.meta} meta using(archive_id,ordinal)
+      join ${t.evidence} e on e.id=m.evidence_id
+      where m.archive_id=a.id and m.ordinal between $2 and $3
+    ) page
+    where (a.id=$1 or a.episode_id=$1)
+      and jsonb_array_length(page.messages)=greatest(0,least(h.total_messages,$3+1)-$2)`;
+  const row = (await projectedRead(client, projected, `select a.id, a.source_key, a.revision, b.source, b.coverage,
       b.reflection, b.relation, a.bundle ? 'original' as original_available, a.receipt->'redactions' as redactions,
       jsonb_array_length(b.messages) as total_messages,
       jsonb_path_query_array(b.messages, '$[$first to $last]', bounds.vars) as messages,
@@ -269,7 +290,7 @@ export async function searchArchive(client, schema, input) {
     speaker: "r.speaker", archiveId: "m.archive_id" });
   // Apply the role before pagination. Only the page plus its lookahead
   // needs the original archive for attribution.
-  const rows=(await client.query(`with ranked as (
+  const sql = projection => `with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${t.evidence} e
       where e.fts @@ websearch_to_tsquery('english',$1)
@@ -295,8 +316,9 @@ export async function searchArchive(client, schema, input) {
       exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
     from page p join ${t.evidence} e on e.id=p.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
-    left join (${archiveAttributionSql(t.records)}) a on a.evidence_id=e.id
-    order by p.score desc,p.id`,[query,from,until,limit+1,offset,source_id,role])).rows;
+    left join (${archiveAttributionSql(t.records, projection)}) a on a.evidence_id=e.id
+    order by p.score desc,p.id`;
+  const { rows } = await projectedRead(client, sql(t), sql(), [query,from,until,limit+1,offset,source_id,role], true);
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:"Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",

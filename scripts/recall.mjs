@@ -1132,7 +1132,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
     // Inspect it even if the amended wording did not match the original query.
     // Check each source once. Read at most 11 revisions and 11 messages per
     // correction, including the extra row that signals unfinished work.
-    const { rows } = await client.query(`with matched as materialized (
+    const checks = `with matched as materialized (
         select evidence_id, archive_id, ordinal from ${messages} where evidence_id=any(${ids}::uuid[])
       ), checks as materialized (
         select a.id, links.* from (select distinct archive_id from matched) parents
@@ -1162,7 +1162,9 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
       )
       select a.*, c.has_later_revision, c.correction_ids,
         c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
-      from (${archiveAttributionSql(records)}) a join checks c on c.id=a.archive_id`, p.values);
+      from `;
+    const sql = projection => checks + `(${archiveAttributionSql(records, projection)}) a join checks c on c.id=a.archive_id`;
+    const { rows } = await projectedRead(client, sql(tables), sql(), p.values, true);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));
     for (const hit of archived) hit.archive = byId.get(hit.row.id) ?? {};
   } catch {
@@ -1197,7 +1199,8 @@ export async function recall(question, options = {}) {
 }
 
 async function answerQuestion(client, question, schema, embedQuery, scope, inspect) {
-  const tables = { ...schemaTables(schema), archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
+  const tables = { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
+    archiveRecords: `"${schema}".archive_records`, archiveMessages: `"${schema}".archive_messages` };
 
   // The vector lane degrades, never blocks: if the local model cannot load,
   // recall still answers from full-text and says so.

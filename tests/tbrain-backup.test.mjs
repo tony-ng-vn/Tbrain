@@ -145,7 +145,7 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
     await assert.rejects(importTransfer(target, schema, fixture({ source_key: "excluded-topic" }), allowed), { code: "excluded" });
 
     for (const table of ["nodes", "edges", "node_temporal_events", "memory_write_receipts", "sources",
-      "episodes", "evidence", "archive_records", "archive_messages", "graph_generation", "read_counts"]) {
+      "episodes", "evidence", "archive_records", "archive_messages", "graph_generation", "read_counts", "archive_headers", "archive_message_meta"]) {
       const snapshot = async db => (await db.query(`select to_jsonb(r) from brain_dev.${table} r order by 1`)).rows;
       assert.deepEqual(await snapshot(target), await snapshot(source), table);
     }
