@@ -476,3 +476,43 @@ test("reranked brief pages score only ten visible excerpts and widen for close o
     assert.deepEqual(await rerankBrief(fallback,question,()=>assert.fail()),fallback);
   }
 });
+
+test("brief reranking favors near ties from the leading named speaker in the same episode",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=["Lin","Pat","Lin","Lin","Lin","Pat"].map((name,id)=>({
+    id,quote:"example",episode_id:id===2?"other":"one",gap:0,
+    speaker:"user",source_locator:"tbrain:one",message:{speaker:name},
+  }));
+  const read=async(query,values,input=rows)=>{
+    const page=await rerankBrief({rows:input,firstPageSize:4},query,async()=>values);
+    return [page.firstPageSize,page.rows.map(h=>h.id)];
+  };
+  // A companion can pass a similar result without changing the original
+  // lead, its margin or the order of ties between other candidates.
+  const scores=[6,7.9,5.8,5.5,4.6,4];
+  assert.deepEqual(await read("What did Lin choose?",scores),[4,[0,1,3,2,4,5]]);
+  // Two turns in the same episode must not crowd out a close second hit.
+  assert.deepEqual(await read("What did Lin choose?",scores.with(4,5.4)),[4,[0,1,3,4,2,5]]);
+  assert.deepEqual(await read("Which books did Lin choose?",scores),[4,[0,1,2,3,4,5]]);
+  assert.deepEqual(await read("What did Lin choose?",[6,6.5,4,4.25,2,0]),[2,[0,3,1,2,4,5]]);
+  const missing=rows.map(row=>({...row,episode_id:null}));
+  assert.deepEqual(await read("What did Lin choose?",scores,missing),[4,[0,1,2,3,4,5]]);
+  assert.deepEqual(await read("What did Lin choose?",[5,8,4.8,4.5,3.6,4]),[4,[1,0,2,3,4,5]]);
+});
+
+test("brief pages defer only a weak suffix and retain broad or same-speaker evidence",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:7},(_,id)=>({id,quote:"sample",episode_id:id,gap:0,speaker:"Lin"}));
+  rows[0].episode_id="first";
+  const run=(query,values,input=rows)=>rerankBrief({rows:input,firstPageSize:6},query,async()=>values);
+  const scores=[6,5,0,-1,-4,-5,-7];
+  const query="What did Lin choose?";
+  const narrow=await run(query,scores);
+  assert.equal(narrow.firstPageSize,3);
+  assert.deepEqual(narrow.rows,rows);
+  assert.equal((await run(query,scores.with(3,1).with(2,1))).firstPageSize,4);
+  assert.equal((await run("Which books did Lin choose?",scores)).firstPageSize,5);
+  const companion=rows.with(5,{...rows[5],episode_id:"first"});
+  assert.equal((await run(query,scores,companion)).firstPageSize,6);
+  assert.equal((await run(query,scores.slice(0,2),rows.slice(0,2))).firstPageSize,null);
+});

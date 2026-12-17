@@ -417,8 +417,13 @@ The first scoring request can download the [local reranker](#reranking-local-hyb
 It reads up to 500 characters of each of those ten citations without fetching neighbors.
 Ranking adds a preference for a named speaker and can change the first hit.
 For a clear lead the page can end after two citations.
-Close scores and broad questions keep at least three and at least the original brief page length when available.
+When the first hit is from a named speaker in the question, a close alternative from that speaker in the same conversation can move up among the supporting citations.
+If the two leaders are close, both keep their positions.
+List and comparison cues disable this preference.
+The reader can defer weak trailing citations to a later page, with more room for broad questions.
+Close scores and broad questions keep at least three citations when available.
 The requested limit still applies.
+See the [supporting evidence comparison](../experiments/memory-bench/support.md) for gains and losses.
 
 Keep both options and use `next_offset` to check for further evidence.
 The top ten retain the same set of citations when the search conditions and underlying records stay fixed.

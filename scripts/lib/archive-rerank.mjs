@@ -166,16 +166,34 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
   const match=speakerMatch(query);
   // Scoring generic user/assistant exchanges can bury preferences and
   // later corrections. Require a name on an eligible citation.
-  if (!head.some(match)) return page;
+  const names=head.map(row=>match(row)?.join(" "));
+  if (!names.some(Boolean)) return page;
   const logits=await scorePassages(query,head.map(row=>row.quote.slice(0,500)));
   checkScores(logits,head.length);
-  const ranked=head.map((row,i)=>({row,score:logits[i]+(match(row)?2:0)}))
+  let ranked=head.map((row,i)=>({row,name:names[i],score:logits[i]+(names[i]?2:0)}))
     .sort((a,b)=>b.score-a.score);
 
-  // Keep a second citation even for a strong lead. Close scores and
-  // multi-part questions keep at least the original brief page.
-  const clear=!broadQuestion.test(query) && ranked[0].score-ranked[1].score>=1.5;
-  const size=clear ? 2 : Math.max(3,firstPageSize??head.length);
+  // Decide the lead before promoting any supporting turns. A follow-up
+  // should never replace the first hit or make its lead look smaller.
+  const first=ranked[0];
+  const broad=broadQuestion.test(query);
+  const clear=!broad && first.score-ranked[1].score>=1.5;
+  let size=clear ? 2 : Math.min(head.length,Math.max(3,firstPageSize??head.length));
+  if (first.name && first.row.episode_id) {
+    const companion=hit=>hit.name===first.name && hit.row.episode_id===first.row.episode_id;
+    if (!broad) {
+      const priority=hit=>hit.score+Number(companion(hit));
+      // Keep both plausible leads on ambiguous questions. Otherwise
+      // several related turns could push the runner-up off the page.
+      const keep=clear ? 1 : 2;
+      const rest=ranked.slice(keep).sort((a,b)=>priority(b)-priority(a));
+      ranked=[...ranked.slice(0,keep),...rest];
+    }
+    // Only defer a trailing run. Lists and comparisons can depend on
+    // weaker evidence, so allow twice the score difference there.
+    const cutoff=first.score-(broad?10:5);
+    while (size>3 && ranked[size-1].score<cutoff && !companion(ranked[size-1])) size--;
+  }
   return {rows:[...ranked.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],
     firstPageSize:size<head.length ? size : null};
 }
