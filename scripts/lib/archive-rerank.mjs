@@ -156,6 +156,18 @@ function selectFirstFive(ranked,priority) {
   ranked.splice(0,top.length,...top);
 }
 
+// A count can depend on the initial report even when a later follow-up
+// repeats more keywords. Only use messages that already passed the filters.
+function selectCountMessages(ranked) {
+  const choices=ranked.slice(3,PRESERVE);
+  if (!choices.some(entry=>entry.userOpening)) return;
+  const preferred=[...choices].sort((a,b)=>b.countScore-a.countScore).slice(0,2);
+  const represented=new Set([...ranked.slice(0,3),...preferred].map(entry=>entry.row.episode_id));
+  if (choices.slice(0,2).some(entry=>!represented.has(entry.row.episode_id))) return;
+  choices.sort((a,b)=>Number(preferred.includes(b))-Number(preferred.includes(a)));
+  ranked.splice(3,choices.length,...choices);
+}
+
 export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
   if (rows.length<3) return rows;
   const events = eventQuestion(query,intent);
@@ -178,8 +190,9 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     if (i===0) return {row,score:Infinity,countScore:Infinity};
     const user = row.speaker==="tony" || row.speaker==="user";
     const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
-    let citationBonus = preferred ? weights.speaker : 0;
-    let score = logits[i]/4 - Math.log(positions[i]+1) + citationBonus;
+    const speakerBonus = preferred ? weights.speaker : 0;
+    let tenseBonus = 0;
+    let score = logits[i]/4 - Math.log(positions[i]+1) + speakerBonus;
     if (events) {
       if (openings) score += 0.33*openings[i];
       // Conversations about the same event may use different words.
@@ -189,11 +202,16 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       // have no usable distance and must never receive a perfect score.
       if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);
       if (user && pastEvent.test(row.quote.slice(0,700))) {
-        score += weights.event;
-        citationBonus += weights.event;
+        tenseBonus = weights.event;
+        score += tenseBonus;
       }
     }
-    return {row,score,countScore:score-citationBonus+topicBonus(row,8)};
+    if (perEpisode>1) {
+      // For counts replace the tense cue with an opening preference.
+      const userOpening=user && row.is_opening;
+      return {row,score,userOpening,countScore:score-tenseBonus+(userOpening ? 1.5 : 0)};
+    }
+    return {row,score,countScore:score-(speakerBonus+tenseBonus)+topicBonus(row,8)};
   });
   ranked.sort((a,b)=>b.score-a.score);
   // For relative dates, give recent first-person accounts a second
@@ -219,6 +237,9 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     if (top.some(({row})=>topicBonus(row)>0)) {
       selectFirstFive(ranked,entry=>entry.countScore);
     }
+  }
+  if (events && perEpisode>1 && ranked.length>5 && /\b(how many|total)\b/i.test(query)) {
+    selectCountMessages(ranked);
   }
   // Preserve every unscored candidate in its original relative order.
   const selected = new Set(positions);

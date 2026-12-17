@@ -631,3 +631,27 @@ test("timeline comparisons keep top-ten evidence and measure both indexes and mo
     }
   }
 });
+
+test("count message records preserve earlier citations and all five original session choices",async()=>{
+  const {selectMessages}=await import("../experiments/memory-bench/compare-count-messages.mjs");
+  const before=[[1,0],[2,0],[3,0],[1,2],[4,0],[4,1],[5,0],[6,0],[7,0],[8,0],[9,0]];
+  assert.deepEqual(selectMessages(before,[5,6]),[
+    ...before.slice(0,3),before[5],before[6],before[3],before[4],...before.slice(7),
+  ]);
+  for (const slots of [[2,5],[3,4],[6,7],[5,5],[6,5],[5,10],[5],[5,6.5]]) {
+    assert.throws(()=>selectMessages(before,slots));
+  }
+});
+
+test("count comparisons check changed and unchanged questions on both indexes",async()=>{
+  const {compareCountMessages}=await import("../experiments/memory-bench/compare-count-messages.mjs");
+  const changes=load("count-messages");
+  const {scores,coverage}=compareCountMessages(changes);
+  assert.deepEqual(coverage.map(r=>[r.changed,r.sessionsBefore,r.sessionsAfter]),[[64,418,423],[61,421,425]]);
+  assert.deepEqual(scores.filter(r=>r.group==="overall" && r.k===5).map(r=>[r.before,r.after,r.gains,r.losses]),
+    [[377,381,6,2],[371,378,9,2]]);
+  for (const r of scores) if (r.k!==5) assert.equal(r.gains+r.losses,0);
+  assert.throws(()=>compareCountMessages([...changes,changes[0]]));
+  assert.throws(()=>compareCountMessages([{...changes[0],index:"other"}]));
+  assert.throws(()=>compareCountMessages(changes,load("events")));
+});

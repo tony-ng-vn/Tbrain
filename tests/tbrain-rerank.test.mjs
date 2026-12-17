@@ -230,3 +230,31 @@ test("relative dates favor same-day action reports within the first ten conversa
     assert.deepEqual(await rerankArchive(rows,question,intent,tied,cap),rows);
   }
 });
+
+test("message counts can surface user openings without dropping a top-five conversation",async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    speaker:"user",quote:"Details "+i,episode_id:"episode-"+i,is_opening:false,
+  }));
+  rows[3].quote="I went yesterday";
+  rows[4].quote="I just returned";
+  rows[3].episode_id=rows[0].episode_id;
+  rows[4].episode_id=rows[1].episode_id;
+  rows[6].is_opening=true;
+  rows[7].is_opening=true;
+  rows[7].speaker="tony";
+  rows[10].is_opening=true;
+  const query="How many trips did I make?";
+  const score=async(_,texts)=>texts.map(t=>t.startsWith("I ") ? -3 : 0);
+  const rank=(input,question=query,intent="personal",cap=5)=>rerankArchive(input,question,intent,score,cap);
+  const expected=[...rows.slice(0,3),rows[6],rows[7],...rows.slice(3,6),...rows.slice(8)];
+  assert.deepEqual(await rank(rows),expected);
+  assert.deepEqual(await rank(rows,"What was the total number of trips?","neutral"),expected);
+  assert.deepEqual(await rank(rows,"When did I travel?"),rows);
+  assert.deepEqual(await rank(rows,query,"personal",1),await rank(rows,"When did I travel?","personal",1));
+  const unique=rows.map((row,i)=>({...row,episode_id:String(i)}));
+  assert.deepEqual(await rank(unique),unique);
+  const missing=rows.map(row=>({...row,is_opening:false}));
+  assert.deepEqual(await rank(missing),missing);
+  const replies=rows.map(row=>({...row,speaker:row.is_opening?"assistant":"user"}));
+  assert.deepEqual(await rank(replies),await rank(replies,"When did I travel?"));
+});
