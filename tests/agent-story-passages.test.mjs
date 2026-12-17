@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
+import { transactionFixture } from "./helpers/tbrain-database.mjs";
 import { runEmbeddingSweep } from "../scripts/embed-sweep.mjs";
 import { recall } from "../scripts/recall.mjs";
 import { indexStatus } from "../scripts/lib/index-status.mjs";
 import { embedStory, storyWindows } from "../scripts/lib/story-passages.mjs";
+
+const transaction = transactionFixture();
 
 const schema = "brain_dev";
 const parts = ["First paragraph", "Middle paragraph", "Last paragraph \u{1f31c}"];
@@ -19,7 +21,7 @@ const search = (client, axis, options = {}) => recall("saxophone", {
 });
 
 async function setup(t) {
-  const { client } = await isolatedDatabase(t);
+  const client = await transaction(t);
   const { rows: [{ id }] } = await client.query(`insert into brain_dev.nodes (type,title,raw,body,created_at)
     values ('story','Journal',$1,$1,'2026-01-01T00:00:00Z') returning id`, [body]);
   const sweep = (options = {}) => runEmbeddingSweep(client, { schema, embed, ...options });

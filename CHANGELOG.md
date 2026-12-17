@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.3
+
+2026-12-16
+
+**Tools**
+
+- Run graph and story search tests in isolated transactions and include story passage checks in capture CI.
+
 ## v0.67.2
 
 2026-12-16

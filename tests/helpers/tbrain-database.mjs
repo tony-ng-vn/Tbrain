@@ -1,3 +1,4 @@
+import { after } from "node:test";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { makeClient } from "../../scripts/brain.mjs";
@@ -57,6 +58,20 @@ export async function isolatedDatabase(t) {
   const database = await createTbrainTestDatabase();
   t.after(() => database.close());
   return database;
+}
+
+// For serial cases using a single connection and no commit boundaries.
+// Keep true commit, restart and multi-client checks on isolatedDatabase.
+export function transactionFixture() {
+  let database;
+  after(() => database?.close());
+  return async t => {
+    database ??= await createTbrainTestDatabase();
+    const { client } = database;
+    await client.query("begin");
+    t.after(() => client.query("rollback"));
+    return client;
+  };
 }
 
 // Observe the actual candidates before ranking or force the per-lane path.
