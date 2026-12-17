@@ -191,3 +191,18 @@ test("deeper ranking preserves its first ten hits and the candidate set through 
   swap(10,40);
   assert.throws(()=>compareDeeper(rows));
 });
+
+test("expanding the user index preserves opening batches and excludes blanks and replies", async ()=>{
+  const { documentBatches } = await import("../experiments/memory-bench/hybrid-fixture.mjs");
+  const turn=(content,role="user")=>({role,content});
+  const cases=["51a45a95","118b2229"].map((question_id,i)=>({question_id,haystack_sessions:[
+    [turn("   "),turn("reply","assistant"),turn("open"+i),turn("extra"+i),turn("open"+(1-i))],
+    [turn("skip","assistant")],[turn("z".repeat(257)),turn("z".repeat(256)+"x")],
+  ]}));
+  const opening=[...documentBatches(cases,false)];
+  assert.deepEqual(opening,[["open0","z".repeat(256)],["open1"]]);
+  assert.deepEqual([...documentBatches(cases,true)],[...opening,["extra0"],["extra1"]]);
+  const messages=Array.from({length:10},(_,i)=>turn(String(i)));
+  const batches=[...documentBatches([{question_id:"51a45a95",haystack_sessions:[messages]}],true)];
+  assert.deepEqual(batches.map(batch=>batch.length),[1,8,1]);
+});
