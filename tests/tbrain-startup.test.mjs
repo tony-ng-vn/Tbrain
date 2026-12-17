@@ -76,6 +76,10 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   const {trace,...compact}=await client.call("search_archive",{query,mode:"exact",view:"compact",context:1});
   assert.equal(trace.disabled,true);
   assert.deepEqual(compact,portable(["search",query,"--mode","exact","--view","compact","--context","1"]));
+  const {trace:budgetTrace,...budget}=await client.call("search_archive",{query,mode:"exact",view:"compact",context:1,context_limit:1});
+  assert.equal(budgetTrace.disabled,true);
+  assert.deepEqual(budget,portable(["search",query,"--mode","exact","--view","compact","--context","1","--context-limit","1"]));
+  assert.equal(budget.hits[0].after[0].relative_position,1);
   const [neighbor]=compact.hits[0].after;
   assert.equal(neighbor.id,after[0].id);
   assert.equal((await client.call("read_evidence",{id:neighbor.id})).evidence.text,"See ticket-42.");

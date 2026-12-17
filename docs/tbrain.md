@@ -353,10 +353,22 @@ Neither mode nor `episodes` requires local inference, a vector index populated w
    Read the new receipt and compare the two sources.
    Finding evidence grants no write permission.
 
+For a short first page, try `mode: "episodes"`, `limit: 5`, `per_episode: 5`, `context: 2` and `context_limit: 5`.
+This gives up to five ranked matches and five extra passages shared across the page.
+The radius `context` is per side and must be positive when using `context_limit` (1 to 100).
+Omit role, date filters and `focus` for this request.
+Higher-ranked hits get their nearest neighbors first, with earlier messages winning ties.
+Already returned IDs on this page are skipped, including all ranked matches.
+Check `relative_position` and `omitted_neighbors` before assuming two excerpts were adjacent.
+The limit resets on each page.
+Token costs and database work still vary.
+When independent matches matter more, increase the hit limit or omit neighbors.
+
 The CLI accepts the same query.
 
 ```sh
 node scripts/tbrain.mjs search 'A++ OR C# %_' --mode exact --limit 5
+node scripts/tbrain.mjs search 'ticket resolution' --mode episodes --per-episode 5 --limit 5 --context 2 --context-limit 5
 node scripts/tbrain.mjs search 'ticket-42' --episode-id "$episode_id" --role assistant
 ```
 

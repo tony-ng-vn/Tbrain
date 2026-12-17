@@ -56,8 +56,8 @@ const commands = {
     note: "Return the complete stored transfer after checking its digest against the receipt. Supply a receipt UUID. The output contains source text; keep exported files in private storage.",
   },
   search: {
-    usage: "search QUERY [--view full|compact] [--mode literal|exact|episodes] [--per-episode N] [--context N | --focus N] [--from ISO] [--until ISO] [--source-id UUID] [--episode-id UUID] [--role ROLE] [--offset N] [--limit N]",
-    note: "Use --view compact for shorter pages. Verify IDs with evidence before quoting. Use --episode-id with a previous hit to narrow a follow-up. Use literal for web-search syntax, exact for case-sensitive substrings after trimming or episodes for scattered terms. Only episodes accepts --per-episode (1 to 5). Use --context for adjacent messages or --focus for selected neighbors, without role or date filters. Follow read instructions and next_offset. Missing evidence is unknown.",
+    usage: "search QUERY [--view full|compact] [--mode literal|exact|episodes] [--per-episode N] [--context N [--context-limit N] | --focus N] [--from ISO] [--until ISO] [--source-id UUID] [--episode-id UUID] [--role ROLE] [--offset N] [--limit N]",
+    note: "Use --view compact for shorter pages. Verify IDs with evidence before quoting. Use --episode-id with a previous hit to narrow a follow-up. Use literal for web-search syntax, exact for case-sensitive substrings after trimming or episodes for scattered terms. Only episodes accepts --per-episode (1 to 5). Use --context for adjacent messages or --focus for selected neighbors, without role or date filters. Pair --context with --context-limit to cap unique extra passages across the page. Follow read instructions and next_offset. Missing evidence is unknown.",
     schema: z.object(archiveSearchShape),
   },
   read: {
