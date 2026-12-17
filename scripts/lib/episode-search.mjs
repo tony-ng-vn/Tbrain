@@ -218,10 +218,10 @@ function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
 
 // The normal first ten retain their IDs, order and citation selection.
 // Adding two puts them above the maximum combined reciprocal score (1+1).
-// A semantic-only hit has no lexical episode_id. Deduplicate on its actual
-// episode before choosing a keyword citation from the larger pool.
-const expandedRanks = `first_ten as materialized (
-      select * from fused order by score desc,id limit 10
+// For every old hit, retain its ID and nullable lexical episode_id.
+// A null prevents a wider keyword match replacing a semantic citation.
+const expandedRanks = `original as (
+      select *,row_number() over (order by score desc,id) as pos from fused
     ), more_keywords as (
       select episode_id,id,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 40
@@ -229,12 +229,10 @@ const expandedRanks = `first_ten as materialized (
       select episode_id,id,row_number() over (order by distance,id) as pos
       from neighbors where ordinal=1 order by distance,id limit 40
     ), expanded as (
-      select id,episode_id,score+2 as score from first_ten
-      union all
-      select coalesce(k.id,s.id),k.episode_id,coalesce(1.0/k.pos,0)+coalesce(1.0/s.pos,0)
+      select coalesce(o.id,k.id,s.id) as id,
+        case when o.id is null then k.episode_id else o.episode_id end as episode_id,
+        case when o.pos<=10 then o.score+2
+          else coalesce(1.0/k.pos,0)+coalesce(1.0/s.pos,0) end as score
       from more_keywords k full join more_semantic s using (episode_id)
-      where not exists (
-        select 1 from first_ten l
-        where coalesce(l.episode_id,l.semantic_episode)=coalesce(k.episode_id,s.episode_id)
-      )
+      left join original o on coalesce(o.episode_id,o.semantic_episode)=coalesce(k.episode_id,s.episode_id)
     ),`;

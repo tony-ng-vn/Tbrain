@@ -716,7 +716,7 @@ test("wide search keeps a leading semantic citation even when the wider keyword 
         {embedQuery:async()=>vector});
       hits.push(...page.hits);
       offset=page.next_offset;
-      assert.ok(hits.length<=31);
+      assert.ok(hits.length<=39);
     } while (offset!==null);
     return hits;
   };
@@ -728,4 +728,18 @@ test("wide search keeps a leading semantic citation even when the wider keyword 
   assert.equal(wide.length,31);
   assert.equal(new Set(wide.map(h=>h.episode_id)).size,31);
   assert.ok(!wide.some(h=>h.id===lexical));
+
+  // Push the original semantic citation beyond ten. A later keyword
+  // match from that same conversation must not replace it there either.
+  for (let i=0;i<8;i++) {
+    const {evidence_ids:[id]}=await insert("neighbor-"+i,"chalcedony");
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector),id]);
+  }
+  await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[
+    JSON.stringify([1,0.3,...Array(766).fill(0)]),semantic,
+  ]);
+  assert.ok((await run(false)).findIndex(h=>h.id===semantic)>=10);
+  const later=await run(true);
+  assert.ok(later.some(h=>h.id===semantic));
+  assert.ok(!later.some(h=>h.id===lexical));
 });
