@@ -399,7 +399,9 @@ function rankingStamp(t, freshRead=false) {
 
 // Keep context in the ranking snapshot. Each side stops at the first
 // withdrawal. Filtering before the running check would bridge that gap.
-export function nearbyPassages(t,context,fillLimit) {
+export function nearbyPassages(t,context,fillLimit,pageLimit) {
+  // Search keeps a lookahead for pagination. It never returns that window.
+  const anchors=pageLimit ? `(select id,slot from numbered_page where slot<=${pageLimit})` : "page";
   const side=before=>{
     const dir=before?"desc":"asc";
     return `select v.id,v.start_offset,${before} as is_before,
@@ -412,33 +414,45 @@ export function nearbyPassages(t,context,fillLimit) {
       ) v`;
   };
   return `nearby as materialized (
-    select p.id as anchor,n.id,n.is_before from page p join ${t.evidence} anchor on anchor.id=p.id
+    select ${pageLimit?"p.slot":"p.id"} as anchor,n.id,n.is_before from ${anchors} p join ${t.evidence} anchor on anchor.id=p.id
     cross join lateral (${side(true)} union all ${side(false)}) n
     where not n.blocked ${fillLimit ? `and (select count(*) from page)<${fillLimit}` : ""}
   ),`;
 }
 
-// A passage can be both a hit and a neighbor of several other hits.
-// Deduplicate only the attribution input. Each anchor keeps its own window.
-function citationJoins(t,projection,context) {
-  if (!context) return `left join (${archiveAttributionSql(t.records,projection)}) a on a.evidence_id=e.id`;
-  return `left join attributed a on a.evidence_id=e.id
-    left join (
-      select n.anchor,jsonb_agg(jsonb_build_object(
-        'id',v.id,'is_before',n.is_before,'text',left(v.quote,512),
-        'text_truncated',length(v.quote)>512,'speaker',v.speaker,'occurred_at',v.occurred_at,
-        'archive_id',meta.archive_id,'ordinal',meta.ordinal,'message',meta.message
-      ) order by v.start_offset,v.id) as neighbors
-      from nearby n join ${t.evidence} v on v.id=n.id
-      left join attributed meta on meta.evidence_id=v.id
-      group by n.anchor
-    ) around on around.anchor=e.id`;
+// Ship each distinct neighbor once in source order. Its side can differ
+// for every anchor. Keep attribution and withdrawal checks in this snapshot.
+// Signed, one-based slots avoid sending a UUID per link. Join each
+// result by its SQL slot, never by the row index after visibility checks.
+function neighborBatch(t) {
+  return `p.slot, case when p.slot=1 then (
+    select json_agg(json_build_array(
+      v.id,n.links,left(v.quote,512),length(v.quote)>512,v.speaker,v.occurred_at,
+      meta.archive_id,meta.ordinal,meta.message
+    ) order by v.start_offset,v.id)
+    from (select id,array_agg(case when is_before then -anchor else anchor end) as links
+      from nearby group by id) n
+    join ${t.evidence} v on v.id=n.id
+    left join attributed meta on meta.evidence_id=v.id
+  ) end as neighbors,`;
 }
 
-function citationContext(row,query,focus) {
+function neighborWindows(batch) {
+  const windows=new Map();
+  for (const [id,links,text,text_truncated,speaker,occurred_at,archive_id,ordinal,message] of batch??[]) {
+    for (const link of links) {
+      const slot=Math.abs(link);
+      if (!windows.has(slot)) windows.set(slot,[]);
+      windows.get(slot).push({id,text,text_truncated,speaker,occurred_at,archive_id,ordinal,message,is_before:link<0});
+    }
+  }
+  return windows;
+}
+
+function citationContext(row,neighbors,query,focus) {
   const before=[],after=[];
   const archived=row.source_locator?.startsWith("tbrain:");
-  for (const v of row.neighbors ?? []) {
+  for (const v of neighbors ?? []) {
     if (archived && (!v.message || !row.archive_id || row.archive_id!==v.archive_id)) throw archiveError("unavailable");
     (v.is_before ? before : after).push({
       id:v.id,episode_id:row.episode_id,archive_id:v.archive_id,ordinal:v.ordinal,
@@ -636,13 +650,15 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       where ${rankingStamp(t)}=$2
     )`;
   const sql = (projection, warm) => `${warm ? reuse : rank},
-    ${context ? nearbyPassages(t,context,fill ? limit : null) : ""}
+    ${context ? `numbered_page as materialized (
+      select *,row_number() over (order by score desc,id)::int as slot from page
+    ), ${nearbyPassages(t,context,fill ? limit : null,limit)}` : ""}
     matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal
       from ${context ? "(select id from page union select id from nearby)" : "page"} p
       join ${t.messages} m on m.evidence_id=p.id
     )${context ? `, attributed as materialized (${archiveAttributionSql(t.records,projection)})` : ""}
-    select ${context ? "around.neighbors," : ""}
+    select ${context ? neighborBatch(t) : ""}
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${block && !warm ? blockIds : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
@@ -650,9 +666,9 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
       a.coverage, a.ordinal, a.message,
       exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
-    from page p join ${t.evidence} e on e.id=p.id
+    from ${context ? "numbered_page" : "page"} p join ${t.evidence} e on e.id=p.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
-    ${citationJoins(t,projection,context)}
+    left join ${context ? "attributed" : `(${archiveAttributionSql(t.records,projection)})`} a on a.evidence_id=e.id
     order by p.score desc,p.id`;
   const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
   const ids=entry?.ids.slice(skip,skip+limit+1);
@@ -670,6 +686,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   // Keep its output identical to a search without context.
   const budget=fill ? rows.length && Math.max(0,limit-rows.length) : options.context_limit;
   const includeContext=context && (!fill || budget);
+  const windows=includeContext && neighborWindows(rows[0]?.neighbors);
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(options.hints ? "Matches can come from related words alone. " : "") +
       (includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
@@ -686,7 +703,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
       const start=exact ? r.quote.indexOf(query) : 0;
       if (start<0) throw archiveError("unavailable");
       const textOffset=start+query.length>4000 ? start : 0;
-      return {...(includeContext ? citationContext(r,query,budget ? undefined : focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+      return {...(includeContext ? citationContext(r,windows.get(r.slot),query,budget ? undefined : focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
         text:r.quote.slice(textOffset,textOffset+4000),...(exact && {text_offset:textOffset}),text_truncated:r.quote.length>4000,text_length:r.quote.length,
         speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
         role:archiveEvidenceRole(r),

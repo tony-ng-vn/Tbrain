@@ -904,3 +904,29 @@ test("shared focus caps each hit, skips ranked and repeated IDs, and respects wi
     await assert.rejects(run({focus:1,context_limit:2,...args}),{code:"invalid"});
   }
 });
+
+test("overlapping windows fetch shared neighbor text once and keep each anchor's position", async t=>{
+  const {db,packet,options}=await setup(t,9);
+  for (const i of [2,4,6]) packet.messages[i].text="cobalt";
+  packet.messages[5].text="Unique overlapping reply";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  let copies=0;
+  const measured={query:async(...args)=>{
+    const result=await db.client.query(...args);
+    copies+=JSON.stringify(result.rows).split("Unique overlapping reply").length-1;
+    return result;
+  }};
+  const request={query:"cobalt",mode:"exact",context:4,limit:2};
+  const first=await searchArchive(measured,"brain_dev",request);
+  assert.equal(first.next_offset,2);
+  assert.equal(copies,1);
+  for (const hit of first.hits) {
+    const index=ids.indexOf(hit.id);
+    assert.deepEqual(hit.before.map(v=>v.id),ids.slice(Math.max(0,index-4),index));
+    assert.deepEqual(hit.after.map(v=>v.id),ids.slice(index+1,index+5));
+    const reply=[...hit.before,...hit.after].find(v=>v.id===ids[5]);
+    assert.equal(reply.text,packet.messages[5].text);
+    assert.equal(reply.role,"assistant");
+    assert.equal(reply.ordinal,5);
+  }
+});
