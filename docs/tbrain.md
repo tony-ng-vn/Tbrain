@@ -293,7 +293,10 @@ node scripts/tbrain.mjs search "Which glazes did I try and which one cracked?" -
 
 The cap accepts integers from 1 through 5.
 Extra keyword matches compete for space according to their strength and the episode rank.
-An episode found only by vector similarity still contributes one passage.
+With local hybrid search, eligible indexed passages can also compete for extra slots, even when another message in the same episode matches by keyword.
+A message found both ways only counts once.
+The first citation per episode stays the same.
+Check whether each additional match actually supports the answer.
 Leave the default of 1 for wider coverage across conversations.
 Literal mode does not accept this option.
 
