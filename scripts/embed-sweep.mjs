@@ -148,8 +148,27 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
     // and text cap. Never reuse a previous page's vectors or mix episodes.
     const byEpisode = new Map();
     const pageVectors = [];
+    let committed = 0;
+    const flush = async () => {
+      const completed = rows.slice(committed, pageVectors.length);
+      if (!completed.length) return true;
+      const res = await client.query(updateSql, [
+        completed.map(r => r.id), pageVectors.slice(committed).map(vectorLiteral),
+        ...(writeGuard ? writeGuard(completed) : []),
+      ]);
+      filled += res.rowCount;
+      committed = pageVectors.length;
+      // Do not retry a changed revision or fight another profile.
+      return !writeGuard || res.rowCount === completed.length;
+    };
     for (let i = 0; i < rows.length;) {
       if (shouldStop()) break;
+      // Publish the first guarded batch immediately. Keep its vectors for
+      // same-episode reuse and pay at most one extra write per table sweep.
+      if (i > 0 && writeGuard && filled === 0) {
+        if (!await flush()) return filled;
+        if (shouldStop()) break;
+      }
       const next = batchEnd(rows, i);
       const batch = rows.slice(i, next);
       const texts = batch.map(toText);
@@ -164,16 +183,8 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
       pageVectors.push(...texts.map(text => seen.get(text)));
       i = next;
     }
-    if (!pageVectors.length) break;
-    // Commit completed vectors even if the allowance ended partway through this page.
-    const completed = rows.slice(0, pageVectors.length);
-    const res = await client.query(updateSql, [
-      completed.map(r => r.id), pageVectors.map(vectorLiteral),
-      ...(writeGuard ? writeGuard(completed) : []),
-    ]);
-    filled += res.rowCount;
-    // Do not retry a changed revision or fight a worker on another profile.
-    if (writeGuard && res.rowCount !== completed.length) break;
+    // Save a partial page even if the time allowance expired.
+    if (!pageVectors.length || !await flush()) break;
     // A page that selects rows but fills none means the null guard is
     // no-oping every update -- e.g. a concurrent sweep owns these rows.
     // Selecting the same page forever would spin without progress, so two

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.3
+
+2026-12-16
+
+**Tools**
+
+- Publish the first guarded embedding batch before finishing the page.
+
 ## v0.66.2
 
 2026-12-16
