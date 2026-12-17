@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.6
+
+2026-12-16
+
+**Tools**
+
+- Avoid sending long text for vector matches below the display threshold.
+
 ## v0.66.5
 
 2026-12-16

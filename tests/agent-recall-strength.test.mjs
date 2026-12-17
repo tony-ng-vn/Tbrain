@@ -61,3 +61,32 @@ test("fragment candidates agree with per-term matching for short, repeated and b
     assert.deepEqual(fragments.sort(), rows.map(r => r.id).sort(), words);
   }
 });
+
+test("weak vector rows contribute rank without sending duplicate text or hiding edge and lexical matches", async t => {
+  const { client } = await isolatedDatabase(t);
+  const query = [1, ...Array(767).fill(0)];
+  const weak = JSON.stringify([0.6, 0.8, ...Array(766).fill(0)]);
+  const source = randomUUID(), episode = randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'synthetic','Synthetic')", [source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')", [episode, source]);
+  const quote = "Bonsai exhibit details";
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker,embedding)
+    values ($1,$2,0,length($2),'tony',$3::vector)`, [episode, quote, weak]);
+  const bodies = ["Bonsai exhibit plans", "Venue", "Opening times", "Unrelated text"];
+  const nodes = await client.query(`insert into brain_dev.nodes(type,title,raw,body,embedding,embedding_config)
+    select 'note',text,text,text,$2::vector,$3 from unnest($1::text[]) text returning id,body`, [bodies, weak, NODE_EMBEDDING_CONFIG]);
+  const id = body => nodes.rows.find(row => row.body === body).id;
+  await client.query("insert into brain_dev.edges(source,target,why) values($1,$2,'Bonsai exhibit schedule')", [id("Venue"), id("Opening times")]);
+  let vectors;
+  const probe = { async query(sql, args) {
+    const result = await client.query(sql, args);
+    if (/ as lane\b/.test(sql)) vectors = result.rows.filter(r => r.lane.startsWith("vector:"));
+    return result;
+  } };
+  const answer = await recall("bonsai exhibit", { client: probe, schema: "brain_dev", embedQuery: async () => query });
+  assert.equal(answer.degraded, false);
+  assert.equal(vectors.length, 5);
+  assert.ok(vectors.every(r => r.body === null && r.quote === null));
+  assert.equal(answer.hits.find(h => h.layer === "evidence").quote, quote);
+  assert.deepEqual(answer.hits.filter(h => h.layer === "node").map(h => h.body).sort(), bodies.slice(0, 3).sort());
+});
