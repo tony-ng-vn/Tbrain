@@ -62,17 +62,26 @@ if (workerData === "operation-journal") {
       return db;
     } catch (error) { db.close(); throw error; }
   }
-  function run({ directory, id, kind, text, after, limit }) {
+  function decode(row) {
+    if (!["start", "input", "finish", "delivery"].includes(row.kind) ||
+        Buffer.byteLength(row.data) > 128 * 1024) throw new Error();
+    return JSON.parse(row.data);
+  }
+  function run({ directory, id, kind, text, after, limit, ids }) {
     const db = connection(directory, kind === "start");
     if (!db) return null;
     if (limit) return db.prepare("SELECT id FROM events WHERE kind='start' AND id>? ORDER BY id LIMIT ?")
       .all(after ?? "", limit).map(row => row.id);
+    if (ids) {
+      const grouped = new Map(ids.map(key => [key, {}]));
+      const rows = db.prepare("SELECT id,kind,data FROM events WHERE id IN (SELECT value FROM json_each(?))");
+      for (const row of rows.iterate(JSON.stringify(ids))) grouped.get(row.id)[row.kind] = decode(row);
+      return ids.map(key => grouped.get(key));
+    }
     if (!kind) {
       const rows = db.prepare("SELECT kind,data FROM events WHERE id=?").all(id);
       if (!rows.length) return null;
-      if (rows.some(r => !["start", "input", "finish", "delivery"].includes(r.kind) ||
-          Buffer.byteLength(r.data) > 128 * 1024)) throw new Error();
-      return Object.fromEntries(rows.map(row => [row.kind, JSON.parse(row.data)]));
+      return Object.fromEntries(rows.map(row => [row.kind, decode(row)]));
     }
     db.prepare("INSERT INTO events(id,kind,data) VALUES (?,?,?)").run(id, kind, text);
     return true;

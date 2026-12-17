@@ -298,3 +298,29 @@ test("a committed MCP start survives abrupt process exit and cannot be finished 
   assert.equal(attempts.filter(event => event.recorded).length, 1);
   assert.equal((await store.read(id)).state, "finished");
 });
+
+test("SQLite pages match individual reads across batches and reject corrupt events", async t => {
+  const { directory, store } = await journal(t);
+  const starts = await Promise.all(Array.from({ length: 40 }, () => store.start(details)));
+  const ids = starts.map(row => row.id).sort();
+  const day = ids[0].slice(0, 10);
+  for (const index of [0, 32, 39]) {
+    assert.ok((await store.finish(ids[index], { result: { hits: [] } })).recorded);
+    assert.ok((await store.recordDelivery(ids[index], "sent")).recorded);
+  }
+  const first = await store.list({ day, limit: 35, outcome: "success" });
+  assert.equal(first.scanned_count, 35);
+  assert.equal(first.next_after, ids[34]);
+  assert.deepEqual(first.traces, await Promise.all([store.read(ids[0]), store.read(ids[32])]));
+  const second = await store.list({ day, after: first.next_after });
+  assert.deepEqual(second.traces, await Promise.all(ids.slice(35).map(id => store.read(id))));
+  assert.equal(second.has_more, false);
+
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(directory, day, "events.sqlite"));
+  try {
+    db.prepare("insert into events values (?, 'unknown', '{}')").run(ids[35]);
+    assert.equal((await store.list({ day, limit: 35 })).traces.length, 35);
+    await assert.rejects(store.list({ day, after: first.next_after }), { code: "unavailable" });
+  } finally { db.close(); }
+});
