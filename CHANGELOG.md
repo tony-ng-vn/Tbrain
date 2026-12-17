@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.81.0
+
+2026-12-17
+
+**API**
+
+- Give both speakers equal weight when choosing keyword citations for recognized questions about a shared discussion.
+- Keep personal and joint decision cues, explicit role filters and the original attribution.
+
+**Tools**
+
+- Compare citation changes across both indexing budgets and count which missing answers already appear deeper in the results.
+
+**Docs**
+
+- Report first-result regressions and remaining gaps in message retrieval on LongMemEval-S.
+
 ## v0.80.0
 
 2026-12-17

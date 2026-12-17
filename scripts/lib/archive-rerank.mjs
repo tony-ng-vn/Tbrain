@@ -86,7 +86,7 @@ const local = cachedScorer(scoreLocalPassages);
 // Counts and timelines often need several indirect mentions of one event.
 // Explicit questions about a previous reply keep the advice ranking.
 export function eventQuestion(query,intent) {
-  return intent!=="assistant" && /\b(how many|total|first|last|when|before|after|order|ago|earlier|later|since)\b/i.test(query);
+  return intent!=="assistant" && intent!=="discussion" && /\b(how many|total|first|last|when|before|after|order|ago|earlier|later|since)\b/i.test(query);
 }
 
 export async function rerankArchive(rows,query,intent,scorePassages=local) {

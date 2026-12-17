@@ -66,3 +66,32 @@ test("counts and timelines use vector similarity and user reports after the firs
   assert.deepEqual(await rerankArchive(rows,"Where did I park?","personal",tied),rows);
   assert.deepEqual(await rerankArchive(rows,"What did you suggest first?","assistant",tied),rows);
 });
+
+test("shared discussions keep both speakers eligible without treating a prior chat as a personal event", async ()=>{
+  const {episodeParams}=await import("../scripts/lib/episode-search.mjs");
+  const {eventQuestion}=await import("../scripts/lib/archive-rerank.mjs");
+  const intent=q=>episodeParams([],q)[2];
+  for (const q of [
+    "Can you remind me how many routes we discussed last time?",
+    "In our previous chat, which restaurant had a terrace?",
+    "What was the bike shop we talked about?",
+    "Could you remind me of the name of that museum?",
+  ]) {
+    assert.equal(intent(q),"discussion");
+    assert.equal(eventQuestion(q,intent(q)),false);
+  }
+  for (const q of [
+    "In our last chat, what did I say about the museum?",
+    "Which hotel did I reserve in our previous conversation?",
+    "Remind me of the name of my first pet.",
+    "What was my plan when we discussed the move?",
+    "Can you remind me when I paid the bill?",
+    "What did we agree on in our last chat?",
+    "Which name was the one we ultimately chose in our previous conversation?",
+    "In our previous discussion, can you remind me what we decided to call the project?",
+    "We talked about the holiday. What was the date I booked?",
+    "Can you remind me of the name of the school I attended?",
+  ]) assert.equal(intent(q),"personal");
+  assert.equal(intent("In our last conversation, which route did you suggest?"),"assistant");
+  assert.equal(intent("When was the first launch?"),"neutral");
+});

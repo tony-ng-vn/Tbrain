@@ -12,7 +12,7 @@ const messages = keyed(load("deeper"));
 const types = keyed(load("longmemeval"));
 const ids = pairs=>pairs.map(p=>p.join("/"));
 
-function checked(rows) {
+export function checked(rows) {
   const index = keyed(rows);
   assert.equal(rows.length,histories.size);
   assert.equal(index.size,histories.size);
@@ -62,15 +62,19 @@ export function compareIndexing(controlRows,openingRows,userRows) {
   assert.equal(createHash("sha256").update(JSON.stringify(counts.sort())).digest("hex"),
     "3c4f95850075225fccf9db4e7a741e8f7537d95e59a0f84d7c4ae7cbea247510");
 
-  const result = [];
-  for (const [change,from,to] of [
+  return summarizePairs([
     ["index / sessions",histories,controls],
     ["index / messages",messages,controls],
     ["rerank / openings",messages,opening],
     ["rerank / all users",controls,users],
-  ]) {
+  ]);
+}
+
+export function summarizePairs(pairs,depths=[5,10,20,50]) {
+  const result = [];
+  for (const [change,from,to] of pairs) {
     const sessions = from===histories;
-    for (const k of sessions ? [5,10,20] : [5,10,20,50]) {
+    for (const k of sessions ? [5,10,20] : depths) {
       const scored = [...from].map(([id,prev])=>{
         const score = row=>sessions ? metrics(prev.gold,row.hybrid,k) : metrics(ids(prev.supporting),ids(row.citations),k);
         return {split:histories.get(id).split,type:types.get(id).type,b:score(prev),a:score(to.get(id))};
@@ -89,7 +93,7 @@ export function compareIndexing(controlRows,openingRows,userRows) {
 
 // Bootstrap the gain in complete hits using paired question outcomes.
 // A resampled question contributes +1, -1 or zero to this difference.
-function interval({n,gains,losses}) {
+export function interval({n,gains,losses}) {
   let seed = 1729;
   const deltas = [];
   for (let i=0;i<10000;i++) {

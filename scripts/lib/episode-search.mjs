@@ -51,6 +51,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, widen = fal
   const ranking = vectorFilters ? "fused" : "lexical";
   const citationScore = `p.score * case
         when $10='assistant' and e.speaker='assistant' then 9
+        when $10='discussion' and e.speaker='assistant' then 3
         when $10='personal' and e.speaker in ('tony','user')
           and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
           then 1.5
@@ -163,8 +164,16 @@ const advice = [
   /\byour (?:response|answer|advice|suggestions?|recommendations?|list|reply)\b/i,
 ];
 
+// A shared discussion can be answered by either participant. Cancel the
+// 3:1 passage preference without assigning a speaker to the question.
+const discussion = /\b(?:our (?:previous|earlier|last|prior) (?:chat|conversation|discussion)|we (?:talked about|discussed|spoke about)|remind me of (?:the|that) (?:name|title|number|address))\b/i;
+const personalSubject = /\b(?:my|mine|(?:did|do|have|was|am|can|should|would|could) i|i (?:\w+ed|said|told|chose|bought|paid|took|went|saw|got|made|had))\b/i;
+
+const jointDecision = /\b(?:(?:did|have|should|can) we (?:agree|decide|choose|select|settle|pick|plan|book)|we (?:(?:finally|ultimately|eventually|already) )?(?:agreed|decided|chose|selected|settled|picked|planned|booked))\b/i;
+
 export function episodeParams(terms,query) {
   const intent = advice.some(pattern=>pattern.test(query)) ? "assistant"
+    : discussion.test(query) && !personalSubject.test(query) && !jointDecision.test(query) ? "discussion"
     : /\b(i|my|me|mine|we|our|us)\b/i.test(query) ? "personal" : "neutral";
   return [terms,terms.filter(w=>general.has(w)),intent];
 }

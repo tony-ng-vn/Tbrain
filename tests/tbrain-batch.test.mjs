@@ -600,3 +600,30 @@ test("event reranking compares eligible vectors without exposing scores or repla
   await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[4]]);
   assert.deepEqual((await run({})).hits,raw.hits.slice(0,2));
 });
+
+test("discussion citations follow matching text, personal decisions and explicit speaker filters", async t => {
+  const {db,packet,options}=await setup(t,4);
+  packet.messages[0].text="quartz";
+  packet.messages[1].text="quartz quartz quartz";
+  const saved=await importTransfer(db.client,"brain_dev",packet,options);
+  const query="What was the quartz in our last chat?";
+  const cache=new Map();
+  const embedQuery=async()=>[1,...Array(767).fill(0)];
+  const run=async input=>{
+    const {hits}=await searchArchive(db.client,"brain_dev",{mode:"episodes",query,...input},{cache,embedQuery});
+    for (const hit of hits) {
+      assert.equal(hit.id,saved.evidence_ids[hit.ordinal]);
+      const {evidence}=await readEvidence(db.client,"brain_dev",hit.read.arguments);
+      assert.equal(evidence.text,hit.text);
+      assert.equal(evidence.role,hit.role);
+    }
+    return hits.map(h=>h.ordinal);
+  };
+  for (const mode of ["episodes","hybrid"]) {
+    assert.deepEqual(await run({mode}),[1]);
+    assert.deepEqual(await run({mode,role:"user"}),[0]);
+    assert.deepEqual(await run({mode,query:"Which quartz did we choose in our last chat?"}),[0]);
+    assert.deepEqual(await run({mode,per_episode:5}),[1,0]);
+    assert.deepEqual(await run({mode,per_episode:5,role:"assistant"}),[1]);
+  }
+});
