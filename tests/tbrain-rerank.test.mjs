@@ -516,3 +516,34 @@ test("brief pages defer only a weak suffix and retain broad or same-speaker evid
   assert.equal((await run(query,scores,companion)).firstPageSize,6);
   assert.equal((await run(query,scores.slice(0,2),rows.slice(0,2))).firstPageSize,null);
 });
+
+test("wide brief scoring protects both leaders, checks both batches and only promotes eligible turns",async()=>{
+  const {rerankBrief}=await import("../scripts/lib/archive-rerank.mjs");
+  const rows=Array.from({length:23},(_,id)=>({id,quote:String(id).padEnd(700,"x"),
+    speaker:"user",source_locator:"tbrain:one",message:{speaker:id===13?"Pat":"Lin"},
+    episode_id:[12,13].includes(id)?0:id,gap:0}));
+  rows[0].episode_id=rows[12].episode_id=rows[13].episode_id="same";
+  const run=async(input=rows,bad=false)=>{
+    const batches=[];
+    const page=await rerankBrief({rows:input,firstPageSize:6},"What did Lin say?",async(_,texts)=>{
+      batches.push(texts.map(t=>parseInt(t,10)));
+      assert.ok(texts.every(t=>t.length===500));
+      if (bad && batches.length===2) return [NaN];
+      return texts.map(t=>[8,7,6,5,4,3,2,1,0,-1,10,8,7,9][parseInt(t,10)]??-5);
+    },true);
+    return [page,batches];
+  };
+  const [page,batches]=await run();
+  assert.deepEqual(batches,[rows.slice(0,10),rows.slice(10,20)].map(g=>g.map(h=>h.id)));
+  assert.deepEqual(page.rows.slice(0,5).map(h=>h.id),[0,1,12,10,2]);
+  assert.equal(page.firstPageSize,6);
+  assert.deepEqual(page.rows.slice(20),rows.slice(20));
+  assert.equal(new Set(page.rows).size,rows.length);
+  assert.deepEqual((await run(rows.slice(0,13)))[1][1],[10,11,12]);
+  await assert.rejects(run(rows,true),/Invalid ranking scores/);
+  for (const input of [rows.map(r=>({...r,gap:1})),rows.map(r=>r.id<10?{...r,message:null}:r)]) {
+    const [plain,calls]=await run(input);
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(plain.rows,input);
+  }
+});

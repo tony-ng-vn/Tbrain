@@ -70,6 +70,8 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   assert.throws(()=>portable(["search",query,"--mode","passages"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages","--brief"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--rerank","--wide"],unavailable),e=>/unavailable/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","passages","--brief","--wide"],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","hybrid","--brief"],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages","--rerank"],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","blend","--per-episode","2"],unavailable),e=>/invalid/.test(e.stderr));

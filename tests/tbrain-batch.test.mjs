@@ -1912,3 +1912,54 @@ test("brief continuation restores deferred citations after a related turn moves 
     await client.query("rollback");
   }
 });
+
+test("wide brief reranking moves a later citation across page ten without losing its displaced peer",async t=>{
+  const {db:{client},packet,options}=await setup(t,26);
+  for (const m of packet.messages) m.speaker="Lin";
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  const vector=[1,...Array(767).fill(0)];
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
+  const cache=new Map();
+  const calls=[];
+  const input={mode:"passages",query:"What did Lin say about the synthetic archive message?",source_id:packet.source_id};
+  const raw=await searchArchive(client,"brain_dev",{...input,limit:20},{embedQuery:async()=>vector});
+  const later=raw.hits[19];
+  const score=async(_,texts)=>{
+    calls.push(texts);
+    return texts.map((text,j)=>text===later.text?30:10-2*j);
+  };
+  const load=(opts={},saved=cache,scorePassages=score)=>searchArchive(client,"brain_dev",
+    {...input,brief:true,rerank:true,wide:true,...opts},{embedQuery:async()=>vector,cache:saved,scorePassages});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const old=await load({wide:false});
+    const first=await load({limit:2});
+    assert.deepEqual(first.hits,old.hits);
+    assert.equal(first.next_offset,2);
+    assert.equal(calls.length,3);
+    assert.deepEqual(calls[0],calls[1]);
+    assert.deepEqual(calls[2],raw.hits.slice(10).map(h=>h.text));
+    const middle=await load({offset:2,limit:8});
+    assert.deepEqual(middle.hits[0],later);
+    const end=await load({offset:10,limit:10});
+    assert.equal(end.next_offset,20);
+    assert.equal(calls.length,3);
+    const joined=[...first.hits,...middle.hits,...end.hits];
+    assert.deepEqual(new Set(joined.map(h=>h.id)),new Set(raw.hits.map(h=>h.id)));
+    assert.deepEqual((await load({offset:10,limit:10},null)).hits,end.hits);
+    const tail=await load({offset:20});
+    assert.deepEqual(tail.hits,(await load({offset:20,wide:false})).hits);
+    assert.equal(tail.hits.length,6);
+    const overlap=await load({offset:19,limit:4},null);
+    assert.deepEqual(overlap.hits,[joined[19],...tail.hits.slice(0,3)]);
+    await assert.rejects(load({},null,async(q,texts)=>texts.includes(later.text)?[]:score(q,texts)),{code:"unavailable"});
+    const allowed=new Set(packet.messages.filter(m=>m.role==="assistant").map(m=>m.text));
+    const batches=[];
+    await load({role:"assistant"},null,async(_,texts)=>{
+      batches.push(texts.length);
+      assert.ok(texts.every(text=>allowed.has(text)));
+      return texts.map(()=>1);
+    });
+    assert.deepEqual(batches,[10,3]);
+  } finally {await client.query("rollback");}
+});
