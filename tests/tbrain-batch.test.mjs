@@ -1822,6 +1822,7 @@ test("brief search uses the attributed name on a portable record and preserves c
 
 test("reranking brief passages isolates warm rankings and follows offsets without skipping hits",async t=>{
   const {db:{client},packet,options}=await setup(t,14);
+  for (const message of packet.messages) message.speaker="Lin";
   const vector=[1,...Array(767).fill(0)];
   const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
   await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
@@ -1832,7 +1833,7 @@ test("reranking brief passages isolates warm rankings and follows offsets withou
     return texts.map((_,i)=>i*3);
   };
   const load=(opts={},saved=cache,scorePassages=score)=>searchArchive(client,"brain_dev",{
-    mode:"passages",query:"Which synthetic archive message arrived?",source_id:packet.source_id,
+    mode:"passages",query:"When did Lin send the synthetic archive message?",source_id:packet.source_id,
     brief:true,rerank:true,limit:10,...opts,
   },{embedQuery:async()=>vector,cache:saved,scorePassages});
   const ranks=p=>p.hits.map(h=>h.id);
@@ -1851,6 +1852,12 @@ test("reranking brief passages isolates warm rankings and follows offsets withou
     assert.deepEqual(new Set([...ranks(first),...ranks(second),...ranks(last)]),new Set(ids));
     assert.deepEqual(ranks(last),ranks(await load({offset:10,rerank:false})));
     assert.equal(calls,2);
+    for (const query of ["When did I mention Lin?", "What was the user preference?"]) {
+      const fallback=await load({query},null,()=>assert.fail("should skip model"));
+      const baseline=await load({query,rerank:false},null);
+      assert.deepEqual(fallback.hits,baseline.hits);
+      assert.equal(fallback.next_offset,baseline.next_offset);
+    }
     await assert.rejects(load({},null,async()=>[NaN]),{code:"unavailable"});
     await assert.rejects(load({brief:false}),{code:"invalid"});
     const filtered=await load({role:"assistant"},null,async(_,texts)=>{

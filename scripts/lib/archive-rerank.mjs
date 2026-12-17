@@ -162,9 +162,12 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
   const {rows,firstPageSize}=page;
   if (rows.length<2 || rows[0].gap!==0) return page;
   const head=rows.slice(0,BRIEF_DEPTH);
+  const match=speakerMatch(query);
+  // Scoring generic user/assistant exchanges can bury preferences and
+  // later corrections. Require a name on an eligible citation.
+  if (!head.some(match)) return page;
   const logits=await scorePassages(query,head.map(row=>row.quote.slice(0,500)));
   checkScores(logits,head.length);
-  const match=speakerMatch(query);
   const ranked=head.map((row,i)=>({row,score:logits[i]+(match(row)?2:0)}))
     .sort((a,b)=>b.score-a.score);
 

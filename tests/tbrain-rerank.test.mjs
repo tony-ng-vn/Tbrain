@@ -463,7 +463,11 @@ test("reranked brief pages score only ten visible excerpts and widen for close o
   assert.equal((await run(question,scores.with(0,4.5))).firstPageSize,2);
   assert.equal((await run(question,scores.with(0,4.51))).firstPageSize,7);
   assert.equal((await run("Which books did Lin choose?",scores)).firstPageSize,7);
-  assert.equal((await run("What did Lina choose?",scores,1)).firstPageSize,3);
+  assert.equal((await run("What did Lin choose?",scores.with(0,5),1)).firstPageSize,3);
+  for (const query of ["What did Lina choose?","What did the user choose?","What did I prefer?"]) {
+    const fallback={rows,firstPageSize:1};
+    assert.equal(await rerankBrief(fallback,query,()=>assert.fail()),fallback);
+  }
   assert.equal((await run("What did the user choose?",scores)).rows[0].id,0);
   await assert.rejects(run(question,scores.slice(1)));
   await assert.rejects(run(question,scores.with(0,NaN)));

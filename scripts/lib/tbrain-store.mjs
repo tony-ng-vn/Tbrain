@@ -638,7 +638,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (brief && reorder) {
       const result=briefPassages(rows,query,ranking[2]);
       try {
-        ({rows,firstPageSize}=rerank ? await rerankBrief(result,query,scorePassages) : result);
+        ({rows,firstPageSize}=rerank && ranking[2]==="neutral" ? await rerankBrief(result,query,scorePassages) : result);
       } catch { throw archiveError("unavailable"); }
     } else if (reorder) {
       try {
@@ -660,7 +660,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       (contextual ? (deep ? "Deep blend keeps the first five combined results and can reorder the rest through rank twenty. " : "Contextual blend can reorder the first ten conversations, including the first hit. ") +
       (role || from || until ? "Filters restrict scoring to the citation. " : rerank ? "Scoring can combine one and two visible neighbors per side. " : "Scoring can include one visible message on each side. ") +
       "Read each citation in context. Missing evidence is unknown."
-      : brief ? (rerank ? "Local scoring can reorder the first ten passages. Keep rerank enabled when continuing. " : "") +
+      : brief ? (rerank ? "Local scoring can reorder the first ten passages for named speakers. Keep rerank enabled when continuing. " : "") +
         "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
       : mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
       : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
