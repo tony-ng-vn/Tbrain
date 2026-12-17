@@ -13,7 +13,7 @@ import {
 const root = "/repo/checkout", node = "/opt/homebrew/bin/node";
 const read = path => readFileSync(path, "utf8");
 const mkdir = path => mkdirSync(path, { recursive: true });
-const servers = ["fuzzy-brain", "tbrain"];
+const servers = ["tbrain"];
 
 // All writes go to a temporary home. Stub the runtime sync and every external command.
 async function install(homeDir, options = {}) {
@@ -146,6 +146,8 @@ test("Codex and Cursor dry run, backups, registration and safe refresh", async t
   const after = configs(), entries = JSON.parse(after[1]).mcpServers;
   assert.match(after[0], /Bearer napi_FAKETOKEN12345/);
   assert.deepEqual(entries.nia, nia);
+  assert.equal(entries["fuzzy-brain"], undefined);
+  assert.ok(after[0].includes('[mcp_servers.fuzzy-brain]\ncommand = "/old/worktree/bin/brain-run"'));
   const { brainRunPath, homeFile } = launcherPaths(home);
   assert.ok(brainRunPath.endsWith(".fuzzy-brain/bin/brain-run"));
   for (const name of servers) {

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.0
+
+2026-12-16
+
+**Tools**
+
+- Register only Tbrain for new MCP clients and preserve the existing memory-only launcher for migration.
+
 ## v0.64.0
 
 2026-12-16

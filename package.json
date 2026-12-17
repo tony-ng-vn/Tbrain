@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,7 +18,8 @@
     "watch:sweep": "node scripts/sweep-watch-items.mjs",
     "fusion:sync": "node scripts/fusion-sync.mjs",
     "fusion:install": "node scripts/fusion-sync.mjs --install",
-    "mcp": "node scripts/fuzzy-brain-mcp.mjs",
+    "mcp": "node scripts/tbrain-mcp.mjs",
+    "mcp:legacy": "node scripts/fuzzy-brain-mcp.mjs",
     "agents:install": "node scripts/install-agents.mjs",
     "test:recall": "node --test tests/retrieval-shared.test.mjs tests/recall-roundtrips.test.mjs",
     "tbrain": "node scripts/tbrain.mjs",

@@ -138,7 +138,8 @@ The old `scripts/fuzzy-brain-mcp.mjs`, package name, installed identities and `~
 Those launchers use a pinned runtime; a new checkout alone does not update an already installed client.
 Do not point an existing production launcher at an unfinished development branch.
 After a release reaches `main`, run `npm run agents:install` once.
-The installer refreshes the pinned runtime and registers both `fuzzy-brain` and `tbrain` with each detected local MCP client.
+The installer refreshes the pinned runtime and registers `tbrain` with each detected local MCP client.
+Existing legacy entries remain available during migration.
 The stable stdio command for a tunnel or another private client is `~/.fuzzy-brain/bin/brain-run tbrain-mcp.mjs`.
 This installation completed that step for Codex, Claude Code, Cursor, Gemini and Claude Desktop.
 
