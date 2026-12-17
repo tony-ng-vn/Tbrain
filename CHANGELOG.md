@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.91.1
+
+2026-12-17
+
+**API**
+
+- Reuse keyword matches and term weights within each archive search to reduce ranking work.
+- Calculate proximity scores once per conversation in local blend mode.
+
+**Tools**
+
+- Compare uncached archive search times and verify complete responses against v0.91.0 on ten million synthetic passages.
+
+**Docs**
+
+- Report retrieval replay checks, latency by query family and the cost of carrying additional fields through ranking.
+
 ## v0.91.0
 
 2026-12-17

@@ -951,3 +951,26 @@ test("neutral blend favors adjacent distinct clues over scattered and repeated m
   assert.equal(after.hits[0].episode_id,scattered.episode_id);
   assert.ok(after.hits.every(hit=>hit.id!==close.evidence_ids[1]));
 });
+
+test("keyword rarity counts eligible conversations once and combines normalized terms",async t=>{
+  const {db,packet,options}=await setup(t,2);
+  const add=async(key,word)=>{
+    packet.source_key=key;
+    packet.messages[0].text=word;
+    packet.messages[1].text=word==="year" ? "other" : word;
+    return importTransfer(db.client,"brain_dev",packet,options);
+  };
+  const rare=await add("one","year");
+  const others=[];
+  for (const key of ["two","three","four"]) others.push(await add(key,"ceramic"));
+  const embedQuery=async()=>[1,...Array(767).fill(0)];
+  for (const mode of ["episodes","hybrid","blend"]) {
+    const search=async(query,extra={})=>(await searchArchive(db.client,"brain_dev",
+      {query,mode,...extra},{embedQuery})).hits.map(h=>h.id);
+    const ordered=await search("year ceramic");
+    assert.deepEqual(ordered,[rare.evidence_ids[0],...others.map(r=>r.evidence_ids[0]).sort()]);
+    assert.deepEqual(await search("years year ceramic ceramics",{source_id:packet.source_id}),ordered);
+    assert.deepEqual(await search("years ceramic",{source_id:packet.source_id,role:"user"}),[...ordered.slice(1),ordered[0]]);
+    assert.deepEqual(await search("year ceramic",{role:"assistant"}),others.map(r=>r.evidence_ids[1]).sort());
+  }
+});
