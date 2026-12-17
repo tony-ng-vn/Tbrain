@@ -40,8 +40,15 @@ jobs:
 
       - run: npm ci --prefer-offline
 
-      - run: npm run lint
-
-      - run: npm run typecheck
-
-      - run: npm run test:recall
+      - name: Run lint, type checking and recall tests
+        run: |
+          npm run lint &
+          lint=$!
+          npm run typecheck &
+          types=$!
+          # Join both workers even if another check fails.
+          status=0
+          npm run test:recall || status=$?
+          wait "$lint" || status=$?
+          wait "$types" || status=$?
+          exit "$status"
