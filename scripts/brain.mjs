@@ -73,6 +73,7 @@ export function schemaTables(schema) {
     temporalState: `${prefix}node_temporal_state`,
     sources: `${prefix}sources`,
     episodes: `${prefix}episodes`,
+    episodeText: `${prefix}episode_text`,
     readCounts: `${prefix}read_counts`,
     evidence: `${prefix}evidence`,
   };
@@ -609,7 +610,7 @@ async function main() {
       const [episodeId] = args;
       if (!episodeId) throw new Error("show-evidence needs an episode id");
       const ep = await client.query(
-        `select e.id, e.source_locator, e.raw, e.occurred_at, e.occurred_until, s.kind, s.label
+        `select e.id, e.source_locator, ${tables.episodeText}(e) as raw, e.occurred_at, e.occurred_until, s.kind, s.label
          from ${tables.episodes} e join ${tables.sources} s on s.id = e.source_id
          where e.id = $1`,
         [episodeId],

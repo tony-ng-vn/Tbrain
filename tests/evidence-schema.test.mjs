@@ -4,11 +4,20 @@ import { randomUUID } from "node:crypto";
 import { loadEnvLocal } from "./helpers/local-env.mjs";
 import { schemaTests } from "./helpers/schema-tests.mjs";
 import { sandbox } from "./helpers/transport.mjs";
+import { episodeGaps, applyEpisodeCompaction } from "../scripts/lib/episode-gaps.mjs";
 
 loadEnvLocal();
 
+test("preserve UTF-16 offsets and skip inconsistent evidence", () => {
+  const span = { start_offset: 2, end_offset: 3, quote: "x" };
+  const raw = "\u{1f30e}x\n";
+  assert.deepEqual(episodeGaps(raw, [span]), [raw.slice(0, 2), "\n"]);
+  assert.equal(episodeGaps(raw, [span, span]), null);
+  assert.equal(episodeGaps(raw, [{ ...span, quote: "y" }]), null);
+});
+
 test("evidence store schema and constraints", async t => {
-  const { sql, transaction, reject, insertEpisode } = await schemaTests(t);
+  const { client, sql, transaction, reject, insertEpisode } = await schemaTests(t);
   const source = "insert into brain_dev.sources(kind,label) values ($1,$2)";
   const episode = "insert into brain_dev.episodes(source_id,raw,source_locator) values ($1,$2,$3)";
   const span = `insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker,redaction_reason)
@@ -37,6 +46,24 @@ test("evidence store schema and constraints", async t => {
     assert.ok((await sql(dated + " returning id", id, at, at))[0].id);
     for (const locator of ["one", null, null]) await sql(episode, id, "test", locator);
     await reject(episode, [id, "again", "one"], unique);
+  });
+
+  await transaction("compact text must round-trip exactly and keep its citations", async () => {
+    const text = "a:\nhello\n\nb:\nworld!";
+    const id = await insertEpisode(text);
+    await sql(span, id, "world", 13, 18, "b", null);
+    await sql(span, id, "hello", 3, 8, "a", null);
+    const pack = "update brain_dev.episodes set raw=null, raw_gaps=$2 where id=$1";
+    await reject(pack, [id, ["a:", "\n\nb:\n", "!"]]);
+    await applyEpisodeCompaction(client, "brain_dev", [{ id, gaps: ["a:\n", "\n\nb:\n", "!"] }]);
+    const read = "select brain_dev.episode_text(e) as raw from brain_dev.episodes e where id=$1";
+    assert.deepEqual(await sql(read, id), [{ raw: text }]);
+    await reject("delete from brain_dev.evidence where episode_id=$1", [id]);
+    await reject("update brain_dev.evidence set quote='changed' where episode_id=$1", [id]);
+    await reject(span, [id, "extra", 20, 25, null, null]);
+    await sql("update brain_dev.evidence set sender_deleted_at=now() where episode_id=$1", id);
+    await sql("update brain_dev.episodes e set raw=brain_dev.episode_text(e),raw_gaps=null where id=$1", id);
+    assert.deepEqual(await sql(read, id), [{ raw: text }]);
   });
 
   await transaction("evidence needs a parent, text, ordered offsets and unique spans", async () => {
