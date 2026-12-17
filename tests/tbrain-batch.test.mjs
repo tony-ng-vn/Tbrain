@@ -589,11 +589,13 @@ test("common serial prefixes keep full matching and citation reads for a rare su
   packet.messages[65].text="Build000001";
   packet.messages[66].text="build000001";
   const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
-  const page=await searchArchive(db.client,"brain_dev",{mode:"exact",query:"Build000001",limit:1});
-  assert.equal(page.next_offset,null);
-  assert.deepEqual(page.hits.map(h=>h.id),[ids[65]]);
-  const read=await readEvidence(db.client,"brain_dev",page.hits[0].read.arguments);
-  assert.equal(read.evidence.text,"Build000001");
+  for (const query of ["Build000","Build0000","Build00000","Build000001"]) {
+    const page=await searchArchive(db.client,"brain_dev",{mode:"exact",query,limit:1});
+    assert.equal(page.next_offset,null);
+    assert.deepEqual(page.hits.map(h=>h.id),[ids[65]]);
+    const read=await readEvidence(db.client,"brain_dev",page.hits[0].read.arguments);
+    assert.equal(read.evidence.text,"Build000001");
+  }
 });
 
 test("exact identifier probes preserve full case, prefixes, cache keys and page boundaries",async t=>{
@@ -620,7 +622,17 @@ test("exact identifier probes preserve full case, prefixes, cache keys and page 
   assert.deepEqual((await search("item1111111",{role:"user"})).hits.map(h=>h.id),[ids[2]]);
   assert.deepEqual(probes[0],["%Item1111111%","%em1111111%","Item"]);
   assert.deepEqual(probes.at(-1),["%item1111111%"]);
-  for (const query of ["Item12345","ID-123456","two words123456"]) {
+  for (const digits of ["111","1111","11111"]) {
+    const query="Item"+digits;
+    const page=await search(query);
+    assert.deepEqual(page.hits.map(h=>h.id),[ids[0],ids[3],ids[5]].sort());
+    assert.deepEqual(probes.at(-1),["%"+query+"%","%em"+digits+"%","Item"]);
+    for (const h of page.hits) {
+      const {evidence}=await readEvidence(db.client,"brain_dev",h.read.arguments);
+      assert.ok(evidence.text.includes(query));
+    }
+  }
+  for (const query of ["Item12","ID12345","ID-123456","two words123456"]) {
     await search(query);
     assert.deepEqual(probes.at(-1),["%"+query+"%"]);
   }

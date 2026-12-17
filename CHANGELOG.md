@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.144.1
+
+2026-12-17
+
+**Tools**
+
+- Speed up exact searches for identifiers ending in three to five digits when many passages share their letter prefix.
+  Matches still require the full case-sensitive substring.
+
 ## v0.144.0
 
 2026-12-17
