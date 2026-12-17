@@ -117,3 +117,15 @@ Do not claim a head-to-head result from these targets.
 [MemDelta](https://arxiv.org/abs/2606.29914) motivates matched budgets and explicit ablations.
 Prioritize those capabilities and private-access tests over tuning a single public set.
 No comparable local results for these protocols are claimed here.
+
+## D-ACR dialogue retrieval
+
+[Table 11 of the D-ACR study](https://arxiv.org/html/2612.01976v1#A6) reports the full sets of 1,986 LoCoMo queries and 500 LongMemEval conversations.
+[dacr.jsonl](data/dacr.jsonl) records the ten rows for variable segments, BM25 and Contriever with turn-pair and session retrieval.
+The 120 hit, recall and precision fractions are converted to percentages at one, three, five and all returned units.
+The 40 N values give mean dialogue turns covered and describe the size of the result.
+We retain them separately because this count depends on the retrieval unit and a smaller result can discard evidence.
+The first D-ACR result covers an average of 24 turns on LoCoMo and 22 on LongMemEval.
+The paper checks evidence turns within retrieved units.
+A relevant conversation at rank one on our 1,978 eligible questions does not establish a hit under that rule.
+Keep both studies separate until the same annotations, eligibility rules and retrieval budgets can be replayed.

@@ -1110,3 +1110,23 @@ test("timed contextual hits require a correct result inside the time budget",asy
   bad[4].ids[1][0]=-1;
   assert.throws(()=>timedHits(bad));
 });
+
+test("full D-ACR retrieval scores stay separate from session hits and turn counts",()=>{
+  const rows=load("dacr");
+  assert.equal(rows.length,10);
+  const targets=goals().filter(g=>g.group.endsWith(" D-ACR"));
+  assert.equal(targets.length,24);
+  for (const dataset of ["LoCoMo","LongMemEval"]) {
+    const part=rows.filter(r=>r.dataset===dataset);
+    assert.equal(new Set(part.map(r=>r.name)).size,5);
+    for (const {scores,coverage} of part) {
+      assert.equal(Object.keys(scores).length,12);
+      assert.equal(Object.keys(coverage).length,4);
+      assert.ok(Object.values(scores).every(v=>Number.isInteger(v) && v>=0 && v<=100));
+      assert.ok(Object.values(coverage).every(v=>Number.isInteger(v) && v>0));
+    }
+    const best=targets.find(g=>g.group===dataset+" D-ACR" && g.metric==="hit1");
+    assert.deepEqual(best.names,["D-ACR"]);
+    assert.equal(best.goal,dataset==="LoCoMo"?77.5:92.5);
+  }
+});

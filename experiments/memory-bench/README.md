@@ -1,8 +1,8 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16, with CueMap, Grove and ConvoMem retrieval added on 2026-12-17.
+Snapshot taken on 2026-12-16, with CueMap, Grove, D-ACR and ConvoMem retrieval added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 511 external result rows, including variants and controls, with 8,941 scored values across 256 target groups.
+There are 521 external result rows, including variants and controls, with 9,061 scored values across 280 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
