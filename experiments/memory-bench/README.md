@@ -6,6 +6,7 @@ There are 613 external result rows, including variants and controls, with 9,538 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [exact search in longer messages](extended-exact.md) for paired public reads, ten-million-passage controls and insert costs.
 See [searching selected conversations](shortlist.md) for evidence coverage, wrong-persona results and ten-million-passage follow-ups.
 See [pooled ConvoMem](pooled.md) for a matched message comparison, update filters and cross-persona errors.
 See [compact keyword indexing](compact-keyword.md) for storage, build time and ranked search on longer conversations.

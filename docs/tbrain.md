@@ -544,6 +544,29 @@ For IDs such as `Build012345`, an unfiltered search can use a shorter index look
 The complete ID still has to match, including case and leading zeros.
 A rare query can require a large scan on an unindexed installation.
 
+### Extended exact search for longer messages
+
+Consider this option when many passages fall between 2,001 and 8,192 UTF-8 bytes.
+Keep the default for short passages.
+The optional plan adds storage, write work and a third query branch.
+The [measurements](../experiments/memory-bench/extended-exact.md) include a slowdown on a short-message fixture.
+
+Rehearse on a disposable database with pg_trgm using `BRAIN_SCHEMA=brain_dev npm run search:extended-exact-index`.
+The build blocks writes, so use a maintenance window.
+Only with explicit production approval, use `BRAIN_SCHEMA=public npm run search:extended-exact-index -- --authorize-production`.
+This creates two additional indexes without changing stored text.
+It leaves both default indexes in place.
+
+Check `extended_exact` in CLI or MCP `status`.
+When both `medium_quotes` and `overflow` are true, set `TBRAIN_EXTENDED_EXACT=1` in the reader environment and restart the reader.
+Confirm that `enabled` is true.
+The field is omitted if the plan is off and neither index is present.
+The flags describe configuration and named index availability, without guaranteeing planner choices.
+The option works without the indexes but may be slow.
+It leaves searches within selected episodes unchanged.
+To revert to the default plan, unset the variable and restart the reader.
+This keeps the indexes and their write cost.
+
 ### Optional index for frequent single words
 
 For large archives where agents often search a single broad keyword, the optional keyword index can reduce the number of passages PostgreSQL must read.

@@ -194,3 +194,59 @@ test("compact keyword indexing preserves the original page and grouped results",
   await searchArchive(db,"brain_dev",{mode:"exact",query:"garden"});
   assert.ok(statements.every(s=>!s.includes("keyword_terms_v1")));
 });
+
+test("extended exact search preserves byte boundaries, escaping and citation pages",async t=>{
+  const {client,url}=await isolatedDatabase(t);
+  const prior=process.env.TBRAIN_EXTENDED_EXACT;
+  t.after(()=>{
+    if (prior===undefined) delete process.env.TBRAIN_EXTENDED_EXACT;
+    else process.env.TBRAIN_EXTENDED_EXACT=prior;
+  });
+  delete process.env.TBRAIN_EXTENDED_EXACT;
+  const {exploreArchive}=await import("../scripts/lib/archive-explore.mjs");
+  const {readEvidence}=await import("../scripts/lib/tbrain-store.mjs");
+  const source=randomUUID(),episode=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')",[episode,source]);
+  const query="Q_!%\\Data",suffix=query+" Build012345";
+  const quotes=[2000,2001,2010,8192,8193,12000].map(n=>"x".repeat(n-suffix.length)+suffix);
+  quotes.push("x".repeat(1998)+suffix,"x".repeat(8190)+suffix,String.fromCodePoint(0x1f680).repeat(800)+suffix);
+  const ids=[];
+  for (const [i,quote] of [...quotes,"y".repeat(2400)+suffix.toLowerCase()].entries()) {
+    const {rows:[{id}]}=await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+      values($1,$2,'tony',$3,$4) returning id`,[episode,quote,15000*i,15000*i+quote.length]);
+    ids.push(id);
+  }
+  const searches=[{query},{query,source_id:source,role:"user"},{query:"Build012345"},
+    {query,episode_ids:[episode]},{query,offset:4},{query,role:"assistant"}]
+    .map(s=>({...s,mode:"exact",limit:4}));
+  const pages=async()=>{
+    const results=[];
+    for (const s of searches) results.push(await searchArchive(client,"brain_dev",s));
+    return results;
+  };
+  const original=await pages();
+  const group=await exploreArchive(client,"brain_dev",{searches});
+  assert.deepEqual(original[0].hits.map(h=>h.id),ids.slice(0,-1).sort().slice(0,4));
+  const status=async()=> (await archiveStatus(client,"brain_dev")).extended_exact;
+  assert.equal(await status(),undefined);
+  process.env.TBRAIN_EXTENDED_EXACT="1";
+  assert.deepEqual(await status(),{enabled:true,medium_quotes:false,overflow:false});
+  assert.deepEqual(await pages(),original);
+  const install=schema=>execFileSync(process.execPath,["scripts/extended-exact-migrate.mjs"],{
+    env:{...process.env,DATABASE_URL:url,BRAIN_SCHEMA:schema},encoding:"utf8",stdio:"pipe",
+  });
+  assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));
+  for (let i=0;i<2;i++) assert.equal(JSON.parse(install("brain_dev")).state,"migrated");
+  assert.deepEqual(await pages(),original);
+  assert.deepEqual(await status(),{enabled:true,medium_quotes:true,overflow:true});
+  assert.deepEqual(await exploreArchive(client,"brain_dev",{searches}),group);
+  const found=await searchArchive(client,"brain_dev",{query,mode:"exact",limit:12});
+  assert.deepEqual(found.hits.map(h=>h.id),ids.slice(0,-1).sort());
+  for (const hit of found.hits) {
+    const {evidence}=await readEvidence(client,"brain_dev",hit.read.arguments);
+    assert.equal(evidence.id,hit.id);
+    assert.equal(evidence.text,hit.text);
+    assert.ok(hit.text.includes(query));
+  }
+});

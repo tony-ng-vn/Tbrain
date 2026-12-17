@@ -9,7 +9,9 @@ import {remoteMcp,randomToken} from "../../lib/cloud-mcp.mjs";
 import {archiveStatus} from "../../scripts/lib/tbrain-store.mjs";
 
 process.env.BRAIN_SCHEMA="brain_dev";
-const [host,port]=process.argv.slice(2);
+const [host,port,flag]=process.argv.slice(2);
+assert.ok(!flag || flag==="--extended");
+const extended=flag==="--extended";
 const sample=host==="--public";
 assert.ok(sample || (host?.startsWith("/") && +port>0 && +port<=65535));
 const local=sample ? await createTbrainTestDatabase() : null;
@@ -17,10 +19,11 @@ const db=local?.client??new Client({host,port:+port,database:"tbrain_ten_million
   options:"-c search_path=brain_dev,public -c statement_timeout=30000"});
 const sql=readFileSync(new URL("../../scripts/exact-search.sql",import.meta.url),"utf8");
 const origin="https://synthetic.invalid",key=randomToken();
-let sqlMs=0;
+let sqlMs=0,plan;
 const pool={
   async query(){return {rows:[{capture:false,client_id:"test"}]};},
   async connect(){return {release(){},async query(...args){
+    if (args[0].includes("strpos(e.quote,")) plan=args[0].includes("octet_length(e.quote)>8192");
     const start=performance.now();
     const result=await db.query(...args);
     sqlMs+=performance.now()-start;
@@ -39,14 +42,17 @@ async function call(name,args) {
 async function run(query,indexed) {
   await db.query("savepoint arm");
   const start=performance.now();
-  if (indexed) await db.query(sql);
+  process.env.TBRAIN_EXTENDED_EXACT=extended && indexed ? "1" : "0";
+  if (!extended && indexed) await db.query(sql);
   const build=performance.now()-start;
   const status=await archiveStatus(db,"brain_dev");
-  assert.deepEqual(status.exact_search_indexes,{quote_prefix:true,long_quotes:indexed});
+  assert.deepEqual(status.exact_search_indexes,{quote_prefix:true,long_quotes:extended || indexed});
   sqlMs=0;
+  plan=undefined;
   const t=performance.now();
   const page=await call("search_archive",{mode:"exact",limit:5,query});
   const search=performance.now()-t;
+  assert.equal(plan,extended && indexed);
   assert.equal(page.hits.length,1);
   assert.equal(page.next_offset,null);
   const [hit]=page.hits;
@@ -64,27 +70,40 @@ try {
   let queries=Array.from({length:10},(_,i)=>"item"+(1351763+i*798163));
   if (sample) {
     // Recreate the old state in the throwaway database only.
-    await db.query("drop index brain_dev.evidence_long_quote_idx");
-    const passages=await seedSessions(db,port,{second:true});
+    if (!extended) await db.query("drop index brain_dev.evidence_long_quote_idx");
+    const passages=await seedSessions(db,port,{batch:extended ? 2 : 1});
     queries=[];
-    for (const {content} of passages) {
-      const chars=Array.from(content);
-      if (chars.length<2030) continue;
-      const q=chars.slice(1984,2016).join("").trim();
-      if (q.length>=28 && passages.filter(p=>p.content.includes(q)).length===1) queries.push(q);
-      if (queries.length===10) break;
+    for (const offset of extended?[1984,2200,8400]:[1984]) {
+      const selected=[];
+      for (const {content} of passages) {
+        const chars=Array.from(content);
+        if (chars.length<offset+(extended?32:46)) continue;
+        const q=chars.slice(offset,offset+32).join("").trim();
+        if (q.length>=28 && passages.filter(p=>p.content.includes(q)).length===1) selected.push(q);
+        if (selected.length===10) break;
+      }
+      assert.equal(selected.length,10);
+      queries.push(...selected);
     }
-    assert.equal(queries.length,10);
     console.error({n:passages.length,long:passages.filter(p=>Buffer.byteLength(p.content)>2000).length});
   } else assert.equal((await db.query("select count(*) n from brain_dev.evidence")).rows[0].n,"10000000");
   await db.query("begin isolation level repeatable read");
-  assert.equal((await db.query("select to_regclass('brain_dev.evidence_long_quote_idx') idx")).rows[0].idx,null);
-  for (let pass=0;pass<2;pass++) for (let i=0;i<10;i++) {
+  if (extended) {
+    const start=performance.now();
+    await db.query(readFileSync(new URL("../../scripts/extended-exact.sql",import.meta.url),"utf8"));
+    const build_ms=performance.now()-start;
+    const {rows:[indexes]}=await db.query(`select
+      pg_relation_size('brain_dev.evidence_medium_quote_trgm_idx') medium_bytes,
+      pg_relation_size('brain_dev.evidence_overflow_quote_idx') overflow_bytes,
+      pg_relation_size('brain_dev.evidence_quote_trgm_idx') prefix_bytes`);
+    console.log(JSON.stringify({build_ms:+build_ms.toFixed(2),...indexes}));
+  } else assert.equal((await db.query("select to_regclass('brain_dev.evidence_long_quote_idx') idx")).rows[0].idx,null);
+  for (let pass=0;pass<2;pass++) for (let i=0;i<queries.length;i++) {
     const query=queries[i],first=(pass+i)%2,arms=[];
     for (const side of [first,1-first]) arms[side]=await run(query,Boolean(side));
     assert.deepEqual(arms[0].hit,arms[1].hit);
     assert.deepEqual(arms[0].evidence,arms[1].evidence);
-    const row={pass,i,first,build:+arms[1].build.toFixed(3)};
+    const row={pass,i,first,...(!extended && {build:+arms[1].build.toFixed(3)})};
     for (const metric of ["search","total","sqlMs"]) row[metric]=arms.map(a=>+a[metric].toFixed(3));
     console.log(JSON.stringify(row));
   }

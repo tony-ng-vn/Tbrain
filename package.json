@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.140.0",
+  "version": "0.141.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "memory:migrate": "node scripts/memory-migrate.mjs",
     "session:migrate": "node scripts/session-migrate.mjs",
     "recall:migrate": "node scripts/recall-migrate.mjs",
+    "search:extended-exact-index": "node scripts/extended-exact-migrate.mjs",
     "search:exact-index": "node scripts/exact-search-migrate.mjs",
     "search:compact-keyword-index": "node scripts/compact-keyword-migrate.mjs",
     "search:keyword-index": "node scripts/keyword-search-migrate.mjs",

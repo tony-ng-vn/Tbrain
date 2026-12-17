@@ -3,16 +3,17 @@ import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 
 // Only call with a newly created disposable test database.
-export async function seedSessions(client,file,{second=false}={}) {
+export async function seedSessions(client,file,{batch=0}={}) {
   const bytes=readFileSync(file);
   assert.equal(createHash("sha256").update(bytes).digest("hex"),
     "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
+  const end=(batch+1)*2000;
   const sessions=new Map();
   for (const row of JSON.parse(bytes)) {
     for (const [i,turns] of row.haystack_sessions.entries()) sessions.set(row.haystack_session_ids[i],turns);
-    if (sessions.size>=(second?4000:2000)) break;
+    if (sessions.size>=end) break;
   }
-  const selected=[...sessions].slice(second?2000:0,second?4000:2000);
+  const selected=[...sessions].slice(end-2000,end);
   assert.equal(selected.length,2000);
   await client.query("set search_path=brain_dev,public");
   const {rows:[source]}=await client.query("insert into brain_dev.sources(kind,label) values('codex_session','Public fixture') returning id");
