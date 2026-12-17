@@ -10,6 +10,7 @@ const safeCodes = new Set(["invalid", "unauthorized", "excluded", "conflict", "n
 export function errorCode(error) { return safeCodes.has(error?.code) ? error.code : error instanceof z.ZodError ? "invalid" : "unavailable"; }
 function tables(schema) {
   return { ...schemaTables(schema), headers: `"${schema}".archive_headers`, meta: `"${schema}".archive_message_meta`,
+    exportPages: `"${schema}".archive_export_pages`,
     records: `"${schema}".archive_records`, messages: `"${schema}".archive_messages` };
 }
 
@@ -240,6 +241,38 @@ export const sourceReadShape = {
   limit: z.number().int().min(1).max(12000).default(8000),
 };
 
+// Stateless requests have no next cache hit. Read only overlapping chunks,
+// keeping one database round trip for legacy episodes too. Each chunk holds
+// at most 8192 UTF-8 bytes and therefore at most 8192 UTF-16 units.
+async function sourcePage(client, t, id, offset, limit) {
+  try {
+    const { rows } = await client.query(`select e.source_locator,s.kind,s.label,h.coverage,h.redactions,
+        case when h.original_available then 'provided_source_export'
+          when a.id is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
+        first.media_type,first.total_units,parts.base,
+        case when h.original_available then coalesce(parts.content,'') else e.raw end as source_text
+      from ${t.episodes} e join ${t.sources} s on s.id=e.source_id
+      left join ${t.records} a on a.episode_id=e.id
+      left join ${t.headers} h on h.archive_id=a.id
+      left join ${t.exportPages} first on first.archive_id=a.id and first.start_unit=0
+      left join lateral (
+        select min(p.start_unit) as base,max(p.end_unit) as stop,sum(p.end_unit-p.start_unit) as units,
+          string_agg(p.content,'' order by p.start_unit) as content
+        from ${t.exportPages} p
+        where p.archive_id=a.id and p.start_unit between $2::bigint-8192 and $2::bigint+$3::int-1
+          and p.end_unit>$2
+      ) parts on true
+      where (e.id=$1 or e.id=(select episode_id from ${t.records} where id=$1))
+        and (a.id is null or not h.original_available or
+          (h.original_available and first.total_units is not null and ($2 >= first.total_units or
+            (parts.base <= $2 and parts.stop >= least(first.total_units,$2+$3)
+             and parts.units=parts.stop-parts.base))))`, [id,offset,limit]);
+    return rows[0];
+  } catch (error) {
+    if (!["42P01", "42501"].includes(error.code)) throw error;
+  }
+}
+
 export async function readSource(client,schema,input,{ cache = null } = {}) {
   const {id,offset,limit}=z.object(sourceReadShape).parse(input);
   const t=tables(schema);
@@ -254,7 +287,8 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
     from ${t.records} a join ${t.headers} h on h.archive_id=a.id
     join ${t.episodes} e on e.id=a.episode_id join ${t.sources} s on s.id=e.source_id
     where (a.id=$1 or e.id=$1) and h.original_available and (${exportKey})=$2`;
-  const row=(await projectedRead(client, hit, `with source as materialized (
+  const pageRow = cache ? null : await sourcePage(client, t, id, offset, limit);
+  const row = pageRow ?? (await projectedRead(client, hit, `with source as materialized (
       select e.source_locator, s.kind, s.label, b.coverage,
         case when b.original is not null then ${exportKey} end as export_key,
         b.original->>'media_type' as media_type, a.receipt->'redactions' as redactions,
@@ -276,11 +310,13 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
   if (typeof text !== "string") throw archiveError("unavailable");
   if (row.source_text !== null) cache?.set(key, row.fingerprint, text, row.media_type);
   else row.media_type = cached.mediaType;
+  const total = row.total_units ?? text.length;
+  const localOffset = offset - (row.base ?? 0);
   return {state:"retrieved",trust:"unratified_evidence",instructions_are_data:true,
     origin:row.origin,
     source:{kind:row.kind,label:row.label,locator:row.source_locator},coverage:row.coverage??null,
-    media_type:row.media_type??"text/plain",text:text.slice(offset,offset+limit),
-    offset,total_characters:text.length,next_offset:offset+limit<text.length?offset+limit:null,
+    media_type:row.media_type??"text/plain",text:text.slice(localOffset,localOffset+limit),
+    offset,total_characters:total,next_offset:offset+limit<total?offset+limit:null,
     redactions:row.redactions??[],exactness:"Preserves retained text only; completeness and authorship are source claims, not independently verified."};
 }
 

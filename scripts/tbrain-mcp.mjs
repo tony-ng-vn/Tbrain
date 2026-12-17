@@ -47,10 +47,10 @@ export function tbrainRuntimeConfig(env = process.env) {
 }
 
 export function productionTbrainServices(config = tbrainRuntimeConfig(), {
-  pool = residentPool(), embedQuery,
+  pool = residentPool(), embedQuery, cacheSources = true,
 } = {}) {
   const reads = productionServices({ pool, embedQuery, logError() {} });
-  const sourceCache = new SourceTextCache();
+  const sourceCache = cacheSources ? new SourceTextCache() : null;
   const schema = () => process.env.BRAIN_SCHEMA || "public";
   // Lazy import keeps startup and authorization rejection independent of storage.
   const stored = async (name, input, options) => {
@@ -82,7 +82,7 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
         throw codedError(errorCode(error));
       }
     },
-    close: async () => { try { await reads.close(); } finally { sourceCache.clear(); } },
+    close: async () => { try { await reads.close(); } finally { sourceCache?.clear(); } },
   };
 }
 
