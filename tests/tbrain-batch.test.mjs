@@ -254,6 +254,34 @@ test("episode citations distinguish my question from your advice without crossin
   assert.equal((await search("Which clay did I suggest?")).ordinal,0);
 });
 
+test("message search keeps long matching turns and pages beyond five within one conversation",async t=>{
+  const {db,packet,options}=await setup(t,25);
+  packet.messages.forEach((m,i)=>{m.text="quartz "+i;});
+  packet.messages[4].text="quartz cobalt "+Array.from({length:800},(_,i)=>"term"+i).join(" ");
+  const saved=await importTransfer(db.client,"brain_dev",packet,options);
+  const cache=new Map();
+  const query="Which quartz was paired with cobalt?";
+  const search=extra=>searchArchive(db.client,"brain_dev",{query,mode:"messages",limit:20,...extra},{cache});
+  const control=await search({mode:"episodes",per_episode:5});
+  assert.equal(control.hits.length,5);
+  const first=await search({});
+  assert.equal(first.hits.length,20);
+  assert.equal(first.next_offset,20);
+  assert.equal(first.hits[0].id,saved.evidence_ids[4]);
+  assert.match(first.coverage,/512/);
+  const more=await search({offset:first.next_offset});
+  assert.equal(more.next_offset,null);
+  const combined=[...first.hits,...more.hits];
+  assert.deepEqual(combined.map(h=>h.id).sort(),[...saved.evidence_ids].sort());
+  const read=await readEvidence(db.client,"brain_dev",first.hits[0].read.arguments);
+  assert.equal(read.evidence.text,first.hits[0].text);
+  assert.deepEqual(await search({mode:"episodes",per_episode:5}),control);
+  assert.deepEqual(await search({}),first);
+  await assert.rejects(search({per_episode:2}),{code:"invalid"});
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[saved.evidence_ids[4]]);
+  assert.ok((await search({})).hits.every(hit=>hit.id!==saved.evidence_ids[4]));
+});
+
 test("extra citations compete within the page budget and paginate without repeating a passage", async t => {
   const { db, packet, options } = await setup(t, 6);
   packet.messages.forEach((m,i)=> { m.text = "quartz sample " + i; });
@@ -565,7 +593,7 @@ test("exact search finds punctuation beyond the preview, follows citations and n
   for (const args of [{deep:true},{rerank:true},{wide:true},{per_episode:2}]) {
     await assert.rejects(search(args),{code:"invalid"});
   }
-  for (const mode of ["literal","episodes"]) await search({mode,query:"the"});
+  for (const mode of ["literal","episodes","messages"]) await search({mode,query:"the"});
 });
 
 test("follow an episode ID across keyword modes, filtering before paging and isolating cached hits",async t=>{
@@ -579,7 +607,7 @@ test("follow an episode ID across keyword modes, filtering before paging and iso
   const cache=new Map();
   const search=input=>searchArchive(db.client,"brain_dev",{query:"quartz",...input},
     {cache});
-  for (const mode of ["literal","exact","episodes"]) {
+  for (const mode of ["literal","exact","episodes","messages"]) {
     const query={mode,...(mode==="episodes" && {per_episode:5})};
     const scoped={...query,role:"user",source_id:packet.source_id,episode_id:a.episode_id};
     const first=await search({...scoped,limit:2});
@@ -599,7 +627,7 @@ test("follow an episode ID across keyword modes, filtering before paging and iso
     await assert.rejects(search({mode,episode_id:a.episode_id}),{code:"invalid"});
   }
   await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[a.evidence_ids[0]]);
-  for (const mode of ["literal","exact","episodes"]) {
+  for (const mode of ["literal","exact","episodes","messages"]) {
     const page=await search({mode,episode_id:a.episode_id});
     assert.ok(page.hits.length);
     assert.ok(page.hits.every(hit=>hit.episode_id===a.episode_id && hit.id!==a.evidence_ids[0]));
@@ -609,7 +637,7 @@ test("follow an episode ID across keyword modes, filtering before paging and iso
 test("overlapping citation windows never duplicate hits, neighbors or page offsets",async t=>{
   const {db,packet,options}=await setup(t,5);
   const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
-  for (const mode of ["literal","exact","episodes"]) {
+  for (const mode of ["literal","exact","episodes","messages"]) {
     const cache=new Map();
     const search=extra=>searchArchive(db.client,"brain_dev",{
       mode,query:"archive",limit:3,...(mode==="episodes"?{per_episode:5}:{}),...extra,
@@ -684,7 +712,7 @@ test("compact search preserves visible citations, ranking, page boundaries and r
   const saved=await importTransfer(db.client,"brain_dev",packet,options);
   const cache=new Map();
   const search=extra=>searchArchive(db.client,"brain_dev",{query:needle,limit:1,...extra},{cache});
-  for (const mode of ["exact","literal","episodes"]) {
+  for (const mode of ["exact","literal","episodes","messages"]) {
     const base={mode,...(mode==="episodes"?{per_episode:2}:{})};
     for (const options of [{context:2},{focus:2},{role:"assistant"}]) {
       for (const offset of [0,1]) {
