@@ -4,11 +4,12 @@ import { pathToFileURL } from "node:url";
 import { load } from "./score.mjs";
 import { probeSummary, tokens } from "./probe-bench.mjs";
 
-const positions=Array.from({length:10},(_,i)=>i);
 const sizes=[199,105,193,260,242,158,190,239,196,204];
 const extra=new Map([["0:30",3],["0:37",1],["0:46",3],["8:31",3],["8:38",3],["8:46",3],["9:39",3],["9:42",3]]);
 
-function validate(rows) {
+function validate(rows,depth) {
+  assert.ok(depth===10 || depth===20);
+  const positions=Array.from({length:depth},(_,i)=>i);
   const control=load("locomo");
   let cursor=0,prior=0;
   for (const [index,size] of sizes.entries()) for (let q=0;q<size;q++) {
@@ -19,7 +20,7 @@ function validate(rows) {
     const {chars,matches,required}=row;
     assert.ok(Number.isInteger(required) && required>=matches.length);
     if (row.category===5) assert.equal(required,0);
-    assert.ok(chars.length===10 && chars.every(x=>Number.isInteger(x) && x>0));
+    assert.ok(chars.length===depth && chars.every(x=>Number.isInteger(x) && x>0));
     assert.deepEqual(matches,positions.filter(i=>matches.includes(i)));
     for (const [count,order] of [row.old,row.current]) {
       assert.ok(Number.isInteger(count) && count>=1 && count<=10);
@@ -40,14 +41,14 @@ function page(row,key,limit) {
 
 export function namedSummary(rows=load("named"),groups=[
   ["first six",r=>r.index<6],["last four",r=>r.index>=6],
-]) {
-  validate(rows);
+],depth=10) {
+  validate(rows,depth);
   const results=[];
   const categories=[1,2,3,4].map(category=>[category,r=>r.category===category]);
   for (const [group,include] of [["all",()=>true],...groups,...categories]) {
     const part=rows.filter(include);
     const n=part.filter(r=>r.category!==5).length;
-    for (const limit of [1,2,5,null,10]) {
+    for (const limit of depth===20?[1,2,5,null,10,20]:[1,2,5,null,10]) {
       const metric=limit===1?"any":"all";
       const stats={group,limit:limit??"page",n,before:0,after:0,gains:0,losses:0};
       const costs=[[],[]];
@@ -86,7 +87,9 @@ export function namedProbes(rows=load("named"),replay=load("named-probes"),old=l
     }
     for (const [key,record] of [["old",old[i]],["current",r]]) {
       const [count,order]=row[key];
-      assert.deepEqual(record.brief.ids,order.slice(0,count).map(j=>record.passages.ids[j]));
+      const ids=record.passages.ids.concat(row.additionalIds??[]);
+      assert.equal(new Set(ids).size,order.length);
+      assert.deepEqual(record.brief.ids,order.slice(0,count).map(j=>ids[j]));
     }
   }
   return probeSummary(replay);

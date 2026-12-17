@@ -6,6 +6,7 @@ There are 542 external result rows, including variants and controls, with 9,128 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [wide passage search](wide-passages.md) for the coverage and latency tradeoff when scoring up to twenty messages.
 See [supporting citations](support.md) for gains and losses from prioritizing the same speaker and deferring weak trailing passages.
 See [binary query vectors](vector-wire.md) for parameter sizes and paired timings on fresh and repeated passage searches.
 See [local inference timing](spin.md) for repeated q8 search costs with fixed citations at two and six embedding threads.

@@ -13,11 +13,14 @@ import { seed } from "./locomo-fixture.mjs";
 import { format } from "./probe-bench.mjs";
 
 const [file,control]=process.argv.slice(2);
-assert.ok(file && control,"Supply locomo10.json and either the 3a8b995 checkout or --rerank");
+assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank or --wide");
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
-const rerank=control==="--rerank";
+const wide=control==="--wide";
+const depth=wide?20:10;
+const rerank=wide || control==="--rerank";
+const prior=wide?load("brief-support"):null;
 const before=rerank ? searchArchive : (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive;
 if (!rerank) assert.notEqual(before,searchArchive);
 const references=rerank ? load("named") : null;
@@ -33,11 +36,11 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
     const known=await seed(client,index,conversation,(t,key)=>format(conversation,t,key));
     for (const [q,{question:query,category,evidence}] of qa.entries()) {
       const vector=await embedQuery(query);
-      const search=(reader,brief,offset=0,score=false)=>reader(client,"brain_dev",{
-        mode:"passages",query,brief,rerank:score,limit:10-offset,offset,
+      const search=(reader,brief,offset=0,score=false,widen=false)=>reader(client,"brain_dev",{
+        mode:"passages",query,brief,rerank:score,wide:widen,limit:brief && !offset ? 10 : depth-offset,offset,
       },{embedQuery:async()=>vector});
       const {hits}=await search(searchArchive,false);
-      assert.equal(hits.length,10);
+      assert.equal(hits.length,depth);
       const ids=hits.map(hit=>{
         const p=known.get(hit.id);
         assert.equal(hit.read.arguments.id,p.id);
@@ -46,27 +49,39 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
         assert.equal(hit.episode_id,p.episode);
         return conversation["session_"+p.i][p.j].dia_id;
       });
-      assert.equal(new Set(ids).size,10);
-      async function order(reader,score=false) {
-        const first=await search(reader,true,0,score);
+      assert.equal(new Set(ids).size,depth);
+      async function order(reader,score=false,widen=false) {
+        const first=await search(reader,true,0,score,widen);
         const count=first.hits.length;
         const full=[...first.hits];
-        if (count<10) {
+        if (count<depth) {
           assert.equal(first.next_offset,count);
-          full.push(...(await search(reader,true,count,score)).hits);
+          full.push(...(await search(reader,true,count,score,widen)).hits);
         }
         const positions=full.map(hit=>hits.findIndex(h=>h.id===hit.id));
         assert.deepEqual(positions.toSorted((a,b)=>a-b),hits.map((_,i)=>i));
         assert.deepEqual(full,positions.map(i=>hits[i]));
         return [count,positions];
       }
-      const old=await order(before),current=await order(searchArchive,rerank);
+      const old=await order(before,wide),current=await order(searchArchive,rerank,wide);
       // An unresolved reference cannot earn complete coverage.
       const gold=category===5 ? [] : [...new Set(evidence.flatMap(s=>s.trim().split(/[;\s]+/)))];
       const matches=ids.flatMap((id,i)=>gold.includes(id)?[i]:[]);
       const row={index,q,category,required:gold.length,matches,chars:hits.map(h=>Array.from(h.text).length)};
       if (rerank) {
         const ref=references[cursor++];
+        if (wide) {
+          const [history,question,size,positions]=prior[cursor-1];
+          assert.deepEqual([index,q],[history,question]);
+          assert.deepEqual(old,[size,positions.concat([10,11,12,13,14,15,16,17,18,19])]);
+          assert.equal(current[0],size);
+          assert.deepEqual(current[1].slice(0,2),positions.slice(0,2));
+          assert.deepEqual({...row,chars:row.chars.slice(0,10),matches:matches.filter(j=>j<10)},
+            {index:ref.index,q:ref.q,category:ref.category,required:ref.required,matches:ref.matches,chars:ref.chars});
+          console.log(JSON.stringify([index,q,current[1],matches.filter(j=>j>=10),row.chars.slice(10),
+            ...(index===0?[ids.slice(10)]:[])]));
+          continue;
+        }
         assert.deepEqual({...row,current:old,old:ref.old},ref);
         console.log(JSON.stringify([index,q,...current]));
       } else console.log(JSON.stringify({...row,old,current}));

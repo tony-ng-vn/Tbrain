@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.115.0
+
+2026-12-17
+
+**API**
+
+- Allow local brief passage reranking to consider twenty messages with the wide option.
+- Preserve the first two results and defer extra scoring when only those results are needed.
+
+**Tools**
+
+- Compare complete evidence, context size and latency for ordinary and wide brief searches.
+
+**Docs**
+
+- Explain the extra scoring cost and when to continue past the first page.
+
+---
+
 ## v0.114.0
 
 2026-12-17
