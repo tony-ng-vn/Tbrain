@@ -231,7 +231,11 @@ for (const [name, options, expected, writes] of [
     const counts = processWatchItems({ dryRun }, {
       ensureSource() { registered++; return source; },
       findSource: () => source,
-      listExisting: () => listExisting(listed++),
+      listExisting(id, keys) {
+        assert.equal(id, source.id);
+        assert.deepEqual(keys, rows.map(row => watchLocator(row.video_id)));
+        return listExisting(listed++);
+      },
       query(sql) {
         if (!sql.trimStart().startsWith("update")) return { rows };
         updates.push(sql);

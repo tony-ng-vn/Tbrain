@@ -90,9 +90,6 @@ function archiveFile(dir, file, name, locator) {
 }
 
 export function processClippings(cfg, deps = {}) {
-  const source = (deps.ensureSource ?? ensureSource)(cfg.sourceKind, cfg.sourceLabel);
-  const exclusions = source.exclusions ?? [];
-  const existing = new Set((deps.listExisting ?? listExistingLocators)(source.id));
   const submitChunk = deps.submitChunk ?? ((chunk) => cli("add-episode", [], chunk));
   const counts = { scanned: 0, ingested: 0, evidenceRows: 0, alreadyIngested: 0, empty: 0, excluded: 0, failed: 0 };
   const processedDir = join(cfg.inboxDir, "processed");
@@ -102,7 +99,7 @@ export function processClippings(cfg, deps = {}) {
   // into before the sweeper has ever ingested anything.
   mkdirSync(cfg.inboxDir, { recursive: true });
 
-  const pending = [];
+  const files = [];
   for (const name of readdirSync(cfg.inboxDir).sort()) {
     // Dotfiles cover both hidden junk and iCloud's undownloaded
     // ".name.icloud" placeholders; those become real files on their own.
@@ -112,7 +109,14 @@ export function processClippings(cfg, deps = {}) {
     if (st.isDirectory()) continue;
     counts.scanned++;
     const content = readFileSync(file, "utf8");
-    const locator = clippingLocator(content);
+    files.push({ file, name, st, content, locator: clippingLocator(content) });
+  }
+  if (!files.length) return counts;
+  const source = (deps.ensureSource ?? ensureSource)(cfg.sourceKind, cfg.sourceLabel);
+  const exclusions = source.exclusions ?? [];
+  const existing = new Set((deps.listExisting ?? listExistingLocators)(source.id, files.map(file => file.locator)));
+  const pending = [];
+  for (const { file, name, st, content, locator } of files) {
     if (existing.has(locator)) {
       counts.alreadyIngested++;
       archiveFile(processedDir, file, name, locator);

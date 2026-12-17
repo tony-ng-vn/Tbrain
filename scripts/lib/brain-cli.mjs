@@ -39,10 +39,10 @@ export function ensureSource(kind, label) {
   return cli("add-source", [], { kind, label });
 }
 
-export function listExistingLocators(sourceId) {
-  return listExistingEpisodes(sourceId).map((e) => e.source_locator).filter(Boolean);
+export function listExistingLocators(sourceId, locators) {
+  return listExistingEpisodes(sourceId, locators).map((e) => e.source_locator).filter(Boolean);
 }
 
-export function listExistingEpisodes(sourceId) {
-  return cli("list-episodes", [sourceId]).filter((e) => e.source_locator);
+export function listExistingEpisodes(sourceId, locators) {
+  return locators.length ? cli("lookup-episodes", [sourceId], [...new Set(locators)]) : [];
 }

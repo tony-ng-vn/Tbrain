@@ -10,7 +10,7 @@ export const operationNames = Object.freeze([
   "read_receipt", "read_archive", "read_source", "read_evidence", "search_archive", "trace_status", "read_trace",
   "list_traces", "report_outcome", "trace_summary", "validate", "import", "receipt", "verify", "export", "search",
   "read", "source", "evidence", "add-node", "add-edge", "add-source", "add-episode", "add-evidence", "import-transfer",
-  "show", "index", "dump", "list-sources", "list-episodes", "show-evidence", "set-readable", "add-talk",
+  "show", "index", "dump", "list-sources", "list-episodes", "lookup-episodes", "show-evidence", "set-readable", "add-talk",
   "set-exclusions", "mark-sender-deleted", "help", "get-node", "read-write-receipt", "set-deadline", "clear-deadline", "mark-complete", "list-reminders", "session-checkpoints", "sync-session",
 ]);
 const operations = new Set(operationNames);
