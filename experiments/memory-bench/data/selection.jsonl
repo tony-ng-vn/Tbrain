@@ -1,0 +1,4 @@
+{"search": "episodes", "hits": 6976, "faster": 269, "before": {"bytes": 10277584, "median": 12.405, "p95": 42.364}, "after": {"bytes": 9266421, "median": 12.03, "p95": 42.121}}
+{"search": "browse", "hits": 18772, "faster": 460, "before": {"bytes": 27932585, "median": 3.164, "p95": 3.687}, "after": {"bytes": 5387556, "median": 1.615, "p95": 1.928}}
+{"split": "dev", "n": 237, "required": 446, "found": [436, 436], "complete": [228, 228], "gained": 0, "lost": 0}
+{"split": "reserved", "n": 233, "required": 444, "found": [428, 430], "complete": [218, 219], "gained": 1, "lost": 0}
