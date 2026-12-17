@@ -858,3 +858,65 @@ test("wide event ranking compares user openings to the first five other than sel
   assert.deepEqual(scored,Array(8).fill(null));
   assert.deepEqual(sparse.hits,hits);
 });
+
+test("blend reorders the same eligible wide citations, pages consistently and isolates caches",async t=>{
+  const {db,packet,options}=await setup(t,1);
+  const client=db.client;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  async function add(name,text,y) {
+    packet.source_key=name;
+    packet.messages[0].text=text;
+    const {evidence_ids:[id]}=await importTransfer(client,"brain_dev",packet,options);
+    if (y!==null) await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),id]);
+    return id;
+  }
+  const keyword=await add("exact","quartz quartz",null);
+  const both=await add("semantic","quartz",0);
+  const related=await add("weak","mineral",2);
+  const hidden=await add("hidden","quartz quartz quartz",0);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[hidden]);
+  const cache=new Map();
+  const run=extra=>searchArchive(client,"brain_dev",{
+    query:"quartz",mode:"blend",source_id:packet.source_id,...extra,
+  },{cache,embedQuery:async()=>vector(0),scorePassages:async(_,texts)=>texts.map(()=>0)});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const wide=await run({mode:"hybrid",wide:true});
+    assert.equal(wide.hits[0].id,keyword);
+    const result=await run({});
+    assert.equal(result.hits[0].id,both);
+    assert.deepEqual(new Set(result.hits),new Set(wide.hits));
+    assert.deepEqual(new Set(result.hits.map(r=>r.id)),new Set([keyword,both,related]));
+    const first=await run({limit:1});
+    assert.equal(first.next_offset,1);
+    assert.deepEqual([...first.hits,...(await run({offset:first.next_offset})).hits],result.hits);
+    assert.deepEqual(await run({mode:"hybrid",wide:true}),wide);
+    assert.deepEqual((await run({rerank:true})).hits[0],result.hits[0]);
+    for (const filters of [{role:"assistant"},{until:"2020-01-01T00:00:00Z"},{source_id:randomUUID()}]) {
+      assert.deepEqual((await run(filters)).hits,[]);
+    }
+    await assert.rejects(run({per_episode:2}),{code:"invalid"});
+  } finally {await client.query("rollback");}
+});
+
+test("blend keeps nearest-first order without keywords and handles uniform and missing vectors",async t=>{
+  const {db,packet,options}=await setup(t,1);
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  const ids=[];
+  for (const [i,y] of [0,0.1,0.2,1.7,2.1].entries()) {
+    packet.source_key="blend-"+i;
+    packet.messages[0].text="basalt";
+    const {evidence_ids:[id]}=await importTransfer(db.client,"brain_dev",packet,options);
+    ids.push(id);
+    await db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),id]);
+  }
+  const run=async query=>(await searchArchive(db.client,"brain_dev",{
+    query,mode:"blend",source_id:packet.source_id,
+  },{embedQuery:async()=>vector(0)})).hits.map(h=>h.id);
+  assert.deepEqual(await run("mineral"),ids);
+  await db.client.query("update brain_dev.evidence set embedding=$1",[JSON.stringify(vector(0))]);
+  assert.deepEqual(await run("basalt"),[...ids].sort());
+  await db.client.query("update brain_dev.evidence set embedding=null");
+  assert.deepEqual(await run("basalt"),[...ids].sort());
+  assert.deepEqual(await run("mineral"),[]);
+});
