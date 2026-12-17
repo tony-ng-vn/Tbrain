@@ -363,7 +363,7 @@ test("extra citations compete within the page budget and paginate without repeat
     }
     assert.deepEqual((await search({mode,per_episode:5,source_id:randomUUID()})).hits,[]);
   }
-  for (const per_episode of [0,6,1.5]) await assert.rejects(search({per_episode}));
+  for (const per_episode of [0,13,1.5]) await assert.rejects(search({per_episode}));
   await assert.rejects(search({mode:"literal",per_episode:2}),{code:"invalid"});
 });
 
@@ -972,5 +972,47 @@ test("keyword rarity counts eligible conversations once and combines normalized 
     assert.deepEqual(await search("years year ceramic ceramics",{source_id:packet.source_id}),ordered);
     assert.deepEqual(await search("years ceramic",{source_id:packet.source_id,role:"user"}),[...ordered.slice(1),ordered[0]]);
     assert.deepEqual(await search("year ceramic",{role:"assistant"}),others.map(r=>r.evidence_ids[1]).sort());
+  }
+});
+
+test("deep local caps keep the first forty ordinary candidates and paginate extra messages",async t=>{
+  const {db,packet,options}=await setup(t,14);
+  packet.messages.forEach((m,i)=>{m.text="rare quartz sample "+i;});
+  const main=await importTransfer(db.client,"brain_dev",packet,options);
+  const vector=[1,...Array(767).fill(0)];
+  await db.client.query("update brain_dev.evidence set embedding=$1::vector where id=any($2::uuid[])",
+    [JSON.stringify(vector),main.evidence_ids]);
+  for (let i=0;i<8;i++) {
+    packet.source_key="other-"+i;
+    packet.messages.forEach((m,j)=>{m.text="quartz "+i+" "+j;});
+    await importTransfer(db.client,"brain_dev",packet,options);
+  }
+  const cache=new Map();
+  async function pages(mode,per_episode,limit,extra={}) {
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(db.client,"brain_dev",{
+        query:"rare quartz sample",mode,limit,per_episode,offset,...extra,
+      },{cache,embedQuery:async()=>vector});
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      assert.ok(offset===null || (offset===hits.length && hits.length<=108));
+    } while (offset!==null);
+    assert.equal(new Set(hits.map(h=>h.id)).size,hits.length);
+    return hits;
+  }
+  for (const mode of ["episodes","hybrid"]) {
+    const old=await pages(mode,5,20);
+    const deep=await pages(mode,12,20);
+    assert.equal(old.length,45);
+    assert.equal(deep.length,108);
+    assert.deepEqual(deep.slice(0,40),old.slice(0,40));
+    assert.deepEqual(await pages(mode,12,13),deep);
+    const filtered=await pages(mode,12,20,{role:"assistant"});
+    assert.equal(filtered.length,63);
+    assert.ok(filtered.every(h=>h.role==="assistant"));
+    assert.deepEqual(await pages(mode,12,20,{source_id:randomUUID()}),[]);
+    assert.equal((await pages(mode,6,20)).length,54);
   }
 });

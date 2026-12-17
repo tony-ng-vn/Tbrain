@@ -335,7 +335,8 @@ export const archiveSearchShape = {
 
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
-  ...archiveSearchShape, wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend"]).default("literal"),
+  ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
+  wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
@@ -486,7 +487,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple, wide, blend, adjacent })
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple, deep:per_episode>5, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (

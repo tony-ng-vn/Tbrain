@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.94.0
+
+2026-12-17
+
+**API**
+
+- Allow up to twelve matching citations per conversation in local episode and hybrid searches.
+- Preserve the default of one, the hosted maximum of five and the existing page limit.
+
+**Tools**
+
+- Compare supporting-message retrieval at the same fifty-result budget with caps of five and twelve.
+
+**Docs**
+
+- Explain when a higher cap helps and how it can displace evidence from other conversations.
+
 ## v0.93.0
 
 2026-12-17

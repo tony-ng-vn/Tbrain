@@ -106,6 +106,9 @@ test("only local MCP opts into hybrid archive search", async t => {
   const remote = await connect(t,createTbrainServer({searchArchive:echo}));
   const request = {mode:"hybrid",query:"a paraphrase"};
   assert.equal((await local.call("search_archive",request)).mode,"hybrid");
+  assert.equal((await local.call("search_archive",{...request,per_episode:12})).per_episode,12);
+  await local.call("search_archive",{...request,per_episode:13},true);
+  await remote.call("search_archive",{...request,mode:"episodes",per_episode:12},true);
   assert.equal((await local.call("search_archive",{...request,rerank:true})).rerank,true);
   assert.equal((await local.call("search_archive",{...request,wide:true})).wide,true);
   await local.call("search_archive",{query:"x",mode:"episodes",wide:true},true);
