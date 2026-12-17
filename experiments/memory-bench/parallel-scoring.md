@@ -76,3 +76,42 @@ node experiments/memory-bench/compare-batches.mjs "$dir/s.json"
 
 To repeat the database check, set `TBRAIN_RERANK_WORKERS=3` in the environment of both [reader commands](discussions.md#reproduce), then run the same comparison.
 Keep the original embedding precision and document batches fixed.
+
+## Local search through five evidence reads
+
+The first run measured a median of 160.13 ms with serial scoring and 66.08 ms with three extra workers (2.42x).
+The p95 improved by 2.48x.
+With a separate database and model replay sharing the laptop, the median speedup held at 2.37x but p95 fell to 1.71x.
+These compare two configurations of Tbrain on the same machine.
+They do not measure a lead over another product.
+
+| Run | Scoring | Search median / p95, ms | Including five reads median / p95, ms | Pairs at least 2x faster with workers |
+| --- | --- | ---: | ---: | ---: |
+| [First](data/stdio-search.jsonl) | Serial | 157.15 / 177.37 | 160.13 / 180.92 | - |
+| First | Parallel | 62.59 / 69.36 | 66.08 / 72.94 | 57 of 60 |
+| [Concurrent replay](data/stdio-shared.jsonl) | Serial | 168.56 / 195.76 | 172.86 / 199.42 | - |
+| Concurrent replay | Parallel | 69.23 / 112.82 | 72.83 / 116.42 | 42 of 60 |
+
+Each run used two local MCP servers over stdio with PostgreSQL 17, Node 26.15.0 and the same Apple M4 Pro.
+Each server handled the same 64 distinct queries once, alternating which server went first.
+We discarded the first two pairs in each split and used nearest-rank percentiles for the remaining 60 pairs.
+Each history used exact vector search and cached opening-turn Nomic q8 document embeddings in a disposable database.
+Fixture loading, server startup and warmup are outside the measured times.
+
+The timer starts before a hybrid search with reranking, a five-message per-conversation cap and a five-result limit.
+It includes query embedding, retrieval, ranking, stdio transport and client parsing.
+The second measurement ends after five sequential evidence reads with zero extra context and a 4,000-character limit.
+Both configurations returned identical structured searches and reads on each question, including all 300 timed reads per configuration per run.
+The first five message positions also matched the [discussion results](discussions.md).
+This uses a different citation budget from the [one-citation experiment](sessions.md).
+The sample is too small to predict tail latency under sustained load.
+
+To repeat the comparison, use the [isolated database setup and pinned input](README.md#how-to-run-it).
+The first command runs the two servers and writes new timings.
+The second checks the sample and reports the new percentiles.
+Each pair of times in the files is search time and total time in milliseconds.
+
+```sh
+EMBEDDING_DTYPE=q8 node experiments/memory-bench/episodes.mjs "$dir/s.json" --stdio > "$dir/stdio.jsonl"
+node experiments/memory-bench/compare-batches.mjs --stdio "$dir/stdio.jsonl"
+```

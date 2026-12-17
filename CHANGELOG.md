@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.83.0
+
+2026-12-17
+
+**API**
+
+- Give speaker and event clues less weight in local hybrid reranking when one citation represents an entire conversation.
+- Keep the first result, multi-citation ranking and searches without reranking unchanged.
+
+**Tools**
+
+- Replay single-citation rankings on two indexing budgets and compare local MCP searches with five evidence reads using serial and parallel scoring.
+
+**Docs**
+
+- Record conversation and message coverage, the limit of reordering existing candidates and the effect of competing work on search latency.
+
 ## v0.82.0
 
 2026-12-17
