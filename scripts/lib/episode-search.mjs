@@ -8,11 +8,43 @@ export function episodeTerms(query) {
   return [...new Set(words.filter(w => !STOPWORDS.has(w) && w.length <= 64))].slice(0,24);
 }
 
+// A filtered HNSW scan can exhaust its neighbors on unrelated sources.
+// For small sources, read the eligible episode IDs and their passages once,
+// then match words and measure distances inside that set. One extra row at
+// each bound detects overflow. An overflowing scope always uses the full
+// indexed search. Both branches share the snapshot and visibility rules.
+export function archiveScope(t,sourceId,hybrid) {
+  const source = `and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;
+  if (!sourceId) return { prefix:"", scan:read=>read(t.evidence,source,false) };
+  const prefix = `source_episodes as materialized (
+      select id from ${t.episodes} where source_id=$6::uuid limit 33
+    ), source_passages as materialized (
+      select id,episode_id,fts,speaker,occurred_at
+        ${hybrid ? ",embedding,sender_deleted_at,redaction_reason" : ""}
+      from ${t.evidence}
+      where (select count(*) from source_episodes)<=32
+        and episode_id=any(array(select id from source_episodes))
+      limit 4097
+    ), source_choice as materialized (
+      select (select count(*) from source_episodes)<=32
+        and (select count(*) from source_passages)<=4096 as bounded
+    ), `;
+  // Keep each complete query, including its limit, behind a one-time
+  // filter. Moving the choice into the evidence scan prevents parallel
+  // keyword plans on large sources and sorting after the union loses top-N.
+  const scan = read=>`select * from (${read("source_passages","",true)}) scoped
+      where (select bounded from source_choice)
+    union all
+    select * from (${read(t.evidence,source,false)}) indexed
+      where not (select bounded from source_choice)`;
+  return {prefix,scan};
+}
+
 // Count distinct episodes for rarity. Reward coverage across passages,
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, vectorFilters = null, widen = false, multiple = false) {
+export function episodePage(t, scan, eligible, vectorFilters = null, widen = false, multiple = false) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -24,7 +56,7 @@ export function episodePage(t, eligible, vectorFilters = null, widen = false, mu
           then 1.5
         else 1 end`;
   return `candidates as materialized (
-      ${eligible} order by r.score desc,r.id limit 512
+      ${eligible}
     ), terms as materialized (
       select plainto_tsquery('english',word) as term,
         max(case when word=any($9::text[]) then 0.2 else 1 end) as weight
@@ -58,7 +90,7 @@ export function episodePage(t, eligible, vectorFilters = null, widen = false, mu
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${vectorFilters ? hybridRanks(t,vectorFilters,widen) : ""}
+    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,widen) : ""}
     ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
@@ -143,16 +175,18 @@ export function episodeParams(terms,query) {
 // Only keywords supply an episode_id for choosing among lexical passages.
 // Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
 // This keeps the first eligible keyword result stable even if unindexed.
-function hybridRanks(t, filters, widen) {
+function hybridRanks(scan, filters, widen) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
   const breadth = widen ? `and (select set_config('hnsw.ef_search',
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
+  const neighbors = scan((table,condition,exact)=>`
+      select e.id,e.episode_id,e.embedding <=> $11::vector as distance
+      from ${table} e
+      where e.embedding is not null ${exact ? "" : breadth} ${filters} ${condition}
+      order by e.embedding <=> $11::vector${exact ? ",e.id" : ""} limit 64`);
   return `
     neighbors as materialized (
-      select e.id,e.episode_id,e.embedding <=> $11::vector as distance
-      from ${t.evidence} e
-      where e.embedding is not null ${breadth} ${filters}
-      order by e.embedding <=> $11::vector limit 64
+      ${neighbors}
     ), closest as (
       select distinct on (episode_id) episode_id,id,distance
       from neighbors where distance <= 0.55
