@@ -568,3 +568,21 @@ test("adjacent scoring measures both splits against the previous blend and check
   times[0].hits[0]=0;
   assert.throws(()=>adjacentTimes(times));
 });
+
+test("search timings pair identical scale responses and every LoCoMo question in alternating order",async()=>{
+  const {conversationTimes,reuseTimes}=await import("../experiments/memory-bench/compare-reuse.mjs");
+  const scale=load("reuse-times");
+  assert.deepEqual(reuseTimes(scale).map(r=>r.n),Array(6).fill(28));
+  const repeated=load("reuse-repeat");
+  assert.deepEqual(repeated.map(r=>r.digest),scale.map(r=>r.digest));
+  assert.equal(reuseTimes(repeated).length,6);
+  const last=scale.at(-1);
+  last.digest=last.digest.replace(/^./,c=>c==="a"?"b":"a");
+  assert.throws(()=>reuseTimes(scale));
+  const conversations=load("reuse-locomo");
+  assert.deepEqual(conversationTimes(conversations).map(r=>r.n),[1978,989,989]);
+  assert.equal(conversationTimes(load("reuse-fresh"))[0].n,1978);
+  conversations[0].ms[1]=0;
+  assert.throws(()=>conversationTimes(conversations));
+  assert.throws(()=>conversationTimes(conversations.slice(1)));
+});
