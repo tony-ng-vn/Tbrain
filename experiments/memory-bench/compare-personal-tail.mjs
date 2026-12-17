@@ -15,6 +15,10 @@ export function replaceTail(before,tail) {
 
 export function comparePersonalTail(changes,opening,expanded) {
   const {rankings}=compareDeepMessages(load("deep-messages"));
+  return compareTails(rankings,replaceTail,changes,opening,expanded);
+}
+
+export function compareTails(rankings,apply,changes,opening,expanded,depths=[40,50]) {
   const updates=new Map(changes.map(r=>[r.index+"/"+r.id,r.tail]));
   assert.equal(updates.size,changes.length);
   const pairs=[],stats=[];
@@ -28,7 +32,7 @@ export function comparePersonalTail(changes,opening,expanded) {
       if (updates.has(key)) {
         const tail=updates.get(key);
         const prior=new Set(citations.slice(40).map(String));
-        citations=replaceTail(citations,tail);
+        citations=apply(citations,tail);
         membership+=Number(tail.some(p=>!prior.has(String(p))));
         changed++;
         updates.delete(key);
@@ -42,7 +46,8 @@ export function comparePersonalTail(changes,opening,expanded) {
     stats.push({index,changed,membership,reads});
   }
   assert.equal(updates.size,0,"Unknown index or question");
-  return {stats,scores:summarizePairs(pairs,[40,50])};
+  return {stats,scores:summarizePairs(pairs,depths),
+    rankings:new Map(pairs.map(([index,,rows])=>[index,rows]))};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

@@ -1,3 +1,4 @@
+import { evidenceRoleSql } from "./evidence-provenance.mjs";
 import { STOPWORDS } from "./retrieval/text.mjs";
 
 // Natural-language questions use positive terms only. Pass plain words to
@@ -132,15 +133,43 @@ function messagePage(t, ranking, citationScore, deep, history) {
     ), ` : "";
   const order = deep ? "keep desc,cost,slot,pos" : "cost,slot,pos";
   // Preserve the complete model window, including when fewer than forty
-  // slots come from the old cap. Only reweight already eligible messages.
+  // slots come from the old cap. Only add context after a full window.
+  // Reuse the filtered vector scan. A weaker opening needs another
+  // turn at the normal cutoff and a spare slot in a ranked conversation.
   // Multipliers 6, 4 and 3 divide the effective cost by 1, 1.5 and 2.
   const later = history ? `original_order as (
-      select id,cost,row_number() over (order by ${order}) as idx from protected_rows
+      select id,cost,pos,row_number() over (order by ${order}) as idx from protected_rows
+    ), opening_candidates as materialized (
+      select o.pos,d.id,d.distance,d.episode_id
+      from ordered o
+      join distances d on d.episode_id=coalesce(o.episode_id,o.semantic_episode)
+      where d.distance>0.55 and d.distance<=0.65
+        and exists (select 1 from neighbors n where n.episode_id=d.episode_id)
+        and o.pos in (select pos from original_order group by pos having count(*)<$12::int)
+        and not exists (select 1 from original_order r where r.id=d.id)
+        and (select count(*) from original_order)>=40
+    ), extra_openings as (
+      -- Plan provenance separately from the bounded candidate joins.
+      select distinct on (d.pos) d.pos,d.id,d.distance
+      from opening_candidates d
+      join ${t.evidence} e on e.id=d.id
+      join ${t.episodes} ep on ep.id=d.episode_id
+      join ${t.sources} s on s.id=ep.source_id
+      left join ${t.messages} m on m.evidence_id=d.id
+      where e.start_offset=0 and e.speaker in ('tony','user')
+        and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
+          speaker:"e.speaker", archiveId:"m.archive_id" })})='user'
+      order by d.pos,d.distance,d.id
     ), history_order as (
       select r.id,r.idx,case when r.idx<=40 then 0
         when e.speaker in ('tony','user') then r.cost * case when e.start_offset=0 then 3 else 4 end
         else r.cost*6 end as priority
       from original_order r left join ${t.evidence} e on r.idx>40 and e.id=r.id
+      union all
+      -- Treat context like a second citation delayed ten positions.
+      -- On equal priority retain existing matches ahead of context.
+      select id,(select count(*) from original_order)+row_number() over (order by distance,id),
+        (3*pos+20)*3 from extra_openings
     ), ` : "";
   const finalOrder = history ? "idx<=40 desc,priority,idx" : order;
   return `ordered as (
