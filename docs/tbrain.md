@@ -459,6 +459,10 @@ The first ten stay in their original reranked order.
 With local hybrid reranking and a cap above five, a personal count or timeline question or one containing "did I" or "did we" also favors user reports after position forty.
 A user message that starts the conversation gets the strongest preference.
 The [later page comparison](../experiments/memory-bench/personal-tail.md) keeps the first forty results fixed.
+When forty matches are already available, the reader can also include a weaker opening user message from a ranked conversation with space under its cap.
+The opening needs cosine similarity of at least 0.35, a verified user role and another turn in the same conversation with similarity of at least 0.45.
+Both turns must pass the search filters.
+The [opening message comparison](../experiments/memory-bench/later-openings.md) measures which results move beyond fifty.
 A relevant assistant response can move lower, so use the role filter when you need a reply.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.

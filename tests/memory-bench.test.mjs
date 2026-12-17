@@ -706,3 +706,32 @@ test("personal history compares later pages on both complete sets of histories",
   assert.throws(()=>comparePersonalTail([{...changes[0],id:"unknown"}]));
   assert.throws(()=>comparePersonalTail(changes,load("events")));
 });
+
+test("later openings preserve earlier positions and only displace matches at the limit",async()=>{
+  const {insertOpenings}=await import("../experiments/memory-bench/compare-later-openings.mjs");
+  const before=Array.from({length:42},(_,i)=>[i,1]);
+  const extra=[3,0];
+  const tail=[extra,...before.slice(40)];
+  assert.deepEqual(insertOpenings(before,tail),before.slice(0,40).concat(tail));
+  for (const bad of [[],[extra],[extra,...tail],before.slice(40),[...tail].reverse(),[[3,2],...tail]]) {
+    assert.throws(()=>insertOpenings(before,bad));
+  }
+  assert.throws(()=>insertOpenings(before.slice(0,39),[extra]));
+});
+
+test("the opening comparison scores every cutoff and checks both full replays",async()=>{
+  const {compareOpenings}=await import("../experiments/memory-bench/compare-later-openings.mjs");
+  const changes=load("later-openings");
+  const {scores,stats,counts}=compareOpenings(changes);
+  assert.deepEqual(counts,{added:683,displaced:669,addedSupport:3,displacedSupport:0});
+  assert.equal(stats[0].changed,0);
+  assert.equal(stats[1].changed,changes.length);
+  const expanded=scores.filter(r=>r.group==="overall" && r.change==="expanded");
+  assert.deepEqual(expanded.map(r=>r.k),[40,41,42,43,44,45,46,47,48,49,50]);
+  assert.deepEqual([expanded[0].gains,expanded[0].losses],[0,0]);
+  assert.ok(expanded.some(r=>r.losses>0));
+  const last=expanded.at(-1);
+  assert.deepEqual([last.n,last.before,last.after,last.gains,last.losses],[470,460,463,3,0]);
+  assert.throws(()=>compareOpenings([{...changes[0],index:"opening"}]));
+  assert.throws(()=>compareOpenings(changes,load("events")));
+});
