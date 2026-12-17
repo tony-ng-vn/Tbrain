@@ -1533,3 +1533,21 @@ test("contextual follow-ups preserve the ranked prefix and avoid redundant datab
     assert.throws(()=>prefixTimes(samples.with(0,{...samples[0],...invalid})));
   }
 });
+
+test("turn ingestion requires complete indexed archives and 120 attributable searches per run",async()=>{
+  const {ingestSummary}=await import("../experiments/memory-bench/compare-ingest.mjs");
+  const runs=load("turn-ingest");
+  const summary=ingestSummary(runs);
+  assert.deepEqual(summary.map(r=>[r.threads,r.runs,r.targetMs]),[[2,5,138],[6,5,138]]);
+  for (const r of summary) {
+    assert.equal(r.belowTarget,5);
+    assert.deepEqual([r.minComplete,r.maxComplete,r.minAny,r.maxAny],[60,60,70,70]);
+  }
+  assert.throws(()=>ingestSummary(runs.slice(1)));
+  const first=runs[0],orders=first.orders;
+  for (const bad of [{ms:0},{archiveMs:first.ms+1},{indexed:418},{verified:420},{threads:6},
+    {orders:orders.slice(1)},{orders:orders.with(0,orders[0].with(0,"missing"))},
+    {orders:orders.with(0,orders[0].with(0,orders[0][1]))}]) {
+    assert.throws(()=>ingestSummary(runs.with(0,{...first,...bad})));
+  }
+});

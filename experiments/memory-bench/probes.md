@@ -29,6 +29,7 @@ Passage search found the most complete supporting sets but used nearly six times
 The local latency measurements fall below both numeric thresholds for three modes.
 Hardware, hosting, extraction, warmup and transport vary across systems.
 The replay does not establish a competitive win, time ingestion, generate answers or measure refusal.
+A [separate ingestion run](turn-ingest.md) includes committed writes and per-turn semantic indexing.
 
 | First page up to 10 | Any support /92 | Complete /92 | Complete within 22.15 ms /92 | Search p50 ms | Search p95 ms | Median tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

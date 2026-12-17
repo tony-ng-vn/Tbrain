@@ -14,6 +14,7 @@ See [binary query vectors](vector-wire.md) for parameter sizes and paired timing
 See [local inference timing](spin.md) for repeated q8 search costs with fixed citations at two and six embedding threads.
 See [optional brief reranking](brief-rerank.md) for first-hit coverage, local scoring cost and checks on generic speaker labels.
 See [named speakers](named.md) for first hits, context size and evidence after continuing across all ten timestamped LoCoMo histories.
+See [per-turn ingestion](turn-ingest.md) for local writes, semantic indexing and readback on 419 public turns.
 See [Agent Memory Bench](probes.md) for a replay of the 120 public questions and the tradeoff between supporting turns and context size.
 See [updates across conversations](brief-updates.md) for changing facts, first-page precision and paired gains and losses across five personas.
 See [brief passage search](brief.md) for first-page precision and coverage after continuing on four ConvoMem personas.
