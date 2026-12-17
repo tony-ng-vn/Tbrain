@@ -31,9 +31,10 @@ const multiple = !sessionsOnly && (process.argv.includes("--multiple") || per_ep
 const turnsOnly = sessionsOnly || multiple || process.argv.includes("--turns");
 const stdio = process.argv.includes("--stdio");
 if (stdio) assert.deepEqual(process.argv.slice(3),["--stdio"]);
-const blend = process.argv.includes("--blend");
+const contextual = process.argv.includes("--contextual");
+const blend = contextual || process.argv.includes("--blend");
 const wide = blend || process.argv.includes("--wide");
-if (wide) assert.ok(process.argv.slice(3).every(s=>s===(blend?"--blend":"--wide") || s==="--all-users"));
+if (wide) assert.ok(process.argv.slice(3).every(s=>s===(contextual?"--contextual":blend?"--blend":"--wide") || s==="--all-users"));
 const hybrid = wide || stdio || turnsOnly || process.argv.includes("--hybrid");
 const modes = hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
 const runs = direct ? [{mode:"passages",messages:true}] : turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
@@ -82,7 +83,7 @@ try {
       const byId = new Map(passages.map(p=>[p.id,p]));
       if (wide) {
         const { measureWide } = await import("./wide.mjs");
-        console.log(JSON.stringify(await measureWide(client,row,byId,blend)));
+        console.log(JSON.stringify(await measureWide(client,row,byId,blend,contextual)));
         continue;
       }
       if (bench) {

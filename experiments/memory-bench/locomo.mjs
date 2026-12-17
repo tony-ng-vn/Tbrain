@@ -44,7 +44,12 @@ async function search(client,known,query,mode) {
   const ids=[];
   let offset=0;
   do {
-    const page=await searchArchive(client,"brain_dev",{mode,wide:mode==="hybrid",query,limit:20,offset});
+    const input={mode,wide:mode==="hybrid",query,contextual:flag==="--contextual" && mode==="blend"};
+    const page=await searchArchive(client,"brain_dev",{...input,limit:20,offset});
+    if (input.contextual && !offset) {
+      const short=await searchArchive(client,"brain_dev",{...input,limit:5});
+      assert.deepEqual(short.hits,page.hits.slice(0,5));
+    }
     for (const hit of page.hits) {
       const p=known.get(hit.id);
       assert.equal(hit.episode_id,p.episode);
@@ -64,9 +69,9 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===5 && flag==="--time-against"),
-  "Supply the LoCoMo file and optionally --time-against <previous checkout>");
-const compare=flag ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--time-contextual"].includes(flag)) || (process.argv.length===5 && flag==="--time-against"),
+  "Supply the LoCoMo file and optionally --contextual, --time-contextual or --time-against <previous checkout>");
+const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
@@ -82,6 +87,25 @@ try {
       for (const [q,{question,evidence,category}] of qa.entries()) {
         const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
         if (!refs.length) continue;
+        if (flag==="--time-contextual") {
+          // Sample every ninth eligible question. Compute the embedding
+          // before timing either search and alternate their order.
+          const position=n++;
+          if (position%9) continue;
+          const vector=await embedQueryCached(question.trim());
+          const ms=[],ids=[];
+          for (const j of position%2?[1,0]:[0,1]) {
+            const start=performance.now();
+            const page=await searchArchive(client,"brain_dev",{
+              mode:"blend",query:question,contextual:!!j,limit:10,
+            },{embedQuery:async()=>vector});
+            ms[j]=performance.now()-start;
+            ids[j]=page.hits.map(hit=>known.get(hit.id).i);
+          }
+          assert.deepEqual(new Set(ids[0]),new Set(ids[1]));
+          console.log(JSON.stringify({index,q,ms,ids}));
+          continue;
+        }
         if (compare) {
           const input={query:question,mode:"blend",limit:20};
           const {ms}=await compare(client,input,await embedQueryCached(question),n%2);
