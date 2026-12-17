@@ -399,3 +399,45 @@ test("hybrid pages retain a paraphrase alongside an eligible keyword match from 
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
   assert.equal((await run({per_episode:5})).hits.length,2);
 });
+
+test("local reranking scores a fixed eligible prefix before pagination and fails closed", async t => {
+  const { db, packet, options } = await setup(t, 6);
+  for (let i=0;i<6;i++) {
+    packet.source_key = "topic-"+i;
+    packet.messages.forEach((m,j)=> { m.text = "quartz "+i+" example "+j; });
+    await importTransfer(db.client,"brain_dev",packet,options);
+  }
+  const cache = new Map();
+  const embedQuery = async()=>[1,...Array(767).fill(0)];
+  const run = (input,scorePassages)=>searchArchive(db.client,"brain_dev",
+    {mode:"hybrid",query:"quartz",per_episode:5,rerank:true,...input},{cache,embedQuery,scorePassages});
+  const before = await run({limit:20,rerank:false});
+  const tail = await run({limit:20,offset:20,rerank:false});
+  const scores = async (query,texts)=>{
+    assert.equal(query,"quartz");
+    assert.deepEqual(texts,before.hits.map(h=>h.text));
+    return texts.map((_,i)=>i*10);
+  };
+  const first = await run({limit:5},scores);
+  assert.equal(first.next_offset,5);
+  assert.deepEqual(first.hits[0],before.hits[0]);
+  assert.deepEqual(first.hits[1],before.hits.at(-1));
+  const second = await run({offset:5,limit:18},scores);
+  const third = await run({offset:second.next_offset,limit:18},()=>assert.fail("past reranked prefix"));
+  const expected=[before.hits[0],...before.hits.slice(1).reverse(),...tail.hits];
+  assert.deepEqual([...first.hits,...second.hits,...third.hits],expected);
+  assert.equal(third.next_offset,null);
+  assert.deepEqual(await run({limit:20,rerank:false}),before);
+  const filtered = await run({role:"assistant"},async (_,texts)=>{
+    assert.equal(texts.length,18);
+    assert.ok(texts.every(s=>/[135]$/.test(s)));
+    return texts.map(()=>0);
+  });
+  assert.ok(filtered.hits.every(h=>h.role==="assistant"));
+  for (const mode of ["literal","episodes"]) {
+    await assert.rejects(run({mode,per_episode:undefined},scores),{code:"invalid"});
+  }
+  for (const fail of [()=>[],(_,texts)=>texts.map(()=>NaN),()=>{ throw new Error("private"); }]) {
+    await assert.rejects(run({},fail),{code:"unavailable",message:"Tbrain unavailable"});
+  }
+});
