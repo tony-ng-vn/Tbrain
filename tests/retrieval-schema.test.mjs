@@ -18,6 +18,10 @@ test("retrieval schema and derived text", async t => {
     assert.equal(fts.type, "tsvector");
     assert.equal(fts.attgenerated, "s");
     const indexes = await sql("select indexdef from pg_indexes where schemaname='brain_dev' and tablename=$1", table);
+    const pageIndex = table === "evidence"
+      ? /\(ingested_at DESC, id\) WHERE \(embedding IS NULL\)/i
+      : /\(created_at DESC, id\)/i;
+    assert.ok(indexes.some(row => pageIndex.test(row.indexdef)), "ordered page index");
     assert.ok(indexes.some(row => /using gin .*fts/i.test(row.indexdef)), "GIN text index");
     assert.ok(indexes.some(row => /using hnsw .*embedding vector_cosine_ops/i.test(row.indexdef)), "cosine vector index");
   });
