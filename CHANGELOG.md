@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.7
+
+2026-12-16
+
+**Web**
+
+- Load the server configuration without a TypeScript compiler at startup.
+
 ## v0.66.6
 
 2026-12-16
