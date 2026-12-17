@@ -44,14 +44,15 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
       },{embedQuery:async()=>vector,cache:widen ? cache : null});
       const {hits}=await search(searchArchive,false);
       assert.equal(hits.length,depth);
-      const ids=hits.map(hit=>{
+      const identify=hit=>{
         const p=known.get(hit.id);
         assert.equal(hit.read.arguments.id,p.id);
         assert.equal(hit.text,p.text);
         assert.equal(hit.speaker,p.speaker);
         assert.equal(hit.episode_id,p.episode);
         return conversation["session_"+p.i][p.j].dia_id;
-      });
+      };
+      const ids=hits.map(identify);
       assert.equal(new Set(ids).size,depth);
       async function order(reader,score=false,widen=false) {
         const first=await search(reader,true,0,score,widen);
@@ -64,6 +65,15 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
         if (count<depth) {
           assert.equal(first.next_offset,count);
           full.push(...(await search(reader,true,count,score,widen)).hits);
+        }
+        if (widen) {
+          // The second batch may contain new citations. Number them
+          // after the original ten in order of appearance in the result.
+          const extra=full.filter(hit=>!hits.slice(0,10).some(h=>h.id===hit.id));
+          assert.equal(extra.length,10);
+          hits.splice(10,10,...extra);
+          ids.splice(10,10,...extra.map(identify));
+          assert.equal(new Set(ids).size,depth);
         }
         const positions=full.map(hit=>hits.findIndex(h=>h.id===hit.id));
         assert.deepEqual(positions.toSorted((a,b)=>a-b),hits.map((_,i)=>i));

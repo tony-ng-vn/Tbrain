@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.117.0
+
+2026-12-17
+
+**API**
+
+- Give short replies a better chance to reach the second scoring batch in local wide passage search.
+- Preserve the leading pair, first-page length, and eligibility checks when paging through conversations.
+
+**Docs**
+
+- Report supporting evidence gained and lost on timestamped and individually indexed turns.
+
+---
+
 ## v0.116.2
 
 2026-12-17

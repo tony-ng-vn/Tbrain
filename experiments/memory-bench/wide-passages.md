@@ -78,6 +78,9 @@ Retrieval coverage does not measure generated answers or adversarial refusals.
 
 ## Reproduce
 
+Use checkout `f2975c6` for the historical live comparison below.
+For the current reader see [short replies](short-replies.md).
+
 Run `node experiments/memory-bench/compare-wide-passages.mjs` for the checked-in results.
 For a live replay, follow the [probe setup](probes.md#reproduce) with the pinned files and a disposable loopback database.
 Run these commands separately.

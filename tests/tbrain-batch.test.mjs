@@ -2080,3 +2080,56 @@ test("a short caller limit cannot cap the resumed wide first page",async t=>{
     assert.deepEqual(reads,["rank",14,3,14,full.hits.length+1]);
   } finally {await client.query("rollback");}
 });
+
+test("wide passage search can recover a short reply outside twenty without repeating a citation",async t=>{
+  const {db:{client},packet,options}=await setup(t,23);
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  const reply="Lin packed quartz.";
+  for (const [i,m] of packet.messages.entries()) {
+    m.role="other";
+    m.speaker="Lin";
+    m.text=i===22?reply:"Lin packed quartz with copper brass silver wood timber stone paper clay salt glass "+i;
+  }
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  for (const [i,id] of ids.entries()) {
+    const distance=i<10?0:i===22?0.1:0.25;
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(distance)),id]);
+  }
+  const cache=new Map(),batches=[];
+  const read=(offset,limit,wide=true)=>searchArchive(client,"brain_dev",{
+    mode:"passages",query:"What did Lin pack with quartz?",source_id:packet.source_id,
+    brief:true,rerank:true,wide,offset,limit,
+  },{cache,embedQuery:async()=>vector(0),scorePassages:async(_,texts)=>{
+    batches.push(texts);
+    return texts.map(text=>text===reply?12:0);
+  }});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const ordinary=await read(0,20,false);
+    const first=await read(0,20);
+    assert.deepEqual(batches[0],batches[1]);
+    assert.ok(batches[2].includes(reply));
+    assert.deepEqual(first.hits.slice(0,2),ordinary.hits.slice(0,2));
+    assert.equal(first.hits[2].text,reply);
+    assert.equal(first.next_offset,ordinary.next_offset);
+    const joined=first.hits.slice();
+    for (let offset=first.next_offset;offset!==null;) {
+      const page=await read(offset,4);
+      joined.push(...page.hits);
+      offset=page.next_offset;
+    }
+    assert.equal(joined.length,ids.length);
+    assert.deepEqual(new Set(joined.map(h=>h.id)),new Set(ids));
+    assert.deepEqual((await read(19,4)).hits,joined.slice(19,23));
+    assert.deepEqual((await read(20,3)).hits,joined.slice(20));
+    assert.ok(!(await read(10,10,false)).hits.some(h=>h.text===reply));
+  } finally {await client.query("rollback");}
+  // A missing keyword embedding disables the change at every offset.
+  await client.query("update brain_dev.evidence set embedding=null where id=$1",[ids[0]]);
+  assert.deepEqual((await read(10,13)).hits,(await read(10,13,false)).hits);
+  await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(0)),ids[0]]);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[22]]);
+  batches.length=0;
+  await read(2,18);
+  assert.ok(batches.length>0 && !batches.flat().includes(reply));
+});

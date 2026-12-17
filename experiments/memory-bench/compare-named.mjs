@@ -41,8 +41,18 @@ function page(row,key,limit) {
 
 export function namedSummary(rows=load("named"),groups=[
   ["first six",r=>r.index<6],["last four",r=>r.index>=6],
-],depth=10) {
+],depth=10,previous=null) {
   validate(rows,depth);
+  // The wide reader can draw its second batch from a different pool.
+  // Resolve labels and lengths against the corresponding reader's rows.
+  if (previous) {
+    validate(previous,depth);
+    rows=rows.map((r,i)=>{
+      const old=previous[i];
+      assert.deepEqual([r.index,r.q,r.required],[old.index,old.q,old.required]);
+      return {...r,previousRow:old};
+    });
+  }
   const results=[];
   const categories=[1,2,3,4].map(category=>[category,r=>r.category===category]);
   for (const [group,include] of [["all",()=>true],...groups,...categories]) {
@@ -53,7 +63,8 @@ export function namedSummary(rows=load("named"),groups=[
       const stats={group,limit:limit??"page",n,before:0,after:0,gains:0,losses:0};
       const costs=[[],[]];
       for (const r of part) {
-        const a=page(r,"old",limit),b=page(r,"current",limit);
+        const a=previous?page(r.previousRow,"current",limit):page(r,"old",limit);
+        const b=page(r,"current",limit);
         costs[0].push(a.tokens);
         costs[1].push(b.tokens);
         if (r.category===5) continue;

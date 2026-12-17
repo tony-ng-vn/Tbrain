@@ -621,7 +621,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth)
+  const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth,wide)
     : terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
       deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, contextual:contextual && reorder })
     : `page as materialized (${eligible})`;

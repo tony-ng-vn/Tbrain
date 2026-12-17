@@ -1551,3 +1551,22 @@ test("turn ingestion requires complete indexed archives and 120 attributable sea
     assert.throws(()=>ingestSummary(runs.with(0,{...first,...bad})));
   }
 });
+
+test("wide reply coverage uses each reader's own later candidates and preserves both leaders",async()=>{
+  const {widePassages}=await import("../experiments/memory-bench/compare-wide-passages.mjs");
+  const rows=load("reply-orders"),probes=load("reply-probes");
+  const {summary,costs}=widePassages(rows,probes,true);
+  const all=summary.filter(r=>r.group==="all");
+  assert.deepEqual(all.map(r=>[r.limit,r.before,r.after,r.gains,r.losses]),[
+    [1,834,834,0,0],[2,783,783,0,0],[5,958,975,24,7],
+    ["page",946,950,16,12],[10,1040,1068,41,13],[20,1085,1126,70,29],
+  ]);
+  assert.equal(costs.find(r=>r.name==="brief").all,62);
+  const [i,q,order,extra,chars,ids]=rows[0];
+  for (const bad of [
+    [i,q,order.toReversed(),extra,chars,ids],
+    [i,q,order,[8],chars,ids],
+    [i,q,order,extra,chars.slice(1),ids],
+    [i,q,order,extra,chars,ids.with(1,ids[0])],
+  ]) assert.throws(()=>widePassages(rows.with(0,bad),probes,true));
+});
