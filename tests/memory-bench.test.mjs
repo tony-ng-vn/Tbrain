@@ -1239,3 +1239,29 @@ test("Hebb Mind distinguishes session hits from fractional recall on matching qu
   assert.throws(()=>compareHebb(support.with(0,[0,0,100])));
   assert.throws(()=>compareHebb(support.with(0,[0,0,1-support[0][2]])));
 });
+
+test("single-result timings require matching full rankings and valid scoring counts",async()=>{
+  const {leaderTimes}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const samples=load("combined-times");
+  const results=leaderTimes(samples);
+  assert.ok(results.every(r=>r.n===216 && r.zero+r.one+r.two===216));
+  assert.equal(results[0].hits,results[1].hits);
+  assert.ok(results[1].zero>0 && results[2].one>0 && results[2].two>0);
+  assert.throws(()=>leaderTimes(samples.slice(1)));
+  for (const invalid of [{calls:[1,2,2]},{ids:[0,0,0]},{ms:[1,0,1]}]) {
+    assert.throws(()=>leaderTimes(samples.with(0,{...samples[0],...invalid})));
+  }
+});
+
+test("combined views report first-hit swaps, five-result coverage and unchanged top-ten sets",async()=>{
+  const {scoreCombined}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const {locomo,transfer}=scoreCombined();
+  assert.deepEqual(locomo.filter(r=>r.metric==="hit1").map(r=>[r.n,r.combined,r.gains,r.losses]),
+    [[1978,79.42,28,21],[1154,80.16,14,12],[824,78.4,14,9]]);
+  assert.equal(locomo.filter(r=>r.group==="overall" && r.combined>=r.target).length,0);
+  const overall=transfer.filter(r=>r.group==="overall");
+  assert.deepEqual(overall.filter(r=>r.unit==="session" && r.k===5).map(r=>[r.index,r.before,r.after,r.gains,r.losses]),
+    [["expanded",443,445,2,0],["opening",442,443,2,1]]);
+  assert.ok(overall.filter(r=>r.k===10).every(r=>r.gains+r.losses===0));
+  assert.throws(()=>scoreCombined([[]]));
+});
