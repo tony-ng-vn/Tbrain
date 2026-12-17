@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { cloudAuth } from "./lib/cloud-auth.mjs";
 
 // Route handlers also authorize every read and write. Only discovery and
-// the separately authenticated MCP / OAuth transports bypass browser auth.
+// the separately authenticated MCP, session upload and OAuth transports bypass browser auth.
 export function proxy(request: NextRequest) {
   const auth = cloudAuth();
   if (!auth.hosted) return NextResponse.next();
   const path = request.nextUrl.pathname;
-  if (path.startsWith("/api/") && path !== "/api/mcp" && !path.startsWith("/api/auth/")) {
+  if (path.startsWith("/api/") && path !== "/api/mcp" && path !== "/api/session" && !path.startsWith("/api/auth/")) {
     const denial = auth.deny(request);
     if (denial) return denial;
   }

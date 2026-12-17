@@ -4,6 +4,14 @@ Changes to Tbrain.
 
 ---
 
+## v0.126.0
+
+2026-12-17
+
+**API**
+
+- Accept conversation turns with a separate upload key per source. Retries reuse session receipts and preserve existing evidence.
+
 ## v0.125.1
 
 2026-12-17

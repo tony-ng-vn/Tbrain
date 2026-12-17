@@ -80,7 +80,7 @@ export async function syncSession(client, schema, input) {
       [JSON.stringify([schema, "session-sync", parsed.source_id, parsed.source_locator])]);
     const source = (await client.query(`select kind,exclusions from ${t.sources} where id=$1 for share`, [parsed.source_id])).rows[0];
     if (!source) throw failure("not_found");
-    if (!["claude_code_session", "codex_session"].includes(source.kind)) throw failure("invalid");
+    if (!["claude_code_session", "codex_session", "cursor_session", "gemini_session", "opencode_session", "claude_desktop_session", "chatgpt_export_session"].includes(source.kind)) throw failure("invalid");
     // A new rule might match only the omitted prefix. Require a full replay.
     if (parsed.resume_from && source.exclusions.length) throw failure("conflict");
     const fullText = source.exclusions.length ? parsed.raw.toLowerCase() : "";
