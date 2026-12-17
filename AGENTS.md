@@ -1,6 +1,7 @@
 # Tbrain: the ritual
 
 Tbrain is Tony's portable long-term record.
+Focus only on the backend unless Tony explicitly requests UI work, and enforce private access at the API, MCP and database layers independently of the frontend.
 The repository, database identities, legacy MCP name and launchers retain their existing fuzzy-brain names for compatibility.
 Full design: docs/superpowers/specs/2026-07-02-fuzzy-brain-design.md.
 
