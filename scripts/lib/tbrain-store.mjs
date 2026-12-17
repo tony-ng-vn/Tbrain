@@ -460,7 +460,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select r.id,r.score from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide, blend })
+  const adjacent = blend && ranking[2]==="neutral" && terms.length>1;
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (

@@ -920,3 +920,34 @@ test("blend keeps nearest-first order without keywords and handles uniform and m
   assert.deepEqual(await run("basalt"),[...ids].sort());
   assert.deepEqual(await run("mineral"),[]);
 });
+
+test("neutral blend favors adjacent distinct clues over scattered and repeated matches",async t=>{
+  const {db,packet,options}=await setup(t,3);
+  const client=db.client;
+  const add=async(key,texts)=>{
+    packet.source_key=key;
+    packet.messages.forEach((m,i)=>{m.text=texts[i];});
+    return importTransfer(client,"brain_dev",packet,options);
+  };
+  const scattered=await add("scattered",["quartz","unrelated","ocean"]);
+  const close=await add("close",["quartz","ocean","unrelated"]);
+  const repeated=await add("repeated",["quartz","quartz","unrelated"]);
+  const run=extra=>searchArchive(client,"brain_dev",{
+    query:"quartz ocean",mode:"blend",...extra,
+  },{embedQuery:async()=>[1,...Array(767).fill(0)]});
+  const wide=await run({mode:"hybrid",wide:true});
+  assert.equal(wide.hits[0].episode_id,scattered.episode_id);
+  const blend=await run({});
+  assert.equal(blend.hits[0].episode_id,close.episode_id);
+  assert.deepEqual(new Set(blend.hits),new Set(wide.hits));
+  assert.equal(blend.hits.at(-1).episode_id,repeated.episode_id);
+  assert.equal((await run({query:"my quartz ocean"})).hits[0].episode_id,scattered.episode_id);
+  assert.equal((await run({role:"user"})).hits[0].episode_id,scattered.episode_id);
+  const hide=id=>client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[id]);
+  await hide(scattered.evidence_ids[1]);
+  assert.equal((await run({})).hits[0].episode_id,close.episode_id);
+  await hide(close.evidence_ids[1]);
+  const after=await run({});
+  assert.equal(after.hits[0].episode_id,scattered.episode_id);
+  assert.ok(after.hits.every(hit=>hit.id!==close.evidence_ids[1]));
+});

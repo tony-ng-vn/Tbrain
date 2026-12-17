@@ -363,6 +363,9 @@ node scripts/tbrain.mjs search "Who arranged the reunion?" --mode blend
 Blend uses the same wide candidate lists, filters and citation choices as `--mode hybrid --wide`.
 It does not require the wide flag.
 It scores how strongly each conversation matches by keyword and vector similarity relative to the other candidates.
+For general questions with multiple search terms, it favors distinct terms in one passage or two neighboring passages.
+Personal questions, requests for past advice and questions recognized as shared discussions keep the previous scoring.
+You still get one passage, so read the surrounding conversation to check the other clues.
 This can change the very first result, even when the leading keyword hit was correct.
 The default search and hosted tools are unchanged.
 
