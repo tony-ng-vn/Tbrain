@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, eventQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { archiveScope, episodePage, episodeParams, episodeTerms, searchBreadthSql } from "./episode-search.mjs";
+import { archiveScope, episodePage, episodeParams, episodeTerms, historyPreference, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -429,8 +429,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const events = rerank && eventQuestion(query,ranking[2]);
   // This preference outlives the model window. Keep it in the cache key
   // even when stop-word removal leaves the same terms and intent.
-  const history = Boolean(rerank && per_episode>5 && ranking[2]==="personal" &&
-    (events || /\bdid (?:i|we)\b/i.test(query)));
+  const history = rerank && per_episode>5 && ranking[2]==="personal"
+    ? historyPreference(query,events) : null;
   // Keep role- and time-constrained searches citation-only.
   const withOpenings = wide && events && !role && !from && !until;
   const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings) : 0;
@@ -492,7 +492,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
   const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
-      deep:per_episode>5, history:history && (reorder ? take : offset+take)>40, wide, blend, adjacent })
+      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (

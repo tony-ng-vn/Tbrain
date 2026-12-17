@@ -1119,3 +1119,47 @@ test("deep history admits a weaker user opening only with a matching turn and a 
     assert.ok(!(await pages(20)).includes(opening));
   }
 });
+
+function historyPages(client) {
+  const deps={cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>texts.map(()=>0)};
+  return async (query,limit=20,extra={})=>{
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(client,"brain_dev",{
+        query,mode:"hybrid",limit,per_episode:12,offset,rerank:true,...extra,
+      },deps);
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      assert.ok(offset===null || (offset===hits.length && offset<=120));
+    } while (offset!==null);
+    const ids=hits.map(h=>h.id);
+    assert.equal(new Set(ids).size,ids.length);
+    return ids;
+  };
+}
+
+test("personal money questions prefer explicit currency on later pages only",async t=>{
+  const {db,packet,options}=await setup(t,10);
+  const amounts=new Set();
+  for (let i=0;i<10;i++) {
+    packet.source_key="amount-"+i;
+    packet.messages.forEach((m,j)=>{
+      const amount=j===1 ? (i%2 ? "$150" : "150 dollars") : "150 items";
+      m.text="quartz order "+amount;
+    });
+    const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    amounts.add(ids[1]);
+  }
+  const pages=historyPages(db.client);
+  const control=await pages("Did I get a quartz order?");
+  const query="How much money did I get for a quartz order?";
+  const ranked=await pages(query);
+  assert.equal(control.length,100);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual(ranked.filter(id=>!amounts.has(id)),control.filter(id=>!amounts.has(id)));
+  assert.deepEqual(ranked.filter(id=>amounts.has(id)),control.filter(id=>amounts.has(id)));
+  assert.ok([...amounts].some(id=>ranked.indexOf(id)<control.indexOf(id)));
+  assert.deepEqual(await pages(query,13),ranked);
+  assert.deepEqual(await pages("How much time did I get for a quartz order?"),control);
+});

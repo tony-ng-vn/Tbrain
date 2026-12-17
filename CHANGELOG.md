@@ -4,6 +4,14 @@ Changes to Tbrain.
 
 ---
 
+## v0.97.0
+
+2026-12-17
+
+**API**
+
+- Favor explicit currency amounts after forty results on deep personal history searches about money.
+
 ## v0.96.0
 
 2026-12-17
