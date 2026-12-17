@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.116.2
+
+2026-12-17
+
+**Tools**
+
+- Measure per-turn archive writes and indexing on the public Agent Memory Bench conversation.
+- Verify every stored turn and replay all 120 passage searches after each import.
+
+**Docs**
+
+- Report local ingestion time and retrieval coverage alongside the published timing target.
+
+---
+
 ## v0.116.1
 
 2026-12-17
