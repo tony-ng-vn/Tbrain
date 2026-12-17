@@ -12,7 +12,10 @@ const EXTENDED_DEPTH = 40;
 const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|took|started|have|\w+ed)|ago|last|recently|yesterday|today)\b/i;
 
 // Exclude "I just need" from the regular past-tense suffix match.
-const recentAction = /\b(?:i|we)(?:['\u2019]ve| have)? just (?:(?!need\b)\w+ed|got|went|had|took|saw|bought|did|made|won|ran|read|met|came|gave|ate|found|spent|told|sent|flew|began|paid|sold)\b/i;
+const action = String.raw`(?:(?!need\b)\w+ed|got|went|had|took|saw|bought|did|made|won|ran|read|met|came|gave|ate|found|spent|told|sent|flew|began|paid|sold)`;
+const subject = String.raw`\b(?:i|we)(?:['\u2019]ve| have)? `;
+const recentAction = new RegExp(subject+"just "+action+"\\b","i");
+const actionReport = new RegExp(subject+"(?:(?:just|recently|already|actually) )?"+action+"\\b","i");
 
 export function recommendationQuestion(query,intent,perEpisode) {
   return intent==="personal" && perEpisode>1 && /\b(?:can|could|would) you (?:suggest|recommend)\b/i.test(query);
@@ -196,8 +199,43 @@ function selectMessagePair(ranked,priority) {
     .sort((a,b)=>b.value-a.value).slice(0,2).map(c=>c.entry);
   const represented=new Set([...ranked.slice(0,3),...preferred].map(entry=>entry.row.episode_id));
   if (choices.slice(0,2).some(entry=>!represented.has(entry.row.episode_id))) return;
-  choices.sort((a,b)=>Number(preferred.includes(b))-Number(preferred.includes(a)));
+  promotePair(ranked,choices,new Set(preferred));
+}
+
+function promotePair(ranked,choices,keep) {
+  choices.sort((a,b)=>Number(keep.has(b))-Number(keep.has(a)));
   ranked.splice(3,choices.length,...choices);
+}
+
+const aside = /\b(?:by the way|speaking of|incidentally|on a (?:related|side) note|which reminds me|reminds me of)\b/i;
+const timeClue = /\b(?:today|recently|yesterday|ago|last (?:week|month|year|night)|earlier|just|this (?:week|month|year)|since)\b/i;
+
+// A count may need an event mentioned in passing in another conversation.
+// Keep the earliest citation per conversation, numbers and action reports.
+// Only a duplicate in slots four or five can yield to a new conversation.
+function includeCountAsides(ranked) {
+  const seen=new Set();
+  const keep=new Set();
+  for (const [i,entry] of ranked.slice(0,5).entries()) {
+    const {episode_id,quote}=entry.row;
+    const text=quote.slice(0,700);
+    if (i<3 || episode_id==null || !seen.has(episode_id) || /\d/.test(text) || actionReport.test(text)) keep.add(entry);
+    seen.add(episode_id);
+  }
+  if (keep.size===5) return;
+  const choices=ranked.slice(3,PRESERVE);
+  for (const entry of choices.slice(2)) {
+    const {row}=entry;
+    if (!row.is_opening || row.episode_id==null || seen.has(row.episode_id)) continue;
+    const text=row.quote.slice(0,700);
+    if (!aside.test(text) || !(actionReport.test(text) || timeClue.test(text) || /\d/.test(text))) continue;
+    if (archiveEvidenceRole(row)!=="user") continue;
+    keep.add(entry);
+    seen.add(row.episode_id);
+    if (keep.size===5) break;
+  }
+  for (const entry of choices.slice(0,2)) if (keep.size<5) keep.add(entry);
+  promotePair(ranked,choices,keep);
 }
 
 export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
@@ -273,6 +311,7 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   if (events && perEpisode>1 && ranked.length>5) {
     if (/\b(how many|total)\b/i.test(query)) {
       if (ranked.slice(3,PRESERVE).some(entry=>entry.userOpening)) selectMessagePair(ranked,entry=>entry.countScore);
+      if (intent==="personal") includeCountAsides(ranked);
     } else if (/\bor\b/i.test(query) && /\b(first|earlier|later|before|after|order)\b/i.test(query)) {
       selectMessagePair(ranked,durationPriority);
     }
