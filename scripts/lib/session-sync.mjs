@@ -28,13 +28,17 @@ function tables(schema) {
   return { ...schemaTables(schema), checkpoints: `"${schema}".session_ingest_checkpoints` };
 }
 
-export async function listSessionCheckpoints(client, schema, sourceId) {
+export async function listSessionCheckpoints(client, schema, sourceId, keys = null) {
   z.uuid().parse(sourceId);
+  if (keys?.length === 0) return [];
+  const params = [sourceId, SESSION_PARSER_VERSION];
+  if (keys) params.push(keys);
   const t = tables(schema);
   return (await client.query(`select distinct on (session_key) session_key, parser_version, file_mtime_ms,
       file_size::float8 as file_size, checked_at from ${t.checkpoints}
-      where source_id=$1 and parser_version=$2 order by session_key, checked_at desc, id desc`,
-  [sourceId, SESSION_PARSER_VERSION])).rows;
+      where source_id=$1 and parser_version=$2 ${keys ? "and session_key = any($3::text[])" : ""}
+      order by session_key, checked_at desc, id desc`,
+  params)).rows;
 }
 
 export async function syncSession(client, schema, input) {
@@ -69,10 +73,11 @@ export async function syncSession(client, schema, input) {
       return { ...receipt.result, replayed: true };
     }
 
+    // PostgreSQL ^@ matches literal prefixes and can use the locator index.
     const stored = await client.query(`select v.speaker,v.quote,v.occurred_at from ${t.evidence} v
       join ${t.episodes} e on e.id=v.episode_id where e.source_id=$1 and
-      (e.source_locator=$2 or left(e.source_locator,length($2)+7)=$2||':turns:'
-        or left(e.source_locator,length($2)+6)=$2||':sync:')`, [parsed.source_id, parsed.source_locator]);
+      (e.source_locator=$2 or e.source_locator ^@ ($2||':turns:')
+        or e.source_locator ^@ ($2||':sync:'))`, [parsed.source_id, parsed.source_locator]);
     const available = new Map();
     for (const row of stored.rows) {
       const identity = key(row.speaker, row.quote, row.occurred_at);

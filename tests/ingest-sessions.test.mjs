@@ -103,14 +103,18 @@ test("both sources check existing files without rescanning unrelated checkpoints
   for (const name of ["claude", "codex"]) {
     const { dir, run } = captureFixture(t, ["a", "b", "c"], name);
     const { mtimeMs, size } = statSync(join(dir, "a.jsonl"));
-    let reads = 0;
+    let reads = 0, keys;
     const counts = await run({
-      loadSessionState: () => ({ source: { id: "synthetic" }, checkpoints: [
-        { get session_key() { reads++; return "other"; } },
-        { session_key: "a", parser_version: 2, file_mtime_ms: mtimeMs, file_size: size },
-      ] }),
+      loadSessionState: (_kind, _label, candidates) => {
+        keys = candidates;
+        return { source: { id: "synthetic" }, checkpoints: [
+          { get session_key() { reads++; return "other"; } },
+          { session_key: "a", parser_version: 2, file_mtime_ms: mtimeMs, file_size: size },
+        ] };
+      },
       submitChunk: chunk => chunk.map(() => ({ evidence_count: 1 })),
     });
+    assert.deepEqual(keys?.sort(), ["a", "b", "c"]);
     assert.equal(counts.alreadyIngested, 1);
     assert.equal(counts.ingested, 2);
     assert.ok(reads <= 1, `${name} inspected an unrelated checkpoint ${reads} times`);
