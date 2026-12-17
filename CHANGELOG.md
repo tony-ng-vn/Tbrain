@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.145.0
+
+2026-12-17
+
+**Tools**
+
+- Combine `focus` with `context_limit` to share a fixed number of nearby passages across search hits.
+  Likely replies can take priority without repeating direct matches or changing their order.
+
 ## v0.144.1
 
 2026-12-17

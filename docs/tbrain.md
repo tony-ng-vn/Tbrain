@@ -550,7 +550,12 @@ All four modes work without local inference.
 
 For a short first page, try `mode: "episodes"`, `limit: 5`, `per_episode: 5`, `context: 2` and `context_limit: 5`.
 This gives up to five ranked matches and five extra passages shared across the page.
-The radius `context` is per side and must be positive when using `context_limit`.
+Use either a positive `context` radius per side or a `focus` cap per hit with `context_limit`.
+With `context`, higher-ranked hits get their nearest neighbors first, with earlier messages winning ties.
+With `focus`, up to twelve messages per side compete across hits for the same allowance.
+Matching words, speaker names and replies to questions can favor a later hit, while ties favor the earlier hit.
+For example, `node scripts/tbrain.mjs search "Which trail did Alice take?" --mode episodes --limit 5 --per-episode 5 --focus 5 --context-limit 5 --view compact` can find an answer near a question without requiring the reply to repeat the search terms.
+This wider search can take longer and skip relevant messages.
 A numeric `context_limit` allows 1 to 100 extra passages.
 To keep the total within the requested `limit`, set `context_limit: "remaining"` instead.
 For example, `node scripts/tbrain.mjs search "which workshop" --mode messages --limit 10 --context 3 --context-limit remaining` can add up to three nearby passages when seven messages match.
@@ -558,8 +563,7 @@ A full page or an empty page returns the ordinary search result without context 
 On a short page, `before` and `after` contain nearby evidence, which may have no search words.
 These passages never count as direct hits or advance `next_offset`.
 A passage from an earlier page can reappear as context, so deduplicate IDs across pages.
-Omit role, date filters and `focus` for this request.
-Higher-ranked hits get their nearest neighbors first, with earlier messages winning ties.
+Omit role and date filters when requesting either kind of context.
 Already returned IDs on this page are skipped, including all ranked matches.
 Check `relative_position` and `omitted_neighbors` before assuming two excerpts were adjacent.
 The limit resets on each page.
@@ -735,7 +739,8 @@ Leave the default at one for wider coverage across conversations.
 Use `--context 2` to inspect up to two neighboring passages on each side of each hit.
 All four search modes accept up to 12 per side.
 Alternatively use `--focus 4` to select up to four nearby passages across both sides by textual overlap, within the same episode.
-Focus accepts one through 24 and can leave gaps.
+Focus accepts one through 24 per hit and can leave gaps.
+Use `--context-limit` with either option to share a fixed number of extra passages across hits or use `remaining` to fill unused slots.
 Inspect `relative_position` and `omitted_neighbors` and follow the read instructions before quoting.
 Omit role and date filters when requesting neighbors.
 For a constrained search, inspect the cited passage first and decide whether to broaden the scope.
