@@ -92,7 +92,7 @@ The measurements estimate overhead on these synthetic queries and cannot predict
 ## Reproduce
 
 Use commit `40aa8fb` for the live commands below.
-Use [the recommendation comparison](preferences.md#reproduce) to verify the current order.
+Use [the count comparison](asides.md#reproduce) to verify the current order.
 
 Use the [pinned file and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 The first command scores the stored results offline.

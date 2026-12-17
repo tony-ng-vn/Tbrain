@@ -836,3 +836,47 @@ test("preference replays verify both caps, every citation and promotion depth",a
   assert.throws(()=>comparePreferences([{...changes[0],cap:3}]));
   assert.throws(()=>comparePreferences(changes,[]));
 });
+
+test("count asides only substitute duplicate citations with previously absent openings",async()=>{
+  const {selectAsides}=await import("../experiments/memory-bench/compare-asides.mjs");
+  const before=[[0,1],[1,2],[2,0],[0,0],[2,2],[2,1],[3,0],[4,1],[5,0],[1,0],[6,0]];
+  const expected=[0,1,2,6,8,3,4,5,7,9,10].map(i=>before[i]);
+  assert.deepEqual(selectAsides(before,[6,8]),expected);
+  for (const slots of [[3,5],[3,7],[6,9],[8,10]]) assert.throws(()=>selectAsides(before,slots));
+  const unique=before.with(3,[9,1]).with(4,[9,0]);
+  assert.throws(()=>selectAsides(unique,[4,6]));
+});
+
+test("five-slot limits distinguish a protected prefix from a missing candidate",async()=>{
+  const {firstFeasiblePlan}=await import("../experiments/memory-bench/compare-asides.mjs");
+  const citations=Array.from({length:50},(_,i)=>[i,0]);
+  const plan=(...sessions)=>firstFeasiblePlan({citations,supporting:sessions.map(i=>[i,0])});
+  assert.equal(plan(1,4),"complete");
+  assert.equal(plan(1,6,39),"keepThree");
+  assert.equal(plan(5,6,7,8),"keepOne");
+  assert.equal(plan(5,6,7,8,9),"replaceFirst");
+  assert.equal(plan(40,49),"beyondForty");
+  assert.equal(plan(50),"missing");
+  assert.equal(plan(0,1,2,3,4,50),"tooMany");
+});
+
+test("personal counts preserve evidence and expose remaining five-result limits",async()=>{
+  const {compareAsides}=await import("../experiments/memory-bench/compare-asides.mjs");
+  const changes=load("asides");
+  const results=compareAsides(changes);
+  assert.deepEqual(results.map(r=>r.cap),[5,12]);
+  for (const {scores,plans,coverage,details} of results) {
+    const totals=scores.filter(r=>r.group==="overall");
+    assert.deepEqual(totals.filter(r=>r.k===5).map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+      [[470,386,386,0,0],[470,385,388,3,0]]);
+    assert.ok(totals.every(r=>r.losses===0));
+    assert.ok(totals.filter(r=>r.k===3 || r.k>=10).every(r=>r.gains===0 && r.anyBefore===r.anyAfter));
+    assert.deepEqual(coverage.map(r=>[r.changed,r.sessionsAfter]),[[17,426],[22,431]]);
+    assert.deepEqual(details.map(r=>[r.added,r.gained,r.lost]),[[17,1,0],[23,5,0]]);
+    assert.deepEqual(plans.map(r=>[r.complete,r.keepThree,r.keepOne,r.replaceFirst,r.tooMany]),
+      [[386,34,4,3,6],[388,30,9,4,6]]);
+    for (const {index,...counts} of plans) assert.equal(Object.values(counts).reduce((a,b)=>a+b),470,index);
+  }
+  assert.throws(()=>compareAsides(changes,[]));
+  assert.throws(()=>compareAsides([{...changes[0],cap:11}]));
+});

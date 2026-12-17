@@ -83,6 +83,7 @@ They cannot establish end-to-end latency or the usefulness of promoted messages.
 
 Use the [pinned input and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 The first command reconstructs the rankings offline from the [previous reader](durations.md) and [zero-based positions](data/preferences.jsonl) for each changed pair.
+Use commit `235bfc4` for these live runs and [the count comparison](asides.md#reproduce) for the current reader.
 The final command compares all four live runs with the reconstructed records, including unchanged questions and every citation in order.
 
 ```sh
