@@ -332,6 +332,10 @@ Neither mode nor `episodes` requires local inference, a vector index populated w
    A redacted or sender-deleted passage ends that side of the context.
    A citation to a withdrawn passage returns `not_found`.
 3. Take another distinctive term from the original and run a new search, narrowing with `source_id`, `role`, `from` or `until` as needed.
+   Pass the hit's `episode_id` to restrict a literal, exact or episodes query to that episode.
+   A source filter still applies and a mismatched pair yields no hits.
+   Remove the episode filter to check for corrections and other conversations.
+   Search and recall omit sender-deleted passages and redaction markers.
    Search filters select the matched passage.
    A separate context read can include other roles and dates.
    Keep `context: 0` when only the filtered passage is needed.
@@ -349,6 +353,7 @@ The CLI accepts the same query.
 
 ```sh
 node scripts/tbrain.mjs search 'A++ OR C# %_' --mode exact --limit 5
+node scripts/tbrain.mjs search 'ticket-42' --episode-id "$episode_id" --role assistant
 ```
 
 A match past the initial 4,000 UTF-16 units moves the excerpt to the first match so the supplied read arguments open the right part of the passage.

@@ -2358,3 +2358,42 @@ test("exact search finds punctuation beyond the preview, follows citations and n
   }
   for (const mode of ["literal","episodes"]) await search({mode,query:"the"});
 });
+
+test("follow an episode ID across keyword modes, filtering before paging and isolating cached hits",async t=>{
+  const {db,packet,options}=await setup(t,7);
+  const save=async key=>{
+    packet.source_key=key;
+    packet.messages.forEach((m,i)=>{ m.text=key+" quartz "+i; });
+    return importTransfer(db.client,"brain_dev",packet,options);
+  };
+  const a=await save("alpha"),b=await save("beta");
+  const fail=()=>assert.fail("unexpected local inference");
+  const cache=new Map();
+  const search=input=>searchArchive(db.client,"brain_dev",{query:"quartz",...input},
+    {cache,embedQuery:fail,scorePassages:fail});
+  for (const mode of ["literal","exact","episodes"]) {
+    const query={mode,...(mode==="episodes" && {per_episode:5})};
+    const scoped={...query,role:"user",source_id:packet.source_id,episode_id:a.episode_id};
+    const first=await search({...scoped,limit:2});
+    const next=await search({...scoped,limit:2,offset:first.next_offset});
+    assert.equal(first.next_offset,2);
+    assert.equal(next.next_offset,null);
+    assert.deepEqual(new Set(first.hits.concat(next.hits).map(h=>h.id)),
+      new Set(a.evidence_ids.filter((_,i)=>i%2===0)));
+    assert.deepEqual(await search({...scoped,limit:2}),first);
+    assert.equal((await search({...scoped,episode_id:b.episode_id})).hits[0].episode_id,b.episode_id);
+    assert.equal((await search({...scoped,source_id:randomUUID()})).hits.length,0);
+    assert.equal((await search({...scoped,episode_id:randomUUID()})).hits.length,0);
+    assert.equal((await search({...scoped,from:"2026-10-01T00:00:00Z"})).hits.length,0);
+    assert.ok((await search({...query,limit:20})).hits.some(h=>h.episode_id===b.episode_id));
+  }
+  for (const mode of ["hybrid","blend","passages"]) {
+    await assert.rejects(search({mode,episode_id:a.episode_id}),{code:"invalid"});
+  }
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[a.evidence_ids[0]]);
+  for (const mode of ["literal","exact","episodes"]) {
+    const page=await search({mode,episode_id:a.episode_id});
+    assert.ok(page.hits.length);
+    assert.ok(page.hits.every(hit=>hit.episode_id===a.episode_id && hit.id!==a.evidence_ids[0]));
+  }
+});

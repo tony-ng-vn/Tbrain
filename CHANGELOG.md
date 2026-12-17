@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.123.0
+
+2026-12-17
+
+**API**
+
+- Narrow literal, exact and episode searches to the episode of an earlier hit while keeping source, speaker and time filters.
+- Exclude sender-deleted passages and redaction markers from keyword search and recall before pagination.
+
+**Tools**
+
+- Accept --episode-id in the CLI and episode_id in the archive search tool.
+
+**Docs**
+
+- Show how to follow a clue and measure two searches and an original citation read on ten million synthetic passages.
+
 ## v0.122.0
 
 2026-12-17
