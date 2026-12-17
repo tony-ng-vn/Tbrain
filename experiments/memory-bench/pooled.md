@@ -1,5 +1,8 @@
 # Searching across three ConvoMem personas
 
+See [distinct message clues](message-clues.md) for the v0.147.0 replay and its separate transfer check.
+Use commit 56b8226 to reproduce the earlier flat scores below.
+
 On December 17, 2026 Tbrain v0.138.0 found a relevant message in the first ten on 227 of 360 rows.
 The [memsystem-pi report](https://github.com/neruok/memsystem-pi/blob/f78932a46cb6a06882b76bb7676d74cea415e55b/docs/convomem-workload-evaluation-summary.json) implies 208.
 Halving those 152 misses requires 284 hits, leaving a gap of 57.

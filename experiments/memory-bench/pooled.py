@@ -10,7 +10,10 @@ import pyarrow.parquet as pq
 
 root = Path(sys.argv[1])
 corpus = root / "corpus.parquet"
-assert hashlib.sha256(corpus.read_bytes()).hexdigest() == "8136de70e4d97645747bb1f3b97b55213c6a7c2061f3db4493bf3581a0f3b8a8"
+transfer = sys.argv[2:] == ["--transfer"]
+expected = ("426fe5a4444c4c46b66a2cdbbf85dff8ab68e418522111e3ce0fed44d9b41150" if transfer
+            else "8136de70e4d97645747bb1f3b97b55213c6a7c2061f3db4493bf3581a0f3b8a8")
+assert hashlib.sha256(corpus.read_bytes()).hexdigest() == expected
 tasks = ("user_evidence", "assistant_facts", "changing_evidence", "changing_evidence_history",
          "preference_evidence", "implicit_connection")
 labels = hashlib.sha256()
@@ -19,7 +22,8 @@ for task in tasks:
         path = root / f"{task}-{kind}.parquet"
         labels.update(path.name.encode())
         labels.update(path.read_bytes())
-assert labels.hexdigest() == "7680822798c2ff22050737fc3b6fc4a79702c70e544c964278b7997b03df5990"
+assert labels.hexdigest() == ("c07444fcebe4ada7f63c3f07c8afbae282293a8ea27f326f08b8fb474dc5b6a3" if transfer
+                             else "7680822798c2ff22050737fc3b6fc4a79702c70e544c964278b7997b03df5990")
 
 rows = pq.read_table(corpus).to_pylist()
 positions = {row["id"]: i for i, row in enumerate(rows)}
@@ -31,9 +35,11 @@ for task in tasks:
     for row in pq.read_table(root / f"{task}-queries.parquet").to_pylist():
         context.append((row["answer"], row["persona"]))
         questions.append([task, row["text"], gold[row["id"]]])
-if len(sys.argv) == 2 or sys.argv[2] == "--conversations":
+if transfer or len(sys.argv) == 2 or sys.argv[2] == "--conversations":
     fixture = dict(messages=[[r["title"], r["text"]] for r in rows], questions=questions)
-    if len(sys.argv) > 2:
+    if transfer:
+        fixture["transfer"] = True
+    elif len(sys.argv) > 2:
         # Retain only the original conversation partition, never query IDs.
         groups = {}
         fixture["conversations"] = [groups.setdefault(r["id"].rsplit("-", 1)[0], len(groups)) for r in rows]

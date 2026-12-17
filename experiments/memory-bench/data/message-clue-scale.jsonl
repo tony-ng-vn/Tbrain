@@ -1,0 +1,2 @@
+{"reverse":false,"checked":600,"faster":15,"control":{"p50":19.791,"p95":1534.716},"candidate":{"p50":12.004,"p95":1532.672}}
+{"reverse":true,"checked":600,"faster":15,"control":{"p50":18.059,"p95":28.859},"candidate":{"p50":10.194,"p95":20.343}}
