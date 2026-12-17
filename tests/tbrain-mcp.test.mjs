@@ -129,6 +129,10 @@ test("only local MCP opts into hybrid archive search", async t => {
   const contextual={mode:"blend",query:request.query,contextual:true};
   assert.equal((await local.call("search_archive",contextual)).contextual,true);
   assert.equal((await local.call("search_archive",{...contextual,context:12})).context,12);
+  assert.equal((await local.call("search_archive",{...contextual,focus:4})).focus,4);
+  for (const extra of [{focus:25},{focus:1.5},{role:"user"},{from:"2026-09-24T00:00:00Z"},{context:1},{mode:"episodes",contextual:false}])
+    await local.call("search_archive",{...contextual,focus:2,...extra},true);
+  await remote.call("search_archive",{...contextual,focus:4},true);
   await local.call("search_archive",{...contextual,context:1,role:"user"},true);
   await local.call("search_archive",{...contextual,rerank:true},true);
   await remote.call("search_archive",contextual,true);

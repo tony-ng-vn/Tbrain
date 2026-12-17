@@ -1523,6 +1523,22 @@ test("blend context returns attributed neighbors in one statement and leaves cac
         assert.equal(neighbor.trust,"unratified_evidence");
       }
     }
+    const focused=await run({focus:3});
+    assert.equal(scored,1);
+    assert.equal(focused.next_offset,wide.next_offset);
+    assert.match(focused.coverage,/gaps/);
+    for (const [i,hit] of focused.hits.entries()) {
+      const original=wide.hits[i];
+      assert.equal(hit.id,original.id);
+      assert.equal(hit.omitted_neighbors,3);
+      const neighbors=[...hit.before,...hit.after];
+      assert.equal(neighbors.length,3);
+      for (const {relative_position,...v} of neighbors) {
+        const all=[...original.before,original,...original.after];
+        assert.deepEqual(v,all[relative_position+3]);
+      }
+    }
+    assert.deepEqual((await run({focus:3,limit:1,offset:1})).hits,[focused.hits[1]]);
     const small=await run({context:1,limit:1});
     assert.deepEqual(small.hits[0].before,wide.hits[0].before.slice(-1));
     assert.deepEqual(small.hits[0].after,wide.hits[0].after.slice(0,1));
@@ -1579,6 +1595,13 @@ test("inline context stops independently at withdrawals and never crosses into a
   assert.deepEqual(updated.hits[0].before.map(v=>v.id),[ids[2]]);
   assert.deepEqual(updated.hits[0].after.map(v=>v.id),[ids[4]]);
   assert.doesNotMatch(JSON.stringify(updated),/outside|sensitive|withdrawn/);
+  const focused=await searchArchive(client,"brain_dev",{query:"quartz",mode:"blend",focus:8},{
+    cache,embedQuery:async()=>[1,...Array(767).fill(0)],
+  });
+  assert.deepEqual(focused.hits[0].before.map(v=>v.relative_position),[-1]);
+  assert.deepEqual(focused.hits[0].after.map(v=>v.relative_position),[1]);
+  assert.equal(focused.hits[0].omitted_neighbors,0);
+  assert.doesNotMatch(JSON.stringify(focused),/outside|sensitive|withdrawn/);
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[3]]);
   assert.deepEqual((await run()).hits,[]);
 });
