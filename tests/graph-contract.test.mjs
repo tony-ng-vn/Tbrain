@@ -140,3 +140,39 @@ test("a small graph needs no detail request for already visible text or complete
   assert.equal(revised.raw, undefined);
   assert.ok(revised.revision);
 });
+
+test("companion orders reasons by rank, date and id before looking up the eight title pairs", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`set search_path to brain_dev, public;
+    insert into nodes(id,type,title,raw,body,created_at)
+      select md5('n'||n)::uuid, 'note', 'Entry '||n, 'original', 'reading', timestamptz '2026-01-01' + n*interval '1 day'
+      from generate_series(1,32) n;
+    insert into edges(id,source,target,why,created_at)
+      select lpad(n::text,32,'0')::uuid, md5('n'||n)::uuid, md5('n'||(n+1))::uuid,
+        case when n<=6 then 'Willow '||n else 'Fallback '||n end,
+        case when n in (5,6) then '2026-02-01' else '2026-01-01' end::date
+      from generate_series(29,1,-1) n;
+    insert into edges(id,source,target,why,created_at)
+      select lpad(n::text,32,'0')::uuid, md5('n32')::uuid, md5('n'||n)::uuid, 'Latest '||n, '2026-03-01'
+      from generate_series(32,30,-1) n;`);
+  const sql = await readFile(new URL("../lib/read-context.sql", import.meta.url), "utf8");
+  const [{ nodes, edges }] = (await client.query(sql, ["willow"])).rows;
+  assert.deepEqual(nodes.map(n => n.title), ["Entry 32", "Entry 31"]);
+  assert.deepEqual(edges.map(e => e.why), ["Willow 5", "Willow 6", "Willow 1", "Willow 2",
+    "Willow 3", "Willow 4", "Latest 30", "Latest 31"]);
+  for (const edge of edges) {
+    const n = Number(edge.why.split(" ")[1]);
+    assert.equal(edge.source_title, "Entry " + (n <= 6 ? n : 32));
+    assert.equal(edge.target_title, "Entry " + (n <= 6 ? n + 1 : n));
+    assert.deepEqual(Object.keys(edge).sort(), ["source", "source_title", "target", "target_title", "why"]);
+  }
+  const { rows } = await client.query("explain (analyze, format json) " + sql, ["willow"]);
+  const branches = plan => [plan, ...(plan.Plans ?? []).flatMap(branches)];
+  const limited = branches(rows[0]["QUERY PLAN"][0].Plan).find(plan =>
+    plan["Node Type"] === "Limit" && plan["Actual Rows"] === 8);
+  assert.ok(limited, "expected eight ranked links");
+  const tables = branches(limited).map(plan => plan["Relation Name"]).filter(Boolean);
+  assert.ok(tables.includes("edges"));
+  assert.ok(!tables.includes("nodes"), "look up endpoint titles after limiting links");
+});
