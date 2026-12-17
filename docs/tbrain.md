@@ -280,6 +280,9 @@ A broad query can still rank many rows before the cutoff and a single long conve
 Episode and hybrid search choose an original passage after ranking conversations.
 For example, "Which clay did you suggest?" favors a matching assistant reply, while "Which clay did I suggest?" favors the user.
 For personal questions, a number or time reference can help distinguish similar matches.
+A phrase like "our previous chat" or "we discussed" lets both speakers compete equally for the keyword citation.
+This can change which message appears first within a conversation.
+Questions about a personal action or joint decision, such as "Which hotel did we choose in our last chat?", still favor user messages when recognized.
 These English cues can be ambiguous.
 Use the role filter when the speaker is essential.
 The original attribution stays attached and matches found only by vector similarity keep their matching passage.
@@ -344,7 +347,7 @@ The first result stays fixed.
 Other passages in that prefix can move up or down, including across conversations.
 Ranking favors a user message for personal questions or a matching assistant reply for questions about prior advice.
 For questions about counts or timelines, reranking also favors close vector matches and user reports of past activity.
-It skips these extra preferences for recognized questions about a previous assistant reply.
+It skips these extra preferences for recognized questions about a previous assistant reply or a shared discussion.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
 It reads up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.

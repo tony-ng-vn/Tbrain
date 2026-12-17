@@ -89,7 +89,8 @@ There is no clear speed gain.
 ## Reproduce
 
 The first command compares the saved rankings offline.
-For the rest use the [pinned input and isolated database setup](README.md#how-to-run-it).
+To reproduce the saved v0.80.0 rankings, run the remaining commands at commit `d42135f` with the [pinned input and isolated database setup](README.md#how-to-run-it).
+For the next change to citation selection see [shared discussions](discussions.md).
 The model weights may download on first use.
 The expanded run reuses the original embedding batches and adds later user turns.
 Both commands check each citation against the reader, including the five-result prefix against the larger page.

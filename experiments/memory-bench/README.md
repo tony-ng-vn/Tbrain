@@ -18,6 +18,8 @@ See [source filtering](source-scope.md) for uncached keyword timings and a local
 See [repeated neighbors](repeated-neighbors.md) for the effects of many similar passages in one conversation.
 See [counts and timelines](events.md) for the effect of indexing later user messages and reranking event questions.
 
+See [shared discussions](discussions.md) for first-message accuracy, complete coverage at five and the remaining misses under both indexing budgets.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.
