@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.104.0
+
+2026-12-17
+
+**API**
+
+- Let local passage searches request a shorter first page with `brief: true` and continue through the same candidates with `next_offset`.
+
+**Tools**
+
+- Add `--brief` to local passage search and compare the first page with continued results on four ConvoMem personas.
+
+**Docs**
+
+- Explain how shorter pages can defer corrections and when to continue reading.
+
+---
+
 ## v0.103.0
 
 2026-12-17

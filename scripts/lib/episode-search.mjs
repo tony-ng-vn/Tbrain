@@ -274,6 +274,30 @@ export function episodeParams(terms,query) {
 export const searchBreadthSql = `set_config('hnsw.ef_search',
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)`;
 
+export const BRIEF_DEPTH = 10;
+
+const reply = /^(?:yeah|yes|right|okay|ok|sure|absolutely|definitely|exactly|it|that|no|true|totally|of course|well)\b/i;
+const update = /\b(?:instead|now|actually|update|no longer|change\w*|just|cancel\w*|moved|switch\w*|different|going to|reschedul\w*|new|recent\w*)\b/i;
+const specific = /\b(?:which|where|when|who|what time|what was|what is|what's the (?:name|number)|how many|total|current|now)\b/i;
+
+// A score gap can reflect missing vectors. Only shorten a page when
+// every keyword candidate has one. Never displace hits past the prefix.
+export function briefPassages(rows,query) {
+  if (rows.length<2 || rows[0].gap!==0) return {rows,firstPageSize:null};
+  const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
+    const text=row.quote.slice(0,700).replace(/^(?:User|Assistant):\s*/i,"");
+    const score=row.passage_score + 0.003*Math.min(40,row.vocabulary)
+      - (reply.test(text)?0.05:0) + (update.test(text)?0.03:0);
+    return {row,score};
+  }).sort((a,b)=>b.score-a.score);
+  // Allow a wider spread for specific questions. Compare later hits
+  // with the runner-up so one strong hit cannot bury a cluster of peers.
+  const narrow=specific.test(query);
+  const cutoff=head[0].score-head[1].score>(narrow?0.20:0.14) ? 1
+    : head.findIndex(hit=>head[1].score-hit.score>(narrow?0.11:0.08));
+  return {rows:[...head.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],firstPageSize:cutoff<0?null:cutoff};
+}
+
 // Individual passages compete directly. Normalize term coverage by the
 // question length, so a long query cannot overwhelm cosine similarity.
 // Restrict all scoring to the same eligible rows as hybrid search.
@@ -300,7 +324,7 @@ export function passagePage(scan,eligible,filters,setSearchBreadth) {
         l.missing and l.speaker='assistant' and $10 in ('assistant','discussion') as advice
       from lexical l full join nearby n using(id)
     ), page as materialized (
-      select id,similarity+0.1*coverage
+      select id,gap,vocabulary,similarity+0.1*coverage
         + case
           when $10='assistant' and speaker='assistant' then 0.12
           when $10='personal' and speaker in ('tony','user') then 0.12
