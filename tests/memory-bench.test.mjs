@@ -248,7 +248,14 @@ test("message search clears the ConvoMem complete-evidence thresholds with all 3
   const {messageComparison}=await import("../experiments/memory-bench/compare-convomem.mjs");
   const metrics=messageComparison();
   assert.equal(metrics.length,52);
-  assert.equal(metrics.filter(r=>r.messages>=r.goal).length,14);
+  assert.equal(metrics.filter(r=>r.messages>=r.goal).length,24);
+  for (const key of ["mrr5","mrr10","ndcg5","ndcg10"]) {
+    const {messages,goal}=metrics.find(r=>r.metric===key);
+    assert.ok(messages>=goal);
+  }
+  const reference=load("convomem-reported");
+  const matches=load("convomem-messages");
+  assert.equal(matches.filter((r,i)=>reference[i].gold.includes(r.messages[0])).length,293);
   for (const [k,counts] of [[5,[297,338,343]],[10,[340,344,368]]]) {
     const row=metrics.find(r=>r.metric==="allEvidenceRecall"+k);
     assert.deepEqual([row.reported,row.episodes,row.messages].map(x=>Math.round(x*387/100)),counts);

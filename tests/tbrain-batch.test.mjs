@@ -254,6 +254,35 @@ test("episode citations distinguish my question from your advice without crossin
   assert.equal((await search("Which clay did I suggest?")).ordinal,0);
 });
 
+test("message search promotes detail only within the leading five and keeps paging stable",async t=>{
+  const {db,packet,options}=await setup(t,12);
+  const detail=Array.from({length:40},(_,i)=>"clue"+i).join(" ");
+  packet.messages.forEach((m,i)=>{
+    m.text=i<8 ? "quartz quartz quartz" : (i<10 ? "quartz quartz " : "quartz ")+detail;
+  });
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const cache=new Map();
+  const search=extra=>searchArchive(db.client,"brain_dev",
+    {mode:"messages",query:"quartz",role:"user",...extra},{cache});
+  const full=await search({});
+  const expected=[ids[8],...[ids[0],ids[2],ids[4],ids[6]].sort(),ids[10]];
+  assert.deepEqual(full.hits.map(h=>h.id),expected);
+  for (const limit of [1,2,4,5]) {
+    const seen=[];
+    let offset=0;
+    do {
+      const page=await search({limit,offset,view:"compact"});
+      seen.push(...page.hits.map(h=>h.id));
+      offset=page.next_offset;
+      assert.ok(seen.length<=expected.length);
+    } while (offset!==null);
+    assert.deepEqual(seen,expected);
+  }
+  assert.deepEqual(await search({}),full);
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[8]]);
+  assert.ok((await search({})).hits.every(h=>h.id!==ids[8]));
+});
+
 test("message search keeps long matching turns and pages beyond five within one conversation",async t=>{
   const {db,packet,options}=await setup(t,25);
   packet.messages.forEach((m,i)=>{m.text="quartz "+i;});
