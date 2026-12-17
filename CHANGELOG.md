@@ -12,6 +12,7 @@ Changes to Tbrain.
 
 - Pass optional `hints` to message and episode searches to find related words without giving each one full query weight.
   Literal and exact searches reject hints.
+- Rank searches for letter-number codes within one episode by passage rarity to surface specific identifiers alongside common terms.
 
 **Tools**
 

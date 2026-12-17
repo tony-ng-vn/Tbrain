@@ -546,7 +546,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
-  const page = terms ? episodePage(t,eligible,options,includePriority)
+  const page = terms ? episodePage(t,eligible,terms,options,includePriority)
     : `page as materialized (${eligible})`;
   return {params,prefix,page,block,skip,exact,terms};
 }

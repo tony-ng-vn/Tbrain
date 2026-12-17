@@ -46,7 +46,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, {mode,per_episode}, includePriority=false) {
+export function episodePage(t, eligible, terms, {mode,per_episode,episode_id}, includePriority=false) {
   const messages=mode==="messages";
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
@@ -63,6 +63,11 @@ export function episodePage(t, eligible, {mode,per_episode}, includePriority=fal
         else 1 end`;
   // Importance is constant for a term across all episodes. Only the
   // episode totals need the count of mentions within each episode.
+  // Within one episode all terms have identical episode frequency. For
+  // identifiers, distinguish a specific code from words on every line.
+  // Use the actual ranked terms so truncation and cache keys agree.
+  const identifier=episode_id && terms.some(w=>/\p{L}\p{N}/u.test(w));
+  const unit=identifier ? "id" : "episode_id";
   const shared=`candidates as materialized (
       ${eligible}
     ), ${weightedTerms}, matches as materialized (
@@ -77,8 +82,8 @@ export function episodePage(t, eligible, {mode,per_episode}, includePriority=fal
       from matches group by episode_id,term
     ), rarity as materialized (
       select term,max(weight) * ln(1 +
-        (select count(distinct episode_id) from matches)::numeric / count(*)) as importance
-      from counts group by term
+        (select count(distinct ${unit}) from matches)::numeric / count(*)) as importance
+      from ${identifier ? "matches" : "counts"} group by term
     ), passages as (
       select m.episode_id,m.id,${messages ? 'm.speaker,m.size,' : ''}sum(w.importance * m.strength * m.frequency /
         (2+m.frequency))${messages ? "" : " / (1+m.size/200.0)"} as score

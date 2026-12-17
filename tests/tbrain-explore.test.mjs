@@ -272,3 +272,25 @@ test("agent hints expand ranked searches while keeping literal and exact separat
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
   assert.equal((await explore({searches:[other]})).passages.length,1);
 });
+
+test("one episode uses passage rarity so a shared word cannot bury a rare identifier",async t=>{
+  const {client,source_id,explore}=await setup(t);
+  const messages=Array.from({length:20},(_,i)=>({
+    id:"entry-"+i,text:"project issue"+i,role:i?"user":"assistant",speaker:null,fidelity:"verbatim",at:null,
+  }));
+  const saved=await importTransfer(client,"brain_dev",fixture({source_id,source_key:"identifiers",reflection:null,messages}),
+    {authorized:true,allowedSourceIds:[source_id]});
+  const id=saved.evidence_ids[0];
+  const {evidence:{episode_id}}=await readEvidence(client,"brain_dev",{id,context:0});
+  assert.ok(episode_id);
+  const searches=["messages","episodes"].flatMap(mode=>[
+    {mode,episode_id,query:"project issue0"},{mode,episode_id,query:"project",hints:"issue0"},
+    {mode,episode_id,query:"project issue0",role:"user"},
+  ]);
+  const page=await explore({searches});
+  for (const [i,s] of searches.entries()) {
+    const found=page.passages[page.pages[i].matches[0]];
+    if (s.role) assert.ok(found && found.id!==id);
+    else assert.equal(found.id,id);
+  }
+});

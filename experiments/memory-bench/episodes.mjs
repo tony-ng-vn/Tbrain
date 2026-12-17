@@ -17,10 +17,14 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
+// Replay a follow-up using only the first unassisted result, never a gold session.
+const follow=process.argv[3]==="--follow";
+const first=follow && new Map(readFileSync(new URL("./data/episodes.jsonl",import.meta.url),"utf8").trim().split("\n")
+  .map(line=>{const r=JSON.parse(line);return [r.id,r.episodes[0]];}));
 const agent=process.argv[3]==="--agent-hints";
 const expanded=agent || process.argv[3]==="--hints";
 const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
-assert.equal(process.argv.length,expanded?4:3);
+assert.equal(process.argv.length,expanded || follow ? 4 : 3);
 // This frozen vocabulary is a stand-in for agent input, never a product default.
 const vocabulary=expanded ? Object.entries(JSON.parse(readFileSync(new URL("./data/episode-hints.json",import.meta.url))))
   .map(([pattern,words])=>[new RegExp("\\b("+pattern+")\\b","i"),words]) : [];
@@ -31,7 +35,8 @@ try {
   const source = "00000000-0000-4000-8000-000000000001";
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
   for (const row of cases) {
-    const sessions = row.haystack_sessions;
+    const index=follow && first.get(row.question_id);
+    const sessions = !follow ? row.haystack_sessions : index===undefined ? [] : [row.haystack_sessions[index]];
     const episodeIds = sessions.map((_,i)=>uuid("episode-"+i));
     const passages = [];
     for (const [i,turns] of sessions.entries()) {
@@ -60,6 +65,26 @@ try {
       const result = {};
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
+      if (follow) {
+        result.id=id;
+        for (const mode of ["messages","episodes"]) {
+          const {hits}=sessions.length ? await searchArchive(client,"brain_dev",{
+            mode,query:row.question,episode_id:episodeIds[0],limit:5,...(mode==="episodes"?{per_episode:5}:{})
+          }) : {hits:[]};
+          result[mode]=[];
+          for (const hit of hits) {
+            const passage=byId.get(hit.id);
+            assert.equal(hit.episode_id,passage.episode);
+            const {evidence}=await readEvidence(client,"brain_dev",{...hit.read.arguments,context:0,text_limit:4000});
+            assert.equal(evidence.text,passage.content.slice(0,4000));
+            assert.equal(evidence.role,passage.speaker==="tony"?"user":passage.speaker);
+            result[mode].push(passage.ordinal);
+          }
+        }
+        result.answers=(sessions[0]??[]).flatMap((turn,i)=>turn.has_answer?[i]:[]);
+        console.log(JSON.stringify(result));
+        continue;
+      }
       const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
       const arms=expanded ? ["episodes",...(hints ? ["appended","hinted"] : [])] : ["literal","episodes"];
       for (const arm of arms) {

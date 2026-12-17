@@ -6,6 +6,7 @@ There are 606 external result rows, including variants and controls, with 9,440 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [agent vocabulary and scoped identifiers](hints.md) for the LongMemEval-S replay, losses and ten-million-passage checks.
 See [sharing a first page](hit-budget.md) for precision, complete evidence and pagination across nine public samples.
 See [opening ranked originals](cited.md) for single-call token costs and verification across eight ConvoMem samples.
 See [multi-query exploration](explore.md) for the cost of finding and checking citations through the MCP handler.
