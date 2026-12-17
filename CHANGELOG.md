@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.97.0
+
+2026-12-17
+
+**API**
+
+- Favor explicit currency amounts after forty results on deep personal history searches about money.
+- Let a user report with a relative time clue fill a spare citation slot on later timeline pages when no extra opening qualifies.
+- Keep the first forty results, source filters and the per-conversation cap unchanged.
+
+**Tools**
+
+- Verify later citations against the previous reader at every cutoff from forty through fifty.
+
+**Docs**
+
+- Report coverage changes and timing costs for money and timeline questions separately.
+
 ## v0.96.0
 
 2026-12-17

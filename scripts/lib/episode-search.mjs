@@ -114,6 +114,18 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
     )`}`;
 }
 
+// Keep the original history gate. "How much" can also ask about time or
+// distance, so require a monetary clue before preferring currency figures.
+const moneyTopic = /\b(costs?|paid|prices?|money|dollars?|euros?|budget|cheaper|expensive)\b/i;
+const moneyAction = /\bhow much (?:more |less )?(?:did|have) (?:i|we) (?:earn|spend|save|make|raise|pay|spent|earned|saved|made|raised)\b/i;
+
+export function historyPreference(query,events) {
+  if (!events && !/\bdid (?:i|we)\b/i.test(query)) return null;
+  if (moneyTopic.test(query) || moneyAction.test(query)) return "amount";
+  if (/\b(ago|when|before|after|first|last|earlier|later|since)\b/i.test(query)) return "timeline";
+  return "history";
+}
+
 // Keyword expansion uses only previously filtered passages. With no keyword
 // match the null join key leaves the best indexed neighbor in first place.
 // Give each episode's best message its original position. A second equally
@@ -132,14 +144,24 @@ function messagePage(t, ranking, citationScore, deep, history) {
       )<=40 as keep from ${source}
     ), ` : "";
   const order = deep ? "keep desc,cost,slot,pos" : "cost,slot,pos";
+  // Keep the excerpt bounded and treat explicit currency in either
+  // speaker's message as a relevance cue, never as a verified amount.
+  const amount = history==="amount"
+    ? `* case when left(e.quote,700) ~* '[$\u00a3\u20ac]\\s*\\d|\\d[\\d.,]*\\s*(dollars?|usd|euros?|gbp|eur)\\M' then 0.5 else 1 end`
+    : "";
+  // A dated follow-up can fill the same slot as an opening. Prefer
+  // the opening, and require a closer match for any later report.
+  const followUp = history==="timeline"
+    ? `or (d.distance<=0.6 and left(e.quote,700) ~* '\\m(yesterday|today|ago|this (week|month|year|morning|afternoon|evening)|last (week|month|year|night))\\M')`
+    : "";
   // Preserve the complete model window, including when fewer than forty
   // slots come from the old cap. Only add context after a full window.
-  // Reuse the filtered vector scan. A weaker opening needs another
+  // Reuse the filtered vector scan. Weaker context needs another
   // turn at the normal cutoff and a spare slot in a ranked conversation.
   // Multipliers 6, 4 and 3 divide the effective cost by 1, 1.5 and 2.
   const later = history ? `original_order as (
       select id,cost,pos,row_number() over (order by ${order}) as idx from protected_rows
-    ), opening_candidates as materialized (
+    ), context_candidates as materialized (
       select o.pos,d.id,d.distance,d.episode_id
       from ordered o
       join distances d on d.episode_id=coalesce(o.episode_id,o.semantic_episode)
@@ -148,28 +170,29 @@ function messagePage(t, ranking, citationScore, deep, history) {
         and o.pos in (select pos from original_order group by pos having count(*)<$12::int)
         and not exists (select 1 from original_order r where r.id=d.id)
         and (select count(*) from original_order)>=40
-    ), extra_openings as (
+    ), extra_context as (
       -- Plan provenance separately from the bounded candidate joins.
-      select distinct on (d.pos) d.pos,d.id,d.distance
-      from opening_candidates d
+      select distinct on (d.pos) d.pos,d.id,d.distance,
+        (3*d.pos+20) * case when e.start_offset=0 then 3 else 4 end ${amount} as priority
+      from context_candidates d
       join ${t.evidence} e on e.id=d.id
       join ${t.episodes} ep on ep.id=d.episode_id
       join ${t.sources} s on s.id=ep.source_id
       left join ${t.messages} m on m.evidence_id=d.id
-      where e.start_offset=0 and e.speaker in ('tony','user')
+      where (e.start_offset=0 ${followUp}) and e.speaker in ('tony','user')
         and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
           speaker:"e.speaker", archiveId:"m.archive_id" })})='user'
-      order by d.pos,d.distance,d.id
+      order by d.pos,(e.start_offset=0) desc,d.distance,d.id
     ), history_order as (
       select r.id,r.idx,case when r.idx<=40 then 0
         when e.speaker in ('tony','user') then r.cost * case when e.start_offset=0 then 3 else 4 end
-        else r.cost*6 end as priority
+        else r.cost*6 end ${amount} as priority
       from original_order r left join ${t.evidence} e on r.idx>40 and e.id=r.id
       union all
       -- Treat context like a second citation delayed ten positions.
       -- On equal priority retain existing matches ahead of context.
       select id,(select count(*) from original_order)+row_number() over (order by distance,id),
-        (3*pos+20)*3 from extra_openings
+        priority from extra_context
     ), ` : "";
   const finalOrder = history ? "idx<=40 desc,priority,idx" : order;
   return `ordered as (

@@ -103,6 +103,9 @@ They do not estimate end-to-end latency when an opening is added.
 
 ## Reproduce
 
+Use commit `1d104e2` for the live commands below.
+Use [the money and timeline comparison](history-details.md#reproduce) to verify the current order.
+
 Use the [pinned file and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 Run the first command to score the saved results offline.
 The remaining commands compare two fresh replays against every saved result.

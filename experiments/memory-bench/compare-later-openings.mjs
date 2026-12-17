@@ -8,12 +8,21 @@ import { load } from "./score.mjs";
 // Preserve the relative order of all prior matches. Only the fifty-result
 // cutoff can displace a citation. Each insertion must be an opening.
 export function insertOpenings(before,tail) {
+  return insertContext(before,tail,true);
+}
+
+export function insertContext(before,tail,opening) {
   assert.ok(before.length>=40 && Array.isArray(tail) && tail.length<=10);
   const prior=new Set(before.map(String));
   const retained=tail.filter(pair=>prior.has(String(pair)));
   assert.ok(retained.length<tail.length);
   assert.deepEqual(retained,before.slice(40,40+retained.length));
-  for (const pair of tail) if (!prior.has(String(pair))) assert.equal(pair[1],0);
+  const episodes=new Set();
+  for (const pair of tail) if (!prior.has(String(pair))) {
+    assert.equal(pair[1]===0,opening);
+    assert.ok(!episodes.has(pair[0]));
+    episodes.add(pair[0]);
+  }
   const after=before.slice(0,40).concat(tail);
   assert.equal(after.length,Math.min(50,before.length+tail.length-retained.length));
   assert.equal(new Set(after.map(String)).size,after.length);

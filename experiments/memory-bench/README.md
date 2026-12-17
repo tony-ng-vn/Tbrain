@@ -23,6 +23,7 @@ See [count messages](count-messages.md) for opening reports and supporting-messa
 See [deeper message retrieval](deep-messages.md) for the effect of raising the local per-conversation cap within fifty results.
 See [later personal results](personal-tail.md) for the effect of reordering matches after forty.
 See [later opening messages](later-openings.md) for the effect of including weaker user openings when another turn matches strongly.
+See [money and timeline questions](history-details.md) for explicit amounts, relative time clues and their effects at cutoffs from forty through fifty.
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 

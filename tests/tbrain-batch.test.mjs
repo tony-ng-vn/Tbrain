@@ -1119,3 +1119,85 @@ test("deep history admits a weaker user opening only with a matching turn and a 
     assert.ok(!(await pages(20)).includes(opening));
   }
 });
+
+function historyPages(client) {
+  const deps={cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>texts.map(()=>0)};
+  return async (query,limit=20,extra={})=>{
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(client,"brain_dev",{
+        query,mode:"hybrid",limit,per_episode:12,offset,rerank:true,...extra,
+      },deps);
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      assert.ok(offset===null || (offset===hits.length && offset<=120));
+    } while (offset!==null);
+    const ids=hits.map(h=>h.id);
+    assert.equal(new Set(ids).size,ids.length);
+    return ids;
+  };
+}
+
+test("personal money questions prefer explicit currency on later pages only",async t=>{
+  const {db,packet,options}=await setup(t,10);
+  const amounts=new Set();
+  for (let i=0;i<10;i++) {
+    packet.source_key="amount-"+i;
+    packet.messages.forEach((m,j)=>{
+      const amount=j===1 ? (i%2 ? "$150" : "150 dollars") : "150 items";
+      m.text="quartz order "+amount;
+    });
+    const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    amounts.add(ids[1]);
+  }
+  const pages=historyPages(db.client);
+  const control=await pages("Did I get a quartz order?");
+  const query="How much money did I get for a quartz order?";
+  const ranked=await pages(query);
+  assert.equal(control.length,100);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual(ranked.filter(id=>!amounts.has(id)),control.filter(id=>!amounts.has(id)));
+  assert.deepEqual(ranked.filter(id=>amounts.has(id)),control.filter(id=>amounts.has(id)));
+  assert.ok([...amounts].some(id=>ranked.indexOf(id)<control.indexOf(id)));
+  assert.deepEqual(await pages(query,13),ranked);
+  assert.deepEqual(await pages("How much time did I get for a quartz order?"),control);
+});
+
+test("a timeline can add one eligible dated report after forty without crowding out an opening",async t=>{
+  const {db,packet,options}=await setup(t,12);
+  const embed=(id,x)=>db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+    [JSON.stringify([x,Math.sqrt(1-x*x),...Array(766).fill(0)]),id]);
+  const pages=historyPages(db.client);
+  const expected=[],weak=[];
+  for (let i=0;i<10;i++) {
+    packet.source_key="date-"+i;
+    packet.messages.forEach((m,j)=>{
+      m.text=["unrelated","yesterday","arrived today","now","last week"][j] ?? "quartz";
+      m.at=j<5 ? "2026-09-24T00:00:00Z" : "2026-09-25T00:00:00Z";
+    });
+    const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    if (i!==1) await embed(ids[6],0.7);
+    if (i===0) await embed(ids[0],0.36);
+    weak.push([ids[1],0.44]);
+    weak.push([ids[2],i===2 ? 0.39 : 0.43]);
+    weak.push([ids[4],i===2 ? 0.36 : 0.42]);
+    if (i>2) expected.push(ids[2]);
+  }
+  const ordinary="Did I buy quartz?";
+  const timeline="When did I buy quartz?";
+  const control=await pages(timeline);
+  for (const [id,x] of weak) await embed(id,x);
+  const other=await pages(ordinary);
+  assert.equal(other.length,71);
+  assert.equal(control.length,71);
+  const ranked=await pages(timeline);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual(ranked.filter(id=>!expected.includes(id)),control);
+  assert.deepEqual(ranked.filter(id=>expected.includes(id)).sort(),expected.sort());
+  assert.deepEqual(await pages(timeline,13),ranked);
+  assert.deepEqual(await pages(ordinary),other);
+  for (const extra of [{per_episode:7},{role:"assistant"},{from:"2026-09-25T00:00:00Z"}]) {
+    assert.ok(!(await pages(timeline,20,extra)).some(id=>expected.includes(id)));
+  }
+});
