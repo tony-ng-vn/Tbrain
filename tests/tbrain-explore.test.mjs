@@ -251,3 +251,24 @@ test("budget caps must reserve a slot per search and respect the worst case read
     await assert.rejects(exploreArchive(db,"brain_dev",request),{code:"invalid"});
   }
 });
+
+test("agent hints expand ranked searches while keeping literal and exact separate",async t=>{
+  const {client,ids,explore,count}=await setup(t);
+  for (const mode of ["literal","exact"]) {
+    const search={query:"beginning",mode,hints:"correction"};
+    await assert.rejects(explore({searches:[search]}),{code:"invalid"});
+    await assert.rejects(searchArchive(client,"brain_dev",search),{code:"invalid"});
+  }
+  assert.equal(count(),0);
+  const search={query:"beginning",mode:"messages",hints:"correction OR corrections beginning"};
+  const other={query:"correction",mode:"messages",hints:"beginning"};
+  const page=await explore({searches:[search,other,{...search,mode:"episodes",per_episode:2},
+    {...search,role:"assistant"},{...search,query:"missing",hints:"clue"}],preview_chars:72});
+  const results=page.pages.map(p=>p.matches.map(i=>page.passages[i].id));
+  assert.deepEqual(results,[[ids[0],ids[2]],[ids[2],ids[0]],[ids[0],ids[2]],[],[ids[4]]]);
+  assert.match(page.passages[page.pages[4].matches[0]].text,/later clue/);
+  const filtered=await searchArchive(client,"brain_dev",{...search,offset:1,limit:1});
+  assert.deepEqual(filtered.hits.map(h=>h.id),[ids[2]]);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
+  assert.equal((await explore({searches:[other]})).passages.length,1);
+});

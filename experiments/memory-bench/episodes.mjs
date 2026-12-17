@@ -17,7 +17,13 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
-assert.equal(process.argv.length,3);
+const agent=process.argv[3]==="--agent-hints";
+const expanded=agent || process.argv[3]==="--hints";
+const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
+assert.equal(process.argv.length,expanded?4:3);
+// This frozen vocabulary is a stand-in for agent input, never a product default.
+const vocabulary=expanded ? Object.entries(JSON.parse(readFileSync(new URL("./data/episode-hints.json",import.meta.url))))
+  .map(([pattern,words])=>[new RegExp("\\b("+pattern+")\\b","i"),words]) : [];
 const { client, close } = await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
@@ -52,14 +58,20 @@ try {
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
       const result = {};
-      for (const mode of ["literal","episodes"]) {
-        const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
-        const depth = mode==="literal" ? 10 : 20;
+      const id = row.question_id;
+      const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
+      const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
+      const arms=expanded ? ["episodes",...(hints ? ["appended","hinted"] : [])] : ["literal","episodes"];
+      for (const arm of arms) {
+        const mode = arm==="literal" ? "literal" : "episodes";
+        const query = mode==="literal" ? episodeTerms(row.question).join(" OR ")
+          : arm==="appended" ? row.question+" "+hints : row.question;
+        const depth = mode==="literal" || expanded ? 10 : 20;
         const order = [];
         let offset = 0;
         do {
           const limit = depth;
-          const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset});
+          const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset,...(arm==="hinted"?{hints}:{})});
           for (const hit of page.hits) {
             const passage = byId.get(hit.id);
             assert.equal(hit.read.arguments.id,hit.id);
@@ -75,12 +87,10 @@ try {
           }
           offset = page.next_offset;
         } while (offset!==null && new Set(order).size<depth);
-        result[mode] = order.slice(0,depth);
+        result[arm] = order.slice(0,depth);
+        if (mode==="episodes") assert.equal(new Set(order).size,order.length);
         if (mode==="literal") result.distinct = [...new Set(order)].slice(0,10);
       }
-      const id = row.question_id;
-      const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
-      assert.equal(new Set(result.episodes).size,result.episodes.length);
       const gold = row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
       assert.ok(gold.length && gold.every(i=>i>=0));
       console.log(JSON.stringify({id,split,gold,...result}));

@@ -1,4 +1,4 @@
-import { archiveScope, episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
+import { archiveScope, episodePage, episodeParams } from "./episode-search.mjs";
 import { focusNeighbors, limitContext } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -337,6 +337,7 @@ export const archiveSearchShape = {
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
     context_limit:z.union([z.number().int().min(1).max(100),z.literal("remaining")]).optional().describe("With context, cap unique extras or use remaining to fill unused limit slots only. Nearest first in hit order. Gaps are possible."),
     focus:z.number().int().min(1).max(24).optional().describe("Select this many nearby passages across both sides. Gaps are possible. Omit context, role and dates."),
+    hints:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Add related words at reduced weight. They can match alone. First 24 distinct terms across query then hints."),
     per_episode:z.number().int().min(1).max(5).optional(),
     query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
@@ -347,10 +348,11 @@ export const archiveSearchShape = {
 };
 
 
-export function archiveSearchOptions({mode,context,context_limit,focus,role,per_episode,from,until}) {
+export function archiveSearchOptions({mode,hints,context,context_limit,focus,role,per_episode,from,until}) {
   if (context_limit!==undefined && !context) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (role || from || until)) throw archiveError("invalid");
+  if (hints!==undefined && mode!=="episodes" && mode!=="messages") throw archiveError("invalid");
   if (mode!=="episodes" && per_episode!==undefined) throw archiveError("invalid");
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
 }
@@ -481,7 +483,8 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const speakerFilter = role && role !== "unknown"
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
   const exact=mode==="exact";
-  const terms = mode==="literal" || exact ? null : episodeTerms(query);
+  const ranking = mode==="literal" || exact ? null : episodeParams(query,options.hints);
+  const terms = ranking?.[0];
   // A ranked block covers offsets 0..20 plus a full page and one
   // continuation ID. Only bounded question searches rank ahead.
   const block=Boolean(cache && terms);
@@ -494,7 +497,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     && /^([A-Za-z]{3,})([0-9]{6,})$/.exec(query);
   if (exact && !episode_id) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
   if (serial) params.push("%"+serial[1].slice(-2)+serial[2]+"%",serial[1]);
-  if (terms) params.push(...episodeParams(terms,query));
+  if (ranking) params.push(...ranking);
   if (multiple) params.push(per_episode);
   const episodeSlot=episode_id ? params.push(episode_id) : null;
   // Exact search needs the original quote. Skip the small-source FTS
@@ -617,7 +620,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const budget=fill ? rows.length && Math.max(0,limit-rows.length) : options.context_limit;
   const includeContext=context && (!fill || budget);
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:(includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
+    coverage:(options.hints ? "Matches can come from related words alone. " : "") +
+      (includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
       (mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
       : multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms

@@ -284,6 +284,17 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+If the source might use different words, try a second search with `hints` in `messages` or `episodes`.
+For example, try `search "What furniture did I buy?" --mode episodes --hints "table sofa chair"`.
+Supply up to 512 characters of alternatives yourself.
+The 24 distinct term limit applies to the question first and then the hints.
+New terms get 70% of normal weight during rescoring, with the usual lower weight for general words.
+The original question alone controls speaker preference.
+A hint can match on its own, change the 512 candidates or displace a useful result.
+Check the passage and keep the original search separate when wording matters.
+The same option works per search in `explore_archive`.
+Literal and exact modes reject it.
+
 ### Standalone CLI and MCP without local models
 
 Use a clean Git checkout and a new directory outside the repository.

@@ -37,8 +37,8 @@ export function archiveScope(t,sourceId) {
 
 const weightedTerms = `terms as materialized (
       select plainto_tsquery('english',word) as term,
-        max(case when word=any($9::text[]) then 0.2 else 1 end) as weight
-      from unnest($8::text[]) words(word) group by 1
+        max(weight) as weight
+      from unnest($8::text[],$9::numeric[]) words(word,weight) group by 1
     )`;
 
 // Each row in counts represents one episode and normalized term. Compute
@@ -164,9 +164,13 @@ const personalSubject = /\b(?:my|mine|(?:did|do|have|was|am|can|should|would|cou
 
 const jointDecision = /\b(?:(?:did|have|should|can) we (?:agree|decide|choose|select|settle|pick|plan|book)|we (?:(?:finally|ultimately|eventually|already) )?(?:agreed|decided|chose|selected|settled|picked|planned|booked))\b/i;
 
-export function episodeParams(terms,query) {
+export function episodeParams(query,hints) {
   const intent = advice.some(pattern=>pattern.test(query)) ? "assistant"
     : discussion.test(query) && !personalSubject.test(query) && !jointDecision.test(query) ? "discussion"
     : /\b(i|my|me|mine|we|our|us)\b/i.test(query) ? "personal" : "neutral";
-  return [terms,terms.filter(w=>general.has(w)),intent];
+  // Only the question determines speaker intent. Keep its terms first and
+  // use the strongest weight per English stem, even across the two lists.
+  const primary=episodeTerms(query);
+  const terms=hints ? [...new Set([...primary,...episodeTerms(hints)])].slice(0,24) : primary;
+  return [terms,terms.map((w,i)=>general.has(w) ? 0.2 : i<primary.length ? 1 : 0.7),intent];
 }

@@ -98,8 +98,8 @@ async function fetchPassages(client,t,searches,reads,context,cited,hit_budget) {
   return (await projectedRead(client,sql(t),sql(null),params,true)).rows;
 }
 
-function excerpt(quote,{query,mode},limit) {
-  if (mode!=="exact") return evidenceExcerpt(quote,query,limit);
+function excerpt(quote,{query,mode,hints},limit) {
+  if (mode!=="exact") return evidenceExcerpt(quote,hints ? query+" "+hints : query,limit);
   const start=quote.indexOf(query);
   if (start<0) throw archiveError("unavailable");
   let offset=Math.max(0,start-Math.max(0,Math.floor((limit-query.length)/2)));
