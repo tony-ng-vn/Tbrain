@@ -1,4 +1,4 @@
-// Registers the fuzzy-brain MCP server with every coding agent this Mac
+// Registers the Tbrain MCP server with every coding agent this Mac
 // has installed, pointed at the stable ~/.fuzzy-brain/bin/brain-run
 // launcher instead of a git worktree path. Safe to rerun: every config
 // write is a merge or an in-place table replace, never a rewrite of the
@@ -26,7 +26,6 @@ import { mergeMcpServer, replaceTomlTable, tomlTableExists } from "./lib/mcp-con
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..");
 const SERVERS = Object.freeze([
-  { name: "fuzzy-brain", script: "fuzzy-brain-mcp.mjs" },
   { name: "tbrain", script: "tbrain-mcp.mjs" },
 ]);
 
@@ -147,7 +146,7 @@ function registerClaudeCode({ homeDir, brainRunPath, dryRun, hasCli, runCli }) {
       }
       runCli(commands[index + 1]);
     }
-    return written("claude-code", "registered both servers via `claude mcp add -s user`");
+    return written("claude-code", "registered Tbrain via `claude mcp add -s user`");
   }
 
   // No CLI on PATH: edit the user-scope config directly, matching the

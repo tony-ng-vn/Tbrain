@@ -64,7 +64,13 @@ Setup, privacy boundaries, operations, and verification are documented in [docs/
 npm run agents:install
 ```
 
-This registers both the `fuzzy-brain` and `tbrain` MCP servers with every coding agent it finds on the Mac: Claude Code, Codex, Cursor, Gemini CLI, Claude Desktop, and VS Code if its user `mcp.json` already exists.
+This registers the single `tbrain` MCP server for new clients.
+It leaves pre-existing `fuzzy-brain` registrations alone during migration.
+Set `TBRAIN_MEMORY_ACCESS=read` or `TBRAIN_MEMORY_ACCESS=write` in a trusted client's process environment to enable memory tools.
+Archive capture has separate permissions.
+See [the access and verification steps](docs/tbrain.md#one-tbrain-connection).
+Use `npm run mcp` for Tbrain or `npm run mcp:legacy` for the previous memory-only launcher during migration.
+The installer supports Claude Code, Codex, Cursor, Gemini CLI, Claude Desktop, and VS Code if its user `mcp.json` already exists.
 It skips and reports on any agent it does not find installed, and prints a generic JSON snippet at the end for anything else.
 
 Every agent config points at `~/.fuzzy-brain/bin/brain-run`, a small launcher, instead of a checkout path directly.
