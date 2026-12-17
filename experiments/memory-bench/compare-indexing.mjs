@@ -12,7 +12,7 @@ const messages = keyed(load("deeper"));
 const types = keyed(load("longmemeval"));
 const ids = pairs=>pairs.map(p=>p.join("/"));
 
-export function checked(rows) {
+export function checked(rows,cap=5) {
   const index = keyed(rows);
   assert.equal(rows.length,histories.size);
   assert.equal(index.size,histories.size);
@@ -25,7 +25,7 @@ export function checked(rows) {
       assert.ok(Array.isArray(pair) && pair.length===2 && pair.every(n=>Number.isSafeInteger(n) && n>=0));
       const [episode] = pair;
       counts.set(episode,(counts.get(episode) ?? 0)+1);
-      assert.ok(counts.get(episode)<=5);
+      assert.ok(counts.get(episode)<=cap);
     }
     assert.equal(new Set(ids(row.citations)).size,row.citations.length);
   }

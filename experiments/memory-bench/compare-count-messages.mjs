@@ -42,7 +42,8 @@ export function compareCountMessages(changes,opening,expanded) {
       ndcgAfter:+(counts.ndcgAfter/before.size).toFixed(5)});
   }
   assert.equal(updates.size,0,"Unknown index or question");
-  return {scores:summarizePairs(pairs,[3,5,10,20,50]),coverage};
+  return {scores:summarizePairs(pairs,[3,5,10,20,50]),coverage,
+    rankings:new Map(pairs.map(([index,,rows])=>[index,rows]))};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

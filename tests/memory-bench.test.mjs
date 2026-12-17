@@ -655,3 +655,31 @@ test("count comparisons check changed and unchanged questions on both indexes",a
   assert.throws(()=>compareCountMessages([{...changes[0],index:"other"}]));
   assert.throws(()=>compareCountMessages(changes,load("events")));
 });
+
+test("deeper message records cannot replace a full scoring window or drop a short list",async()=>{
+  const {expandMessages}=await import("../experiments/memory-bench/compare-deep-messages.mjs");
+  const before=Array.from({length:42},(_,i)=>[i,0]);
+  const tail=[[1,1],[1,2]];
+  assert.deepEqual(expandMessages(before,{keep:40,tail}),before.slice(0,40).concat(tail));
+  assert.throws(()=>expandMessages(before,{keep:39,tail}));
+  assert.throws(()=>expandMessages(before,{keep:40,tail:before.slice(40)}));
+  assert.throws(()=>expandMessages(before.slice(0,19),{keep:15,tail}));
+  assert.throws(()=>expandMessages(before,{keep:43,tail}));
+});
+
+test("the deeper replay compares both caps within the same fifty-message limit",async()=>{
+  const {compareDeepMessages}=await import("../experiments/memory-bench/compare-deep-messages.mjs");
+  const changes=load("deep-messages");
+  const {scores,stats}=compareDeepMessages(changes);
+  assert.deepEqual(stats.map(r=>[r.changed,r.reads,r.short]),[[376,23036,5],[455,23433,1]]);
+  const totals=scores.filter(r=>r.group==="overall");
+  assert.deepEqual(totals.filter(r=>r.k===50).map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+    [[470,435,441,6,0],[470,444,456,15,3]]);
+  for (const r of totals.filter(r=>r.k<50)) {
+    assert.equal(r.gains+r.losses,0);
+    assert.equal(r.anyBefore,r.anyAfter);
+  }
+  assert.throws(()=>compareDeepMessages([...changes,changes[0]]));
+  assert.throws(()=>compareDeepMessages([{...changes[0],index:"other"}]));
+  assert.throws(()=>compareDeepMessages(changes,load("events")));
+});
