@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.3
+
+2026-12-16
+
+**Tools**
+
+- Refresh the production lockfile for patched Next.js, MCP, validation and model dependencies.
+
 ## v0.70.2
 
 2026-12-16
