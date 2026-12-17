@@ -1,4 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
+import { RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -334,7 +335,7 @@ export const archiveSearchShape = {
 
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
-  ...archiveSearchShape, mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
+  ...archiveSearchShape, rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
 };
 
 // The snapshot is captured and compared inside the statements reading the data.
@@ -349,9 +350,10 @@ function rankingStamp(t) {
       current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
 }
 
-export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached } = {}) {
-  const { query, from, until, limit, offset, source_id, role, mode, per_episode } = z.object(localArchiveSearchShape).parse(input);
+export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages } = {}) {
+  const { query, from, until, limit, offset, source_id, role, mode, per_episode, rerank } = z.object(localArchiveSearchShape).parse(input);
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
+  if (rerank && mode!=="hybrid") throw archiveError("invalid");
   const multiple = per_episode>1;
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
@@ -367,8 +369,13 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
   const hybrid = mode === "hybrid";
   const terms = mode === "literal" ? null : episodeTerms(query);
-  const params = [terms ? terms.join(" OR ") : query,from,until,limit+1,offset,source_id,role];
-  if (terms) params.push(...episodeParams(terms,query));
+  // Fetch the same prefix on every overlapping page. The cache stores only
+  // the original SQL order. Page after scoring and preserve a lookahead hit.
+  const reorder = rerank && offset<RERANK_DEPTH;
+  const take = reorder ? Math.max(RERANK_DEPTH,offset+limit+1) : limit+1;
+  const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
+  const ranking = terms && episodeParams(terms,query);
+  if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
       const vector = await embedQuery(query);
@@ -432,8 +439,15 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     }
   }
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
+  if (reorder) {
+    try {
+      rows = (await rerankArchive(rows,query,ranking[2],scorePassages)).slice(offset);
+    } catch { throw archiveError("unavailable"); }
+  }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:multiple
+    coverage:rerank
+      ? `Local hybrid search reranks up to the first ${RERANK_DEPTH} passages, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
+      : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
       ? "Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to 20 results per method. Verify each citation. Missing evidence is unknown."

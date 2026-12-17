@@ -322,11 +322,35 @@ Filters, repeated episodes and missing embeddings can reduce that count.
 A similarity score alone does not show that a statement is true or even relevant.
 Check the cited text and surrounding context, especially if no words matched.
 
+## Reranking local hybrid results
+
+When the first results are on topic but the answer is hard to find, try `rerank: true` in local hybrid search.
+
+```sh
+node scripts/tbrain.mjs search "Which shop repaired my bike?" --mode hybrid --per-episode 5 --rerank --limit 5
+```
+
+The first use can download a second model, [MiniLM](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2), to the local model cache.
+Scoring runs locally with the question and up to 700 characters from each of the first 20 eligible passages.
+Each question and passage pair is truncated to 192 tokens.
+The first result stays fixed.
+Other passages in that prefix can move up or down, including across conversations.
+Ranking favors a user message for personal questions or a matching assistant reply for questions about prior advice.
+These preferences can be wrong.
+Use the role filter when the speaker matters.
+
+The result count, passage text, permissions and citation IDs are unchanged.
+Scoring can add latency and does not retrieve new candidates.
+The process keeps up to 32 sets of scores keyed by hashes of the exact question and ordered excerpts.
+It rechecks eligibility and reads current text on every request.
+If model loading or scoring fails, the request reports `unavailable`.
+To retry without reranking, start again at offset zero and omit the option.
+
 ## Search continuation
 
 `search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.
 Each response still returns at most 20 hits.
-Keep the same mode, query, per-episode cap and filters on later pages.
+Keep the same mode, query, reranking setting, per-episode cap and filters on later pages.
 Concurrent captures can change search order, so pagination is not a fixed snapshot of the archive.
 
 ## One Tbrain connection

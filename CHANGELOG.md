@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.76.0
+
+2026-12-16
+
+**API**
+
+- Optionally rerank the first 20 local hybrid results with MiniLM while keeping the first hit and the original citations.
+- Reuse scores for identical queries and ordered excerpts without storing their text in the scoring cache.
+
+**Tools**
+
+- Add `--rerank` to the portable hybrid search command.
+
+**Docs**
+
+- Compare complete message coverage at fixed candidate depth and record local scoring costs.
+
 ## v0.75.0
 
 2026-12-16

@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cachedScorer, rerankArchive } from "../scripts/lib/archive-rerank.mjs";
+
+test("reuse scores only for the same query and ordered excerpts, evicting old entries and retrying failures", async () => {
+  let calls=0;
+  const score=cachedScorer(async (_,texts)=>{
+    calls++;
+    if (calls===1) throw new Error("offline");
+    return texts.map(()=>calls);
+  },2);
+  await assert.rejects(score("A",["X","Y"]));
+  assert.deepEqual(await score("A",["X","Y"]),[2,2]);
+  assert.deepEqual(await score("A",["X","Y"]),[2,2]);
+  assert.deepEqual(await score("A",["Y","X"]),[3,3]);
+  assert.deepEqual(await score("B",["X","Y"]),[4,4]);
+  assert.deepEqual(await score("A",["X","Y"]),[5,5]);
+  assert.deepEqual(await score("A",["X","Z"]),[6,6]);
+});
+
+test("reranking respects speaker intent, bounds excerpts and keeps original records", async () => {
+  const rows = ["user","assistant","tony"].map((speaker,i)=>({speaker,quote:"z".repeat(750)+i}));
+  const tied = async (_,texts)=>{
+    assert.ok(texts.every(t=>t.length===700));
+    return texts.map(()=>0);
+  };
+  const personal = await rerankArchive(rows,"my topic","personal",tied);
+  assert.equal(personal[0],rows[0]);
+  assert.equal(personal[1],rows[2]);
+  const advice = await rerankArchive(rows,"your advice","assistant",tied);
+  assert.equal(advice[1],rows[1]);
+  assert.equal(advice[1].quote.length,751);
+  assert.deepEqual(await rerankArchive(rows.slice(0,2),"x","neutral",()=>assert.fail()),rows.slice(0,2));
+});
