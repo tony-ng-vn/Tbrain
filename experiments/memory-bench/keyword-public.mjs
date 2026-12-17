@@ -13,7 +13,7 @@ const compact=process.env.TBRAIN_COMPACT_KEYWORDS==="1";
 const {client,close}=await createTbrainTestDatabase();
 try {
   await client.query("drop index brain_dev.evidence_quote_trgm_idx");
-  const passages=await seedSessions(client,file,{second:compact});
+  const passages=await seedSessions(client,file,{batch:compact ? 1 : 0});
   const queries="time work visit trip book family need first last week new bought concert coffee paint wedding device travel friend weekend".split(" ");
   for (const installed of compact?[true]:[false,true]) {
     if (installed) {
