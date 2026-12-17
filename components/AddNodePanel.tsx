@@ -1,5 +1,6 @@
 "use client";
 
+import { connectionTargets } from "@/lib/connection-targets";
 import { saveNode, type SavedNode } from "@/lib/graph-client";
 
 import { memo, useCallback, useRef, useState } from "react";
@@ -16,16 +17,38 @@ const ConnectionTarget = memo(function ConnectionTarget({
   index: number;
   onChange: (i: number, patch: Partial<ConnectionDraft>) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const { items, more } = connectionTargets(nodes, query, page, value);
+  const browse = (next: number) => {
+    setPage(next);
+    onChange(index, { targetId: "" });
+  };
   return (
-    <select style={styles.input} value={value}
-      onChange={(e) => onChange(index, { targetId: e.target.value })}>
-      <option value="">connect to...</option>
-      {nodes.map((n) => (
-        <option key={n.id} value={n.id}>
-          {n.title} ({n.type})
-        </option>
-      ))}
-    </select>
+    <>
+      {(query || page > 0 || more) && (
+        <input type="search" style={styles.input} aria-label="Search connection targets"
+          placeholder="Search by title or type" value={query} onChange={event => {
+            setQuery(event.target.value);
+            browse(0);
+          }} />
+      )}
+      <select style={styles.input} aria-label="Connection target" value={value}
+        onChange={(e) => onChange(index, { targetId: e.target.value })}>
+        <option value="">{items.length ? "connect to..." : "No matches"}</option>
+        {items.map((n) => (
+          <option key={n.id} value={n.id}>
+            {n.title} ({n.type})
+          </option>
+        ))}
+      </select>
+      {(page > 0 || more) && (
+        <nav aria-label="Target pages" style={{ display: "flex", gap: 8 }}>
+          <button style={styles.ghostButton} disabled={!page} onClick={() => browse(page - 1)}>Previous</button>
+          <button style={styles.ghostButton} disabled={!more} onClick={() => browse(page + 1)}>Next</button>
+        </nav>
+      )}
+    </>
   );
 });
 
@@ -40,7 +63,8 @@ export default function AddNodePanel({
 }) {
   const titleInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLTextAreaElement>(null);
-  const [connections, setConnections] = useState<ConnectionDraft[]>([]);
+  const nextKey = useRef(0);
+  const [connections, setConnections] = useState<(ConnectionDraft & { key: number })[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -53,12 +77,12 @@ export default function AddNodePanel({
     const raw = storyInput.current!.value;
     if (!title.trim()) return setError("A title is required.");
     for (const c of connections) {
-      if (!c.targetId) return setError("Every connection needs a target node.");
+      if (!c.targetId || !nodes.some(node => node.id === c.targetId)) return setError("Every connection needs a target node.");
       if (!c.why.trim()) return setError("Every connection needs a why sentence.");
     }
     setSaving(true);
     try {
-      onCreated(await saveNode({ title, raw, connections }));
+      onCreated(await saveNode({ title, raw, connections: connections.map(({ targetId, why }) => ({ targetId, why })) }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);
@@ -94,7 +118,7 @@ export default function AddNodePanel({
 
       <span style={styles.heading}>Connections</span>
       {connections.map((c, i) => (
-        <div key={i} style={styles.connection}>
+        <div key={c.key} style={styles.connection}>
           <ConnectionTarget nodes={nodes} index={i} value={c.targetId} onChange={updateConnection} />
           <textarea
             style={{ ...styles.input, minHeight: 48, resize: "vertical" }}
@@ -112,7 +136,10 @@ export default function AddNodePanel({
       ))}
       <button
         style={styles.ghostButton}
-        onClick={() => setConnections((prev) => [...prev, { targetId: "", why: "" }])}
+        onClick={() => {
+          const key = nextKey.current++;
+          setConnections(prev => [...prev, { key, targetId: "", why: "" }]);
+        }}
         disabled={nodes.length === 0}
       >
         + add connection{nodes.length === 0 ? " (no other nodes yet)" : ""}
