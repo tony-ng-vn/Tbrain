@@ -279,3 +279,25 @@ It requires `TBRAIN_ALLOW_CAPTURE=1` and a configured source in `TBRAIN_ALLOWED_
 Archive evidence does not become an approved memory.
 Do not grant memory write access to clients that only need archive capture.
 Keep the legacy launcher during transition and verify discovery, read-only denial, receipts and restart on a disposable installation before retiring a client registration.
+
+### Optional semantic coverage for long readable stories
+
+Rehearse the additive schema with `BRAIN_SCHEMA=brain_dev npm run recall:migrate` on an isolated sandbox.
+Use the existing authorized migration process before enabling this option elsewhere.
+Set `TBRAIN_STORY_PASSAGES=1` for an unscoped `node scripts/embed-sweep.mjs --limit 64 --max-seconds 30` run.
+Repeat until the global index status reports completion.
+The sweep fills ordinary vectors first.
+Each extra row slot covers one approved readable body and commits its offsets and vectors together.
+A source or receipt filter always excludes nodes.
+The trigger invalidates derived values on any title, raw or readable change.
+No archived evidence is copied into these fields.
+
+The byte threshold conservatively selects bodies that may exceed the character cap, including some shorter multilingual bodies.
+At most three excerpts sample the beginning, middle and end, each bounded to 384 UTF-16 code units or the configured model cap if smaller.
+Text search still covers intervening words.
+Existing head vectors stay usable, so unset the option to roll back without altering saved stories.
+Set the same option on the recall process to search those excerpts alongside the usual head vectors.
+The added search compares eligible windows directly, so latency and storage grow with the number of indexed long stories.
+The strongest window must clear the normal semantic threshold and outrank its own head to replace the usual preview.
+A matching excerpt includes `body_offset` in UTF-16 units, measured from the beginning of the readable body.
+Use `get_node` to inspect the full story before relying on a match.

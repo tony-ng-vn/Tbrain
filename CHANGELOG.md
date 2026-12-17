@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.0
+
+2026-12-16
+
+**Search**
+
+- Optionally index and return matching excerpts from the start, middle and end of a long approved story.
+
 ## v0.66.8
 
 2026-12-16
