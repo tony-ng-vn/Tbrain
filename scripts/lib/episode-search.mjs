@@ -52,7 +52,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent, contextual } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent, contextual, preview } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -102,18 +102,18 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
     ${blend ? blendRanks(adjacent) : ""}
     ${multiple ? messagePage(t, ranking, citationScore, deep, history) : `selected as materialized (
       select id,episode_id,score from ${ranking}
-      order by score desc,id limit $4 offset $5
+      order by score desc,id limit ${preview || "$4"} offset $5
     ), citations as (
       select distinct on (s.episode_id) s.episode_id,p.id
       from selected s join passages p on p.episode_id=s.episode_id
       join ${t.evidence} e on e.id=p.id
       where $10::text <> 'neutral'
       order by s.episode_id, ${citationScore} desc,p.id
-    ), page as materialized (
+    ), ${preview ? "shortlist" : "page"} as materialized (
       select coalesce(c.id,s.id) as id,${contextual ? "s.score as blend_score," : ""}
         -row_number() over (order by s.score desc,s.id) as score
       from selected s left join citations c using(episode_id)
-    )`}`;
+    )${preview ? ", page as materialized (select * from shortlist where score >= -$4::int)" : ""}`}`;
 }
 
 // Keep the original history gate. "How much" can also ask about time or

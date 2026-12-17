@@ -1704,11 +1704,11 @@ test("a decisive contextual winner can repeat without serving an unscored tail",
     assert.deepEqual(await run(1),first);
     assert.equal(rankings,2);
     const rest=await run(2,first.next_offset);
-    assert.equal(rankings,3);
+    assert.equal(rankings,2);
     assert.equal(calls,1);
     assert.equal(cache.size,1);
     assert.deepEqual((await run(3)).hits,[...first.hits,...rest.hits]);
-    assert.equal(rankings,3);
+    assert.equal(rankings,2);
     assert.equal(calls,1);
   } finally {await client.query("rollback");}
 });
@@ -1724,10 +1724,24 @@ test("deep blend expands after five and pages through twenty without replacing c
     saved.set(row.evidence_ids[2],row.evidence_ids);
   }
   const cache=new Map(),calls=[];
+  let rankings=0,omit=false,forceWinner=false;
+  const rereads=[];
+  const measured={query:async(...args)=>{
+    const result=await client.query(...args);
+    if (result.rows[0]?.blend_score!=null) {
+      rankings++;
+      if (forceWinner) result.rows[3].blend_score=100;
+    } else if (forceWinner) rereads.push(result.rows.length);
+    if (omit && result.rows.length===21 && !("blend_score" in result.rows[0])) {
+      result.rows.pop();
+      omit=false;
+    }
+    return result;
+  }};
   const run=(extra={},scorePassages=async(_,texts)=>{
     calls.push(texts);
     return texts.map((_,i)=>texts.length===10 && i===8 ? 1 : 0);
-  })=>searchArchive(client,"brain_dev",{
+  })=>searchArchive(measured,"brain_dev",{
     query:"quartz",mode:"blend",source_id:packet.source_id,limit:20,deep:true,...extra,
   },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages});
   const prior=await run({deep:false,limit:20,contextual:true,rerank:true});
@@ -1740,15 +1754,32 @@ test("deep blend expands after five and pages through twenty without replacing c
     const short=await run({limit:5});
     assert.deepEqual(short.hits,prior.hits.slice(0,5));
     assert.equal(calls.length,2);
+    const [base]=cache.values();
+    assert.equal(base.ids.length,11);
+    assert.equal(base.candidates.ids.length,21);
+    assert.ok(base.candidates.scores.every(Number.isFinite));
+    assert.doesNotMatch(JSON.stringify(base.candidates),/quartz|early|before|after|late/);
+    const afterShort=rankings;
     const all=await run();
+    assert.equal(rankings,afterShort);
     assert.equal(calls.length,5);
     assert.equal(calls[4][8].split("\n").length,3);
     assert.ok(!calls[4][8].includes("late"));
     assert.deepEqual(all.hits.slice(0,5),short.hits);
     assert.deepEqual(all.hits[5],blocked);
+    for (const stale of [true,false]) {
+      cache.clear();
+      await run({limit:5});
+      if (stale) cache.values().next().value.stamp="stale";
+      else omit=true;
+      const before=rankings;
+      assert.deepEqual(await run(),all);
+      assert.equal(omit,false);
+      assert.equal(rankings,before+1);
+    }
     // A fresh cache containing only the deep order also covers its prefix.
     cache.clear();
-    await run();
+    assert.deepEqual(await run(),all);
     const deepCalls=calls.length;
     assert.deepEqual(await run({limit:5}),short);
     assert.deepEqual((await run({limit:2,offset:3})).hits,short.hits.slice(3));
@@ -1765,8 +1796,11 @@ test("deep blend expands after five and pages through twenty without replacing c
     assert.equal(new Set(pages.map(h=>h.id)).size,23);
     assert.deepEqual(pages.slice(0,20),all.hits);
     assert.deepEqual((await run({offset:20,limit:3,deep:false})).hits,pages.slice(20));
+    await run({role:"user",limit:5});
+    const filtered=rankings;
     calls.length=0;
     await run({role:"user"});
+    assert.equal(rankings,filtered);
     assert.equal(calls.length,2);
     assert.ok(calls.flat().every(text=>text.startsWith("quartz") && !text.includes("\n")));
     for(const extra of [{mode:"hybrid"},{contextual:false},{rerank:false}])
@@ -1775,6 +1809,24 @@ test("deep blend expands after five and pages through twenty without replacing c
     let passes=0;
     await assert.rejects(run({},async(_,texts)=>++passes===3?[]:texts.map(()=>0)),{code:"unavailable"});
     assert.equal(cache.size,0);
+    await run({limit:5});
+    await assert.rejects(run({},async()=>[]),{code:"unavailable"});
+    assert.equal(cache.size,1);
+    assert.deepEqual(await run(),all);
+    // A decisive winner can be anywhere in the original window. Keep
+    // database order and the later scores across both expansions.
+    forceWinner=true;
+    cache.clear();
+    const expected=await run();
+    cache.clear();
+    const first=await run({limit:1});
+    const afterFirst=rankings;
+    assert.equal(cache.values().next().value.leaderOnly,true);
+    assert.deepEqual(first.hits,expected.hits.slice(0,1));
+    assert.deepEqual((await run({limit:5})).hits,expected.hits.slice(0,5));
+    assert.deepEqual(await run(),expected);
+    assert.deepEqual(rereads,[11,21]);
+    assert.equal(rankings,afterFirst);
   } finally {await client.query("rollback");}
 });
 

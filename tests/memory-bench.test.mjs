@@ -1534,6 +1534,21 @@ test("contextual follow-ups preserve the ranked prefix and avoid redundant datab
   }
 });
 
+test("expansion timings verify both reads and every position through twenty",async()=>{
+  const {prefixTimes,scaleTimes,balancedTimes}=await import("../experiments/memory-bench/compare-prefix.mjs");
+  const samples=load("expansion-times"),large=load("expansion-scale");
+  assert.deepEqual(prefixTimes(samples,true).map(r=>[r.limit,r.total.n,r.followUp.avoided]),[[1,216,142],[5,216,216]]);
+  for (const invalid of [{initialMs:[0,1]},{ranked:[1,1]},{ids:samples[1].ids.slice(0,5)}])
+    assert.throws(()=>prefixTimes(samples.with(1,{...samples[1],...invalid}),true));
+  assert.deepEqual(balancedTimes().map(r=>r.total.n),[56,56,56]);
+  assert.throws(()=>balancedTimes(large,large));
+  const repeat=load("expansion-repeat");
+  assert.deepEqual(large.map(r=>r.digest),repeat.map(r=>r.digest));
+  for (const run of [large,repeat]) assert.deepEqual(scaleTimes(run).map(r=>r.followUp.avoided),[28,28,28]);
+  for (const invalid of [{first:1},{digest:"a".repeat(64)},{ranked:[0,0]},{initialMs:[1]}])
+    assert.throws(()=>scaleTimes(large.with(0,{...large[0],...invalid})));
+});
+
 test("turn ingestion requires complete indexed archives and 120 attributable searches per run",async()=>{
   const {ingestSummary}=await import("../experiments/memory-bench/compare-ingest.mjs");
   const runs=load("turn-ingest");

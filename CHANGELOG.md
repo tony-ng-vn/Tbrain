@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.119.2
+
+2026-12-17
+
+**API**
+
+- Reuse candidate IDs and scores when expanding a local contextual winner or a short deep search on the same database snapshot.
+- Read the current citations and visible context again before scoring a wider page.
+
+**Docs**
+
+- Compare first requests, follow-ups and total time on LoCoMo and a ten-million-passage synthetic archive.
+
+---
+
 ## v0.119.1
 
 2026-12-17

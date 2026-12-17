@@ -577,7 +577,7 @@ It adds no extra text to the reply.
 
 With either contextual setting, `--limit 1` at offset zero skips a scoring pass if the largest possible remaining score change cannot alter the winner.
 The local MCP can reuse that winner for a repeated one-result request on the same database snapshot.
-Later pages still require a full ranking.
+The reader still scores the remaining candidates before returning a later position.
 See [measurements and tradeoffs](../experiments/memory-bench/combined.md) before paying for a second pass.
 
 ### Looking for more supporting conversations
@@ -597,7 +597,11 @@ It cannot be combined with an explicit false value for `contextual` or `rerank`.
 Keep `--deep` on when following `next_offset`.
 Pages entirely within the first five skip the extra pass.
 After a longer deep search, the local MCP can [reuse those first five results](../experiments/memory-bench/prefix.md) while the snapshot remains valid.
-A page reaching position six can cost more even if the preceding page was cached.
+In the other direction, a short deep request can save up to 21 candidate IDs and their database scores, including one lookahead.
+The local MCP can [expand that search](../experiments/memory-bench/expansion.md) without repeating the keyword and vector ranking.
+It rereads the required citations and any permitted neighbors, then applies the scoring passes for the requested depth.
+A stale snapshot, missing candidate or insufficient shortlist forces a fresh ranking.
+A page reaching position six still needs extra scoring.
 Use `--context` or `--focus` separately to return the surrounding messages when filters permit.
 See [deep blend measurements](../experiments/memory-bench/depth.md) for the effects on coverage and latency.
 
