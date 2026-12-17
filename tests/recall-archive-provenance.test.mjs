@@ -84,7 +84,7 @@ test("real development storage returns archive metadata through shared recall", 
   const client = database.client;
   try {
     const sourceId = randomUUID();
-    const sourceKey = randomUUID();
+    const sourceKey = "pottery-conversation";
     const token = `pottery${randomUUID().replaceAll("-", "")}`;
     await client.query("insert into brain_dev.sources(id,kind,label) values($1,'tbrain_recall_test',$2)", [sourceId, sourceId]);
     const packet = fixture({ source_id: sourceId, source_key: sourceKey });

@@ -63,3 +63,11 @@ test("redaction cannot silently change or collapse known source message identifi
   const a=fixture();a.messages[0].id="123-45-6789";a.messages[1].id="987-65-4321";
   assert.throws(()=>prepareTransfer(a),/identifier rejected/);
 });
+
+test("only typed UUIDs are exempt from sensitive-pattern filtering", () => {
+  // This synthetic v4 UUID starts with 16 digits that pass the card checksum.
+  // Use predictable text for source_key fixtures, which are free-form strings.
+  const id = "00000000-0000-4002-8aaa-aaaaaaaaaaaa";
+  assert.equal(prepareTransfer(fixture({ source_id: id })).bundle.source_id, id);
+  assert.throws(() => prepareTransfer(fixture({ source_key: id })), /sensitive transfer identity rejected/);
+});

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.59.1
+
+2026-12-16
+
+**Data**
+
+- Batch approved completion events and reuse the local date formatter for reminders.
+
 ## v0.59.0
 
 2026-12-16

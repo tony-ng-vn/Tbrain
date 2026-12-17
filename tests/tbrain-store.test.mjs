@@ -19,7 +19,8 @@ test("portable archive transactions in a disposable database", async t => {
   const { db, sql } = await sandbox(t);
   const client = db.client, schema = "brain_dev";
   const [{ id: source_id }] = await sql("insert into brain_dev.sources(kind,label) values ('test','archive') returning id");
-  const packet = () => fixture({ source_id, source_key: randomUUID() });
+  let serial = 0;
+  const packet = () => fixture({ source_id, source_key: `synthetic-day-${++serial}` });
   const save = p => importTransfer(client, schema, p, { authorized: true, allowedSourceIds: [source_id] });
   const read = (id, options) => readArchive(client, schema, { id, ...options });
   const records = p => sql("select id from brain_dev.archive_records where source_key=$1", p.source_key);

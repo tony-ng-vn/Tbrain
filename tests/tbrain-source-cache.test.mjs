@@ -83,7 +83,7 @@ test("resident source reads reuse text only after checking current storage", asy
     unavailable = false;
   });
   await t.test("provided source exports retain their exact text and provenance", async () => {
-    const packet = fixture({ source_id: source, source_key: randomUUID() });
+    const packet = fixture({ source_id: source });
     packet.coverage.kind = "source_export";
     packet.original = { text: original, media_type: "text/plain" };
     const receipt = await importTransfer(db.client, "brain_dev", packet, { authorized: true, allowedSourceIds: [source] });
