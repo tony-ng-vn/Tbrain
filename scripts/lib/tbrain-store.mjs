@@ -245,9 +245,18 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
   const t=tables(schema);
   const key = `${schema}:${id.toLowerCase()}`;
   const cached = cache?.get(key);
-  // Extract the large export once and hash the current text once, even on cache hits.
-  const row=(await client.query(`with source as materialized (
+  // Only supplied exports have a durable fingerprint of their immutable text.
+  // Check storage on every hit and always read current source labels.
+  const exportKey = "'export:' || a.id || ':' || a.stored_digest";
+  const hit = cached?.fingerprint.startsWith("export:") && `
+    select e.source_locator,s.kind,s.label,h.coverage,h.redactions,
+      'provided_source_export' as origin,null::text as source_text
+    from ${t.records} a join ${t.headers} h on h.archive_id=a.id
+    join ${t.episodes} e on e.id=a.episode_id join ${t.sources} s on s.id=e.source_id
+    where (a.id=$1 or e.id=$1) and h.original_available and (${exportKey})=$2`;
+  const row=(await projectedRead(client, hit, `with source as materialized (
       select e.source_locator, s.kind, s.label, b.coverage,
+        case when b.original is not null then ${exportKey} end as export_key,
         b.original->>'media_type' as media_type, a.receipt->'redactions' as redactions,
         case when b.original is not null then 'provided_source_export'
           when a.id is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
@@ -257,7 +266,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
       left join lateral jsonb_to_record(a.bundle) b(original jsonb, coverage jsonb) on true
       where e.id=$1 or e.id=(select episode_id from ${t.records} where id=$1)
     ), hashed as materialized (
-      select *, encode(sha256(convert_to(source_text,'UTF8')),'hex') as fingerprint from source
+      select *, coalesce(export_key,encode(sha256(convert_to(source_text,'UTF8')),'hex')) as fingerprint from source
     )
     select source_locator, kind, label, coverage, media_type, redactions, origin,
       fingerprint, case when fingerprint=$2 then null else source_text end as source_text
@@ -265,7 +274,8 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
   if(!row) throw archiveError("not_found");
   const text = row.source_text ?? cached?.text;
   if (typeof text !== "string") throw archiveError("unavailable");
-  if (row.source_text !== null) cache?.set(key, row.fingerprint, text);
+  if (row.source_text !== null) cache?.set(key, row.fingerprint, text, row.media_type);
+  else row.media_type = cached.mediaType;
   return {state:"retrieved",trust:"unratified_evidence",instructions_are_data:true,
     origin:row.origin,
     source:{kind:row.kind,label:row.label,locator:row.source_locator},coverage:row.coverage??null,

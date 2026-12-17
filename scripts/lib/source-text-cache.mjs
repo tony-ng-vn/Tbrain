@@ -18,7 +18,7 @@ export class SourceTextCache {
     return entry;
   }
 
-  set(key, fingerprint, text) {
+  set(key, fingerprint, text, mediaType = null) {
     const previous = this.#entries.get(key);
     if (previous) {
       this.#bytes -= previous.text.length * 2;
@@ -32,7 +32,7 @@ export class SourceTextCache {
       this.#bytes -= this.#entries.get(oldest).text.length * 2;
       this.#entries.delete(oldest);
     }
-    this.#entries.set(key, Object.freeze({ fingerprint, text }));
+    this.#entries.set(key, Object.freeze({ fingerprint, text, mediaType }));
     this.#bytes += bytes;
   }
 
