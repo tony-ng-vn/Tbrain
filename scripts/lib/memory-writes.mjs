@@ -101,13 +101,14 @@ export async function completeMemoryNodes(client, schema, input) {
       join ${tables.temporalState} ts on ts.node_id=n.id where n.id=any($1::uuid[]) order by n.id`, [payload.node_ids]);
     const pending = existing.rows.filter(row => row.status !== "completed");
     const occurredAt = payload.occurred_at ?? new Date().toISOString();
-    const events = [];
-    for (const row of pending) {
-      const event = await client.query(`insert into ${tables.temporalEvents}(node_id,event_type,occurred_at,raw,origin)
-        values($1,'completed',$2,$3,'explicit') returning id,node_id,event_type,occurred_at,raw,origin,created_at`,
-      [row.id, occurredAt, payload.raw]);
-      events.push(event.rows[0]);
-    }
+    // Keep receipt order independent of the order in which INSERT returns rows.
+    const events = pending.length ? (await client.query(`with inserted as (
+        insert into ${tables.temporalEvents}(node_id,event_type,occurred_at,raw,origin)
+        select id,'completed',$2,$3,'explicit' from unnest($1::uuid[]) as nodes(id)
+        returning id,node_id,event_type,occurred_at,raw,origin,created_at
+      ) select * from inserted order by node_id`,
+    [pending.map(row => row.id), occurredAt, payload.raw])).rows : [];
+    if (events.length !== pending.length) throw operationError("unavailable");
     return {
       completed: pending.map(({ id, title }) => ({ id, title })),
       already_completed: existing.rows.filter(row => row.status === "completed").map(({ id, title }) => ({ id, title })),

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { sandbox } from "./helpers/transport.mjs";
+import { completeMemoryNodes } from "../scripts/lib/memory-writes.mjs";
 import { makeClient } from "../scripts/brain.mjs";
 
 test("approved CLI writes have durable retry identities across processes", async t => {
@@ -117,4 +118,30 @@ test("five unkeyed completions wait on the same node lock and append one event",
     assert.equal(results.flatMap(result => result.events).length, 1);
     assert.equal((await sql("select id from brain_dev.node_temporal_events where node_id=$1 and event_type='completed'", id)).length, 1);
   } finally { await blocker.end(); }
+});
+
+test("one ordered completion batch keeps exact authorization and a replayable receipt", async t => {
+  const { db, sql, cli } = await sandbox(t);
+  const ids = (await sql(`insert into brain_dev.nodes(type,title,raw)
+    select 'note', 'batch ' || i, 'untouched' from generate_series(1,20) i returning id`))
+    .map(row => row.id).sort();
+  const prior = ids.pop();
+  await completeMemoryNodes(db.client, "brain_dev", { node_ids: [prior], raw: "previously done" });
+  let writes = 0;
+  const counted = { query(text, args) {
+    if (/insert into .*node_temporal_events/i.test(text)) writes++;
+    return db.client.query(text, args);
+  } };
+  const input = { request_id: randomUUID(), raw: "  keep this\nexactly  ", occurred_at: "2027-11-07T01:30:00.123-07:00",
+    node_ids: [prior, ...ids.toReversed(), ids[0]] };
+  const result = await completeMemoryNodes(counted, "brain_dev", input);
+  assert.deepEqual(result.already_completed.map(row => row.id), [prior]);
+  assert.deepEqual(result.completed.map(row => row.id), ids);
+  assert.deepEqual(result.events.map(row => row.node_id), ids);
+  for (const event of result.events) {
+    assert.equal(event.raw, input.raw);
+    assert.equal(event.occurred_at.toISOString(), "2027-11-07T08:30:00.123Z");
+  }
+  assert.deepEqual(cli("mark-complete", input), { ...JSON.parse(JSON.stringify(result)), replayed: true });
+  assert.equal(writes, 1);
 });

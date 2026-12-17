@@ -15,6 +15,8 @@ test("explicit future and same-day deadlines last through local end of day", () 
   assert.equal(result.origin, "derived");
   assert.equal(infer("goal", "Submit today", "Submit this by Aug 6 2026.").dueAt, "2026-08-07T06:59:59.999Z");
   assert.equal(formatLocalDate(due), "2027-08-05");
+  assert.equal(formatLocalDate(due, "UTC"), "2027-08-06");
+  assert.equal(formatLocalDate(due), "2027-08-05");
   assert.equal(normalizeTimestamp(due), due);
   assert.throws(() => normalizeTimestamp("next summer"), /ISO 8601/i);
 });
