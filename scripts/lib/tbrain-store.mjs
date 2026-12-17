@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { archiveScope, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
+import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -336,15 +336,16 @@ export const archiveSearchShape = {
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
-  wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
+  brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,brief,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
+  if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
@@ -410,7 +411,7 @@ function localRankingClient(client) {
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank}=options;
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false}=options;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -436,7 +437,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const withOpenings = wide && events && !role && !from && !until;
   const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
   const quantity = rerank && quantityQuestion(query,ranking[2],per_episode);
-  const depth = quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
+  const depth = brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
   const distances = reorder && events;
   const needOpeningFlag = reorder && multiple && (events || quantity==="amount");
@@ -469,7 +470,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -509,6 +510,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
     )${useOpening && !warm ? openingContext(t,depth) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+      ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       ${needOpeningFlag && !warm ? "e.start_offset=0 as is_opening," : ""}
       ${useOpening && !warm ? openingScores : ""}
@@ -534,22 +536,27 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const cold = !rows || rows.length!==ids.length;
   if (cold) ({ rows } = await read(false, params));
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
+  let firstPageSize = cold ? null : entry.firstPageSize;
   if (cold) {
     const version = rows[0]?.ranking_stamp;
-    if (reorder) {
+    if (brief && reorder) {
+      ({rows,firstPageSize}=briefPassages(rows,query));
+    } else if (reorder) {
       try {
         rows = await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
     if (cache && version && version.length <= 2048) {
       cache.delete(key);
-      cache.set(key, { stamp: version, ids: rows.map(r => r.id), ...(reorder && {complete:rows.length<take}) });
+      cache.set(key, { stamp: version, ids: rows.map(r => r.id), ...(reorder && {complete:rows.length<take}), ...(brief && reorder && {firstPageSize}) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }
     if (reorder) rows = rows.slice(offset);
   }
+  const pageLimit = brief && offset===0 && firstPageSize ? Math.min(firstPageSize,limit) : limit;
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
+    coverage:brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
+      : mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
       : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
@@ -559,8 +566,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
         : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen."),
-    next_offset:rows.length>limit?offset+limit:null,
-    hits:rows.slice(0,limit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+    next_offset:rows.length>pageLimit?offset+pageLimit:null,
+    hits:rows.slice(0,pageLimit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
       speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
       role:archiveEvidenceRole(r),

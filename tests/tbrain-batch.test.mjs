@@ -1291,3 +1291,47 @@ test("passage detail stops increasing at 24 distinct terms and ignores repeats",
   },{embedQuery:async()=>vector(0)});
   assert.deepEqual(result.hits.map(h=>h.id),[ids[2],ids[4],ids[0]]);
 });
+
+test("brief passages shorten only the first page and preserve every eligible citation",async t=>{
+  const {db,packet,options}=await setup(t,15);
+  const {client}=db;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  packet.messages.forEach((m,i)=>m.text=i===0?"quartz moved":i===2?"yes quartz":"quartz");
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  for (const [i,id] of ids.entries()) {
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+      [JSON.stringify(vector(i===0?0.2:i===2?0:1+i/20)),id]);
+  }
+  const cache=new Map();
+  const run=(extra={},saved=cache)=>searchArchive(client,"brain_dev",{
+    query:"quartz",mode:"passages",source_id:packet.source_id,brief:true,limit:10,...extra,
+  },{cache:saved,embedQuery:async()=>vector(0)});
+  const ranks=p=>p.hits.map(h=>h.id);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const original=await run({brief:false});
+    assert.equal(original.hits[0].id,ids[2]);
+    const first=await run();
+    assert.deepEqual(ranks(first),[ids[0],ids[2]]);
+    assert.equal(first.next_offset,2);
+    assert.deepEqual(await run({limit:1}),await run({limit:1},null));
+    assert.equal((await run({limit:1})).next_offset,1);
+    assert.deepEqual(await run(),first);
+    assert.deepEqual(await run({brief:false}),original);
+    const rest=await run({offset:first.next_offset,limit:13});
+    assert.equal(rest.next_offset,null);
+    assert.deepEqual(rest,await run({offset:2,limit:13},null));
+    const all=[...ranks(first),...ranks(rest)];
+    assert.deepEqual(new Set(all),new Set(ids));
+    assert.deepEqual(all.slice(10),ranks(await run({offset:10,brief:false})));
+    assert.deepEqual(ranks(await run({offset:9,limit:3})),all.slice(9,12));
+    assert.deepEqual(ranks(await run({offset:1,limit:3})),all.slice(1,4));
+    assert.ok((await run({role:"assistant"})).hits.every(h=>h.role==="assistant"));
+    assert.ok(!JSON.stringify([...cache.values()]).includes("quartz"));
+    await assert.rejects(run({mode:"hybrid"}),{code:"invalid"});
+  } finally { await client.query("rollback"); }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
+  assert.deepEqual(ranks(await run()),[ids[0]]);
+  await client.query("update brain_dev.evidence set embedding=null where id=$1",[ids[4]]);
+  assert.deepEqual(ranks(await run()),ranks(await run({brief:false})));
+});

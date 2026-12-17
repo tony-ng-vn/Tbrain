@@ -373,6 +373,21 @@ A speaker label can be misleading.
 Check attribution, later corrections and the surrounding messages before relying on a result.
 The same role, source and date filters apply.
 
+### A shorter first page
+
+Use `--mode passages --brief` or set `brief: true` with `mode: "passages"` in the local MCP reader.
+The limit is still a maximum.
+When the top results stand apart, the first page can end early.
+For a timeline, a comparison or anything that depends on corrections, follow `next_offset` with the same query, filters and brief option.
+Use the returned offset even when the first page contains only one message.
+Switching modes between pages can skip a citation or show it twice.
+
+Brief search can reorder the first ten matches without another model call.
+It gives extra weight to distinct terms and English phrases that can signal a change, and less to openings that sound like acknowledgments.
+A short confirmation can still be the best evidence.
+The rule leaves the usual order and page size alone when any keyword candidate lacks an embedding.
+Otherwise the same candidates remain available through pagination while the underlying records and search conditions stay the same.
+
 ## Searching more conversations
 
 If the first page misses part of a timeline or comparison, try `wide: true` in local hybrid search.
