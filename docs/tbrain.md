@@ -294,7 +294,13 @@ For example, this command allows up to three matching passages from any one epis
 node scripts/tbrain.mjs search "Which glazes did I try and which one cracked?" --mode episodes --per-episode 3 --limit 5
 ```
 
-The cap accepts integers from 1 through 5.
+The local CLI and local MCP accept caps from 1 through 12.
+Hosted search keeps its maximum of 5.
+For a longer local review, request `--per-episode 12` and follow the pages with the same settings.
+Each page still has at most 20 results.
+With a cap above five, the first 40 candidates under a cap of five take priority before the extra messages compete.
+If there were fewer than 40 candidates, extra messages can fill the available space and affect the local reranking.
+After position 40 a single conversation can take more slots and displace a match from another conversation.
 Extra keyword matches compete for space according to their strength and the episode rank.
 With local hybrid search, eligible indexed passages can also compete for extra slots, even when another message in the same episode matches by keyword.
 A message found both ways only counts once.

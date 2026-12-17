@@ -20,6 +20,7 @@ See [counts and timelines](events.md) for the effect of indexing later user mess
 
 See [shared discussions](discussions.md) for first-message accuracy, complete coverage at five and the remaining misses under both indexing budgets.
 See [count messages](count-messages.md) for opening reports and supporting-message coverage with multiple citations.
+See [deeper message retrieval](deep-messages.md) for the effect of raising the local per-conversation cap within fifty results.
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 
