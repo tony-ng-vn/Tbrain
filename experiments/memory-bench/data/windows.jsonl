@@ -1,0 +1,14 @@
+{"sample":"probes","group":"one","n":120,"checked":344,"faster":111,"bytes":[351431,243485],"p50":[2.948,2.883],"p95":[4.195,3.984]}
+{"sample":"probes","group":"focus","n":120,"checked":1199,"faster":120,"bytes":[5066239,2446624],"p50":[4.695,3.57],"p95":[6.215,4.776]}
+{"sample":"probes","group":"wide","n":120,"checked":21713,"faster":120,"bytes":[9154404,4283275],"p50":[6.841,3.381],"p95":[8.103,4.426]}
+{"sample":"additional","group":"one","n":360,"checked":1036,"faster":290,"bytes":[1040897,718504],"p50":[4.177,4.111],"p95":[6.035,5.952]}
+{"sample":"additional","group":"focus","n":360,"checked":3597,"faster":360,"bytes":[14139845,6606244],"p50":[5.809,4.694],"p95":[7.732,6.478]}
+{"sample":"additional","group":"wide","n":360,"checked":63493,"faster":360,"bytes":[25736547,11617512],"p50":[7.86,4.524],"p95":[9.579,6.214]}
+{"sample":"2000021-first","group":"scale-focus","n":40,"checked":400,"faster":40,"bytes":[1496165,630160],"p50":[2.339,1.928],"p95":[2.679,2.105]}
+{"sample":"2000021-first","group":"scale-wide","n":40,"checked":9741,"faster":40,"bytes":[2721070,1034295],"p50":[2.754,1.956],"p95":[2.954,2.241]}
+{"sample":"2000021-repeat","group":"scale-focus","n":40,"checked":400,"faster":40,"bytes":[1496165,630160],"p50":[2.295,1.838],"p95":[2.427,2.009]}
+{"sample":"2000021-repeat","group":"scale-wide","n":40,"checked":9741,"faster":40,"bytes":[2721070,1034295],"p50":[2.712,1.926],"p95":[2.834,2.105]}
+{"sample":"5000171-first","group":"scale-focus","n":40,"checked":400,"faster":20,"bytes":[1487669,658866],"p50":[4.487,2.202],"p95":[13.381,11.21]}
+{"sample":"5000171-first","group":"scale-wide","n":40,"checked":9654,"faster":22,"bytes":[2693755,1048544],"p50":[4.002,2.252],"p95":[7.913,6.489]}
+{"sample":"5000171-repeat","group":"scale-focus","n":40,"checked":400,"faster":40,"bytes":[1487669,658866],"p50":[2.29,1.845],"p95":[2.449,2.019]}
+{"sample":"5000171-repeat","group":"scale-wide","n":40,"checked":9654,"faster":40,"bytes":[2693755,1048544],"p50":[2.692,1.905],"p95":[2.776,2.074]}

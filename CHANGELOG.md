@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.145.1
+
+2026-12-17
+
+**Tools**
+
+- Speed up archive searches with nearby context by reading overlapping neighbors once per page.
+  Matches, citation details and pagination stay the same.
+
 ## v0.145.0
 
 2026-12-17
