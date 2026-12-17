@@ -124,3 +124,17 @@ test("hosted import requires an allowed source and valid packet before storage",
   assert.equal((await importPacket(null,{},config)).status,403);
   assert.equal((await importPacket(null,{source_id},config)).status,400);
 });
+
+test("only a dedicated agent key can enable explicitly approved writes", async () => {
+  const { remoteMcp } = await import("../lib/cloud-mcp.mjs");
+  for (const [grant,enabled] of [[{},false],[{memory_write:true,client_id:"chatgpt"},false],[{memory_write:true,client_id:null},true]]) {
+    const pool = {query:async()=>({rows:[grant]})};
+    const response = await remoteMcp(new Request(env.TBRAIN_ORIGIN+"/api/mcp",{
+      method:"POST",headers:{Authorization:"Bearer "+"b".repeat(43),"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
+    }),pool,env);
+    const names=(await response.json()).result.tools.map(tool=>tool.name);
+    for (const name of ["remember","mark_complete"]) assert.equal(names.includes(name),enabled);
+    assert.ok(!names.includes("archive_day"));
+  }
+});

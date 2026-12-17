@@ -94,7 +94,10 @@ export async function completeMemoryNodes(client, schema, input) {
   const payload = { ...parsed, node_ids: [...new Set(parsed.node_ids)].sort() };
   const tables = schemaTables(schema);
   return executeWrite(client, schema, request_id, "mark-complete", payload, async () => {
-    const locked = await client.query(`select id from ${tables.nodes} where id=any($1::uuid[]) order by id for update`, [payload.node_ids]);
+    const lockSql = process.env.TBRAIN_ORIGIN && schema === "public"
+      ? "select id from tbrain_access.lock_nodes($1::uuid[])"
+      : `select id from ${tables.nodes} where id=any($1::uuid[]) order by id for update`;
+    const locked = await client.query(lockSql, [payload.node_ids]);
     if (locked.rowCount !== payload.node_ids.length) throw operationError("not_found");
     // A separate statement sees events committed while this call waited for a lock.
     const existing = await client.query(`select n.id,n.title,ts.status from ${tables.nodes} n

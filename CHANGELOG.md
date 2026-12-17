@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.2
+
+2026-12-16
+
+**API**
+
+- Preserve approved memory saves and completions on explicitly enabled agent keys. OAuth connections remain read only.
+
 ## v0.70.1
 
 2026-12-16
