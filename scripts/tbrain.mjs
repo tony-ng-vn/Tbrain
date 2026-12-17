@@ -14,7 +14,7 @@ function parseArgs(args) {
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
-    search: ["mode", "per-episode", "rerank", "wide", "brief", "contextual", "context", "from", "until", "source-id", "role", "offset", "limit"],
+    search: ["mode", "per-episode", "rerank", "wide", "brief", "contextual", "context", "focus", "from", "until", "source-id", "role", "offset", "limit"],
     read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],
     evidence: ["context", "text-offset", "text-limit"], import: ["authorize"],
   };
@@ -34,7 +34,7 @@ function parseArgs(args) {
     if (name === "authorize" || name === "rerank" || name === "wide" || name === "brief" || name === "contextual") { options[key] = true; continue; }
     const input = rest[++i];
     if (input === undefined || input.startsWith("--")) throw archiveError("invalid");
-    options[key] = ["per_episode", "offset", "limit", "context", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
+    options[key] = ["per_episode", "offset", "limit", "context", "focus", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
   if (command === "search") {
     archiveSearchOptions(z.object(localArchiveSearchShape).parse({ query: value, ...options }));

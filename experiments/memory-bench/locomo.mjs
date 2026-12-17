@@ -78,20 +78,61 @@ async function windows(client,known,index,conversation,qa) {
   }
 }
 
+// Query each budget independently. Store signed positions in increasing
+// budget tiers so the offline scorer can reconstruct each selected set.
+async function measureFocus(client,known,index,q,question,conversation) {
+  const hits=[];
+  for (const focus of [2,4,12]) {
+    const page=await searchArchive(client,"brain_dev",{mode:"blend",contextual:true,query:question,limit:5,focus});
+    assert.equal(page.hits.length,5);
+    for (const [rank,hit] of page.hits.entries()) {
+      const {i,j,text}=known.get(hit.id);
+      assert.equal(text,hit.text);
+      const size=conversation["session_"+i].length;
+      const available=Math.min(12,j)+Math.min(12,size-j-1);
+      const neighbors=[...hit.before,...hit.after];
+      assert.equal(neighbors.length,Math.min(available,focus));
+      assert.equal(hit.omitted_neighbors,available-neighbors.length);
+      const positions=neighbors.map((v,k)=>{
+        const source=known.get(v.id);
+        assert.equal(v.read.arguments.id,source.id);
+        assert.equal(v.text,source.text);
+        assert.equal(v.speaker,source.speaker);
+        assert.equal(v.episode_id,hit.episode_id);
+        assert.equal(source.i,i);
+        assert.equal(v.relative_position,source.j-j);
+        assert.ok(k<hit.before.length ? source.j<j : source.j>j);
+        return v.relative_position;
+      });
+      assert.deepEqual(positions,[...new Set(positions)].sort((a,b)=>a-b));
+      if (focus===2) hits.push([i,j,positions]);
+      else {
+        const [session,anchor,previous]=hits[rank];
+        assert.deepEqual([session,anchor],[i,j]);
+        assert.ok(previous.every(p=>positions.includes(p)));
+        previous.push(...positions.filter(p=>!previous.includes(p)));
+      }
+    }
+  }
+  console.log(JSON.stringify({index,q,hits}));
+}
+
 // Time the database and response assembly on the same plain blend ranking.
 // Rotate the four arms. The fourth performs separate context reads.
 async function timeWindows(client,known,index,q,question,position) {
   const vector=await embedQueryCached(question.trim());
   const ms=[],bytes=[],ids=[],counts=[];
   const calls=[0,0,0,0];
+  const focused=flag==="--time-focus";
+  const arms=focused ? [{context:1},{focus:2},{focus:4},{context:12}] : [{},{context:2},{context:12},{}];
   for (let step=0;step<4;step++) {
     const arm=(position/9+step)%4;
     const db={query(...args){ calls[arm]++;return client.query(...args); }};
     const start=performance.now();
     const page=await searchArchive(db,"brain_dev",{
-      mode:"blend",query:question,limit:5,context:[0,2,12,0][arm],
+      mode:"blend",query:question,limit:5,...arms[arm],
     },{embedQuery:async()=>vector});
-    if (arm===3) for (const hit of page.hits) {
+    if (!focused && arm===3) for (const hit of page.hits) {
       const {before,after}=await readEvidence(db,"brain_dev",{id:hit.id,context:2});
       Object.assign(hit,{before,after});
     }
@@ -104,7 +145,7 @@ async function timeWindows(client,known,index,q,question,position) {
     }));
   }
   for (const arm of [1,2,3]) assert.deepEqual(ids[arm],ids[0]);
-  assert.deepEqual(counts[1],counts[3]);
+  if (!focused) assert.deepEqual(counts[1],counts[3]);
   const turns=counts.map(sets=>sets.flat().length+ids[0].length);
   console.log(JSON.stringify({index,q,position,ms,bytes,turns,calls}));
 }
@@ -138,8 +179,8 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--windows","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
-  "Supply the LoCoMo file and optionally --contextual, --windows, --time-windows, --time-contextual [previous checkout] or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout] or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
 const previous=flag==="--time-contextual" && control
   ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
@@ -162,7 +203,12 @@ try {
         continue;
       }
       for (const [q,{question,evidence,category}] of qa.entries()) {
-        if (flag==="--time-windows") {
+        if (flag==="--focus") {
+          await measureFocus(client,known,index,q,question,conversation);
+          n++;
+          continue;
+        }
+        if (flag==="--time-windows" || flag==="--time-focus") {
           if (n%9===0) await timeWindows(client,known,index,q,question,n);
           n++;
           continue;
@@ -206,5 +252,5 @@ try {
       }
     } finally { await client.query("rollback"); }
   }
-  assert.equal(n,["--windows","--time-windows"].includes(flag)?1986:1978);
+  assert.equal(n,["--windows","--focus","--time-focus","--time-windows"].includes(flag)?1986:1978);
 } finally { await close(); }

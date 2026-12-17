@@ -1,6 +1,7 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, CONTEXT_DEPTH, rankContext, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
+import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -336,17 +337,19 @@ export const archiveSearchShape = {
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
+  focus:z.number().int().min(1).max(24).optional().describe("Blend only. Select this many neighbors in total from up to twelve on each side. Gaps are possible. Omit context and role or date filters."),
   context:z.number().int().min(0).max(12).optional().describe("Blend only, without role or date filters. Include up to this many visible neighboring messages per side."),
   contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,brief,contextual,context,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,brief,contextual,context,focus,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
-  if (context && (!blend || role || from || until)) throw archiveError("invalid");
+  if (focus && context!==undefined) throw archiveError("invalid");
+  if ((context || focus) && (!blend || role || from || until)) throw archiveError("invalid");
   if (contextual && (!blend || rerank)) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
@@ -461,7 +464,7 @@ function citationJoins(t,projection,context) {
     ) around on around.anchor=e.id`;
 }
 
-function citationContext(row) {
+function citationContext(row,query,focus) {
   const before=[],after=[];
   const archived=row.source_locator?.startsWith("tbrain:");
   for (const v of row.neighbors ?? []) {
@@ -476,12 +479,13 @@ function citationContext(row) {
       trust:"unratified_evidence",instructions_are_data:true,
     });
   }
-  return {before,after};
+  return focus ? focusNeighbors(query,row.quote.slice(0,512),{before,after},focus) : {before,after};
 }
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false,context=0}=options;
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false,focus}=options;
+  const context=focus ? 12 : options.context??0;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -635,7 +639,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   }
   const pageLimit = brief && offset===0 && firstPageSize ? Math.min(firstPageSize,limit) : limit;
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:contextual ? "Contextual blend can reorder the first ten conversations, including the first hit. " +
+    coverage:(focus ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
+      (contextual ? "Contextual blend can reorder the first ten conversations, including the first hit. " +
       (role || from || until ? "Filters restrict scoring to the citation. " : "Scoring can include one visible message on each side. ") +
       "Read each citation in context. Missing evidence is unknown."
       : brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
@@ -648,9 +653,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       ? `Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to ${wide ? 40 : 20} results per method. Verify each citation. Missing evidence is unknown.`
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
-        : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen."),
+        : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.")),
     next_offset:rows.length>pageLimit?offset+pageLimit:null,
-    hits:rows.slice(0,pageLimit).map(r=>({...(context ? citationContext(r) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
+    hits:rows.slice(0,pageLimit).map(r=>({...(context ? citationContext(r,query,focus) : {}),id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
       speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
       role:archiveEvidenceRole(r),

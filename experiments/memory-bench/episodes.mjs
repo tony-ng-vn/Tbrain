@@ -12,6 +12,37 @@ function uuid(label) {
   return [hex.slice(0,8),hex.slice(8,12),"4"+hex.slice(13,16),"8"+hex.slice(17,20),hex.slice(20,32)].join("-");
 }
 
+// The complete context supplies a distance-only control for exactly the
+// same number of neighbors. Some source turns can be empty or truncated.
+async function measureFocus(client,row,byId) {
+  const input={mode:"blend",contextual:true,query:row.question,limit:5};
+  const wide=await searchArchive(client,"brain_dev",{...input,context:12});
+  const small=await searchArchive(client,"brain_dev",{...input,focus:4});
+  assert.equal(wide.hits.length,small.hits.length);
+  const hits=wide.hits.map(({before,after,...anchor},i)=>{
+    const {before:left,after:right,omitted_neighbors,...hit}=small.hits[i];
+    assert.deepEqual(hit,anchor);
+    const source=byId.get(hit.id);
+    assert.equal(hit.text,source.content.slice(0,4000));
+    const group=[...before,anchor,...after];
+    const selected=[...left,...right].map(({relative_position,...v})=>{
+      assert.deepEqual(v,group[before.length+relative_position]);
+      return relative_position;
+    });
+    assert.equal(selected.length+omitted_neighbors,group.length-1);
+    const ordinals=group.map(v=>{
+      const p=byId.get(v.id);
+      assert.equal(v.episode_id,source.episode);
+      assert.equal(p.i,source.i);
+      if (v.id!==anchor.id) assert.equal(v.text,Array.from(p.content).slice(0,512).join(""));
+      assert.equal(v.read.arguments.id,p.id);
+      return p.ordinal;
+    });
+    return [source.i,before.length,ordinals,selected,group.flatMap((v,j)=>v.text_truncated?[j]:[])];
+  });
+  return {id:row.question_id,hits};
+}
+
 const bytes = readFileSync(process.argv[2]);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
@@ -31,6 +62,8 @@ const multiple = !sessionsOnly && (process.argv.includes("--multiple") || per_ep
 const turnsOnly = sessionsOnly || multiple || process.argv.includes("--turns");
 const stdio = process.argv.includes("--stdio");
 if (stdio) assert.deepEqual(process.argv.slice(3),["--stdio"]);
+const focus = process.argv.includes("--focus");
+if (focus) assert.deepEqual(process.argv.slice(3),["--all-users","--focus"]);
 const contextual = process.argv.includes("--contextual");
 const blend = contextual || process.argv.includes("--blend");
 const wide = blend || process.argv.includes("--wide");
@@ -81,6 +114,10 @@ try {
         from jsonb_to_recordset($1) h(id uuid,episode uuid,pos int,stop int,content text,speaker text,embedding text)`,
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
+      if (focus) {
+        console.log(JSON.stringify(await measureFocus(client,row,byId)));
+        continue;
+      }
       if (wide) {
         const { measureWide } = await import("./wide.mjs");
         console.log(JSON.stringify(await measureWide(client,row,byId,blend,contextual)));

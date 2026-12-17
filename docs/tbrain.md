@@ -487,6 +487,29 @@ A page of five hits with context 12 can include up to 125 messages.
 Start with context 2 and expand only when the question needs it.
 See [the LoCoMo measurements](../experiments/memory-bench/windows.md) for the coverage and response size tradeoff.
 
+### Choosing a few relevant neighbors
+
+Use `--focus N` when the answer may be a few turns away and you want a smaller response.
+
+```sh
+node scripts/tbrain.mjs search "Which trail did Alice take?" --mode blend --contextual --focus 2 --limit 3
+```
+
+In local MCP set `focus: 2` on `search_archive` in blend mode.
+Each result keeps its primary citation and up to two other messages in total.
+The reader considers up to twelve visible neighbors on each side and stops at redacted or sender-deleted messages.
+Choose a cap from 1 to 24.
+Omit `context`, role and date filters.
+The ranking of conversations and continuation offsets stay the same.
+
+The selected messages appear in source order with possible gaps.
+A `relative_position` of -2 means two passages before the citation and 1 means the next passage.
+`omitted_neighbors` counts visible candidates skipped within the inspected range.
+It says nothing about earlier or later history beyond that range.
+A skipped turn could contain a correction.
+Use `--context` instead when continuity matters, and follow the original read instructions before quoting.
+See [focused context measurements](../experiments/memory-bench/focus.md) for the coverage and response sizes.
+
 ## Reranking local hybrid results
 
 When the first results are on topic but the answer is hard to find, try `rerank: true` in local hybrid search.
