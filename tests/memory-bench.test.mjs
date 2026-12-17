@@ -142,3 +142,28 @@ test("hybrid extra citations are compared with identical limits, labels and firs
   bad[0].supporting.pop();
   assert.throws(()=>compareNeighbors(bad,3));
 });
+
+test("local reranking changes only the order of the original twenty passages", async () => {
+  const { compareRerank } = await import("../experiments/memory-bench/compare-rerank.mjs");
+  const baseline = load("neighbors-5");
+  const [overall,,reserved] = compareRerank(load("rerank"));
+  assert.deepEqual([overall.after,overall.gains,overall.losses,overall.readbacks],[365,43,4,22879]);
+  assert.deepEqual([reserved.before,reserved.after,reserved.losses],[159,182,1]);
+  const [identity] = compareRerank(baseline);
+  assert.equal(identity.before,326);
+  assert.equal(identity.ceiling,414);
+  assert.equal(identity.gains+identity.losses,0);
+  for (const change of [
+    row=>row.supporting.pop(),
+    row=>row.citations.reverse(),
+    row=>row.citations[1]=row.citations[2],
+    row=>row.citations.push([100,2]),
+    row=>[row.citations[19],row.citations[20]]=[row.citations[20],row.citations[19]],
+  ]) {
+    const subset = [...baseline];
+    const i = subset.findIndex(r=>r.citations.length>20);
+    subset[i] = structuredClone(subset[i]);
+    change(subset[i]);
+    assert.throws(()=>compareRerank(subset));
+  }
+});

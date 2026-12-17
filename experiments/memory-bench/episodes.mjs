@@ -17,7 +17,8 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
-const per_episode = process.argv.includes("--five") ? 5 : 3;
+const rerank = process.argv.includes("--rerank");
+const per_episode = rerank || process.argv.includes("--five") ? 5 : 3;
 const multiple = process.argv.includes("--multiple") || per_episode===5;
 const turnsOnly = multiple || process.argv.includes("--turns");
 const hybrid = turnsOnly || process.argv.includes("--hybrid");
@@ -70,9 +71,9 @@ try {
         do {
           const limit = Math.min(20,depth-order.length);
           const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset,
-            ...(multiple ? {per_episode} : {})});
+            ...(multiple ? {per_episode,rerank} : {})});
           if (multiple && offset===0) {
-            const five = await searchArchive(client,"brain_dev",{query,mode,limit:5,per_episode});
+            const five = await searchArchive(client,"brain_dev",{query,mode,limit:5,per_episode,rerank});
             assert.deepEqual(five.hits,page.hits.slice(0,5));
           }
           for (const hit of page.hits) {
