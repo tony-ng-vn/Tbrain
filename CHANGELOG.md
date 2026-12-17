@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.113.2
+
+2026-12-17
+
+**API**
+
+- Send local archive search vectors to PostgreSQL as 3,076-byte binary parameters and hash the same bytes for cached rankings.
+- Reject query vectors that cannot be represented as finite float32 values or have no nonzero components.
+
+**Tools**
+
+- Compare parameter sizes, first reads and repeated searches against the previous text format.
+
+---
+
 ## v0.113.1
 
 2026-12-17

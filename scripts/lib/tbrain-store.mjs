@@ -491,6 +491,27 @@ function citationContext(row,query,focus) {
   return focus ? focusNeighbors(query,row.quote.slice(0,512),{before,after},focus) : {before,after};
 }
 
+// node-postgres sends a Buffer as a binary bind parameter. pgvector
+// expects the dimension, a reserved zero word, then big-endian float32s.
+// Validate after narrowing too, before a zero or overflow can reach SQL.
+function queryVectorBytes(vector) {
+  if (vector.length !== EMBEDDING_DIM) throw archiveError("unavailable");
+  const bytes=Buffer.alloc(4+4*EMBEDDING_DIM);
+  bytes.writeUInt16BE(EMBEDDING_DIM);
+  let nonzero=false;
+  for (let i=0;i<EMBEDDING_DIM;i++) {
+    const value=vector[i];
+    // Both signed zeros were encoded as 0 in the text representation.
+    if (value===0) continue;
+    const component=typeof value==="number" ? Math.fround(value) : NaN;
+    if (!Number.isFinite(component) || component===0) throw archiveError("unavailable");
+    nonzero=true;
+    bytes.writeFloatBE(component,4+4*i);
+  }
+  if (!nonzero) throw archiveError("unavailable");
+  return bytes;
+}
+
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
   const {query,from,until,limit,offset,source_id,role,mode,per_episode,deep=false,rerank=deep,brief=false,contextual=deep,focus}=options;
@@ -537,11 +558,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
-      const vector = await embedQuery(query);
-      if (vector.length !== EMBEDDING_DIM || !vector.every(Number.isFinite) || !vector.some(Boolean)) {
-        throw archiveError("unavailable");
-      }
-      params.push(JSON.stringify(Array.from(vector)));
+      params.push(queryVectorBytes(await embedQuery(query)));
     } catch { throw archiveError("unavailable"); }
   }
   if (multiple) params.push(per_episode);
@@ -556,8 +573,19 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Reranked reads start at zero. Requests that can promote beyond
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
-  const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,expand,reorder ? query : null])).digest("hex");
+  // Hash the fixed-length wire bytes directly. JSON would expand each
+  // Buffer into an array of thousands of decimal byte values.
+  let key;
+  if (cache) {
+    const identity=params.slice();
+    if (reorder) identity[3]=null;
+    const hash=createHash("sha256");
+    if (hybrid) {
+      hash.update(identity[10]);
+      identity[10]=null;
+    }
+    key=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,expand,reorder ? query : null])).digest("hex");
+  }
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit

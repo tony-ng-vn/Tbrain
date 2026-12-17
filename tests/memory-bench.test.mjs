@@ -1424,3 +1424,19 @@ test("thread timing comparisons require eight ordered runs with identical citati
   assert.throws(()=>spinSummary(times.toReversed()));
   assert.throws(()=>spinSummary(times.with(0,times[0].slice(0,-1))));
 });
+
+test("vector transport measurements require matching citations, opposite order and complete timings",async()=>{
+  const {vectorSummary}=await import("../experiments/memory-bench/compare-vector.mjs");
+  const forward=load("vector-wire"),reverse=load("vector-wire-reversed");
+  const stats=vectorSummary(forward,reverse);
+  assert.equal(stats.length,2);
+  for (const row of stats) {
+    assert.equal(row.binaryBytes,3076);
+    assert.ok(row.textBytes>5*row.binaryBytes);
+  }
+  assert.throws(()=>vectorSummary(forward,forward));
+  assert.throws(()=>vectorSummary(forward.slice(1),reverse));
+  for (const change of [{ids:[]},{bytes:[16211,3075]},{ms:[[1,2],[2,0]]},{ms:[[1,2]]}]) {
+    assert.throws(()=>vectorSummary(forward.with(0,{...forward[0],...change}),reverse));
+  }
+});

@@ -6,6 +6,7 @@ There are 542 external result rows, including variants and controls, with 9,128 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [binary query vectors](vector-wire.md) for parameter sizes and paired timings on fresh and repeated passage searches.
 See [local inference timing](spin.md) for repeated q8 search costs with fixed citations at two and six embedding threads.
 See [optional brief reranking](brief-rerank.md) for first-hit coverage, local scoring cost and checks on generic speaker labels.
 See [named speakers](named.md) for first hits, context size and evidence after continuing across all ten timestamped LoCoMo histories.
