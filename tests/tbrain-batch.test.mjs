@@ -15,7 +15,7 @@ async function setup(t, count) {
   return { db, packet, options: { authorized: true, allowedSourceIds: [source.id] } };
 }
 
-test("500 portable archive messages commit and read back with fewer than 20 database calls", async t => {
+test("500 portable archive messages commit with at most eight database calls", async t => {
   const { db, packet, options } = await setup(t, 500);
   let calls = 0;
   const measured = { query: (...args) => { calls++; return db.client.query(...args); } };
@@ -36,7 +36,7 @@ test("500 portable archive messages commit and read back with fewer than 20 data
   assert.deepEqual(read.messages.map(message => message.evidence_id), saved.evidence_ids.slice(490));
   assert.equal((await readReceipt(db.client, "brain_dev", saved.id)).digest, saved.digest);
   assert.equal((await importTransfer(db.client, "brain_dev", packet, options)).id, saved.id);
-  assert.ok(calls < 20, `archive used ${calls} database round trips`);
+  assert.ok(calls <= 8, `archive used ${calls} database round trips`);
 });
 
 test("archive association failure rolls back every earlier evidence batch and receipt", async t => {
