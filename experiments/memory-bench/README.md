@@ -6,6 +6,7 @@ There are 606 external result rows, including variants and controls, with 9,440 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [episode follow-ups](episode-scope.md) for paired timings of two searches and a citation read on ten million passages.
 See [model-free exact search](exact.md) for ten-million-passage lookups and citation checks.
 See [sharing work across context windows](views.md) for paired timings with two extra workers.
 See [repeated matches within a conversation](repeated.md) for the latest deep search comparison with MemPalace and Hebb Mind.

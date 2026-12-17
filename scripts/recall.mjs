@@ -40,7 +40,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { projectedRead, completeCounts } from "./lib/read-projection.mjs";
 import { schemaTables, makeClient } from "./brain.mjs";
-import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
+import { NODE_EMBEDDING_CONFIG } from "./lib/embedding-config.mjs";
+import { modelFree, optionalQueryVector } from "./lib/runtime-profile.mjs";
 import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
 import { retrievalDefaults as cfg } from "./lib/retrieval/config.mjs";
 import { STOPWORDS, tokenize, stem } from "./lib/retrieval/text.mjs";
@@ -180,7 +181,8 @@ async function loadQueryVocab(client, tables, question) {
     const probe = totals => `with totals as (${totals})
        select t as term, totals.n as total,
               (select count(*) from (
-                 select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
+                 select 1 from ${tables.evidence} v where v.fts @@ plainto_tsquery('english', t)
+                   and v.sender_deleted_at is null and v.redaction_reason is null limit ${DF_PROBE_CAP}
                ) ev)
             + (select count(*) from (
                  select 1 from ${tables.nodes} nd where nd.fts @@ plainto_tsquery('english', t) limit ${DF_PROBE_CAP}
@@ -316,7 +318,8 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     : "false";
   const dateClause = dateFilterSql(occurredAt, ctx, p);
   const conversationClause = isEvidence
-    ? ` and not (s.kind in ('claude_code_session','codex_session') and left(v.quote, 500) ~ ${p.bind(observationEnvelopePattern)})`
+    ? ` and v.sender_deleted_at is null and v.redaction_reason is null
+        and not (s.kind in ('claude_code_session','codex_session') and left(v.quote, 500) ~ ${p.bind(observationEnvelopePattern)})`
     : "";
   let scopeClause = "";
   if (isEvidence && ctx.scope.source_id) scopeClause += ` and e.source_id=${p.bind(ctx.scope.source_id)}::uuid`;
@@ -1155,7 +1158,8 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
               join ${tables.evidence} v on v.id=cm.evidence_id
               join ${tables.episodes} e on e.id=v.episode_id
               join ${tables.sources} s on s.id=e.source_id
-              where e.source_id=a.source_id${role}${dateFilterSql(date, ctx, p)}
+              where v.sender_deleted_at is null and v.redaction_reason is null
+                and e.source_id=a.source_id${role}${dateFilterSql(date, ctx, p)}
                 and not (s.kind in ('claude_code_session','codex_session') and left(v.quote,500) ~ ${p.bind(observationEnvelopePattern)})
               order by child.id,cm.ordinal limit ${MAX_HITS + 1}) as correction_ids
         ) links
@@ -1184,7 +1188,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
  * CLI's job alone, never this function's.
  */
 export async function recall(question, options = {}) {
-  const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = embedQueryCached } = options;
+  const { client, schema = process.env.BRAIN_SCHEMA || "public", embedQuery = optionalQueryVector } = options;
   const scope = parseRecallScope(options);
   // Only fixture tests with their own sandbox client may inspect the ranker.
   const inspect = schema === "brain_dev" && process.env.NODE_TEST_CONTEXT ? options.inspectRanking : undefined;
@@ -1257,7 +1261,7 @@ async function main() {
   } finally {
     // The one place the model is torn down. A resident caller keeps it loaded
     // for the next question; this process is about to exit anyway.
-    await disposeEmbeddingModel();
+    if (!modelFree) await (await import("./lib/embeddings.mjs")).disposeEmbeddingModel();
   }
 }
 

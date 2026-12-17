@@ -1,6 +1,6 @@
 // One bounded set of readable excerpts per approved node. Store UTF-16 offsets
 // so a client can use body.slice(start, end) without converting code points.
-import { EMBED_CHAR_CAP, NODE_EMBEDDING_CONFIG, WEIGHTS_DTYPE } from "./embeddings.mjs";
+import { EMBED_CHAR_CAP, NODE_EMBEDDING_CONFIG, WEIGHTS_DTYPE } from "./embedding-config.mjs";
 
 const width = Math.min(384, EMBED_CHAR_CAP);
 export const STORY_PROFILE = NODE_EMBEDDING_CONFIG + ":body-three-v1:" + width;

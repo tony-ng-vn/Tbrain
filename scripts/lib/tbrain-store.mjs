@@ -1,5 +1,5 @@
-import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, WIDE_BRIEF_DEPTH, rerankArchive, rerankBrief } from "./archive-rerank.mjs";
+import { EMBEDDING_DIM } from "./embedding-config.mjs";
+import { modelFree, optionalQueryVector } from "./runtime-profile.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
@@ -338,6 +338,7 @@ export const archiveSearchShape = {
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
+    episode_id: z.guid().optional().describe("Literal, exact or episodes only. Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
@@ -352,10 +353,11 @@ export const localArchiveSearchShape = {
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,brief,deep,contextual,context,focus,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,episode_id,brief,deep,contextual,context,focus,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
+  if (episode_id && hybrid) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (!blend || role || from || until)) throw archiveError("invalid");
   if (deep && (!blend || contextual===false || rerank===false)) throw archiveError("invalid");
@@ -519,9 +521,23 @@ function queryVectorBytes(vector) {
   return bytes;
 }
 
-export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
-  const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,deep=false,rerank=deep,brief=false,contextual=deep,focus}=options;
+// Keep a broad follow-up term off the archive-wide text indexes. Only
+// project the columns needed for this search, never vectors or neighbors.
+// The placeholder number comes from params.push, never the supplied ID.
+function oneEpisode(t,slot,exact) {
+  const prefix=`episode_passages as materialized (
+    select id,episode_id,speaker,occurred_at,sender_deleted_at,redaction_reason,${exact ? "quote" : "fts"}
+    from ${t.evidence}
+    where episode_id=$${slot}::uuid
+      and ($6::uuid is null or exists(
+        select 1 from ${t.episodes} where id=$${slot} and source_id=$6))
+  ), `;
+  return {prefix,scan:read=>read("episode_passages","")};
+}
+
+export async function searchArchive(client, schema, input, { cache = null, embedQuery = optionalQueryVector, scorePassages, exclusive=false } = {}) {
+  const options=(modelFree ? z.strictObject(archiveSearchShape) : z.object(localArchiveSearchShape)).parse(input);
+  const {query,from,until,limit,offset,source_id,episode_id,role,mode,per_episode,deep=false,rerank=deep,brief=false,contextual=deep,focus}=options;
   const context=focus ? 12 : options.context??0;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
@@ -540,6 +556,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
+  const { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion,
+    QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, WIDE_BRIEF_DEPTH, rerankArchive, rerankBrief
+  } = brief || contextual || rerank ? await import("./archive-rerank.mjs") : {};
   const events = rerank && !brief && !contextual && eventQuestion(query,ranking[2]);
   // This preference outlives the model window. Keep it in the cache key
   // even when stop-word removal leaves the same terms and intent.
@@ -569,7 +588,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const repeated = deep && reorder && (expand || !!preview);
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   // Escape LIKE metacharacters even when the query itself is code.
-  if (exact) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
+  if (exact && !episode_id) params.push("%"+query.replace(/[!%_]/g,"!$&")+"%");
   if (ranking) params.push(...ranking);
   if (hybrid) {
     try {
@@ -577,6 +596,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     } catch { throw archiveError("unavailable"); }
   }
   if (multiple) params.push(per_episode);
+  const episodeSlot=episode_id ? params.push(episode_id) : null;
   // Only an exclusively checked-out idle connection guarantees a fresh
   // read with no prior writes. Unknown or caller-owned transactions keep
   // their settings. Avoid extra round trips to remote databases.
@@ -626,9 +646,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const stamp = cache && rankingStamp(t,freshRead);
   // Exact search needs the original quote. Skip the small-source FTS
   // projection but keep its source predicate ($6) on the evidence table.
-  const {prefix,scan} = archiveScope(t,exact ? null : source_id,hybrid);
+  const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
+    : archiveScope(t,exact ? null : source_id,hybrid);
   const filters = `${speakerFilter}
-        ${hybrid || exact ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
+        and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
   // Pass the indexed fields through the shortlist instead of looking up
@@ -641,6 +662,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     const branch=predicate=>`
       select e.id,0 as score from ${table} e
       where ${predicate} and strpos(e.quote,$1)>0 ${filters} ${condition} and ${eligibleRole("e")}`;
+    if (episodeSlot) return `${branch("true")} order by e.id limit $4 offset $5`;
     return `${branch("octet_length(e.quote)<=2000 and left(e.quote,2000) like $8 escape '!'")}
       union all ${branch("octet_length(e.quote)>2000")}
       order by id limit $4 offset $5`;
@@ -781,6 +803,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
         : exact ? "Case-sensitive substring in a single retained passage, ordered by ID. Follow read for the match and context. Missing evidence is unknown."
+        : !rows.length && !offset ? "No keyword matches. For a question try mode episodes, with per_episode up to 5 for multiple clues. Use exact for punctuation. Missing evidence is unknown."
         : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.")),
     next_offset:rows.length>pageLimit?offset+pageLimit:null,
     hits:rows.slice(0,pageLimit).map(r=>{

@@ -18,7 +18,7 @@ import { recallInputShape, parseRecallScope } from "./lib/recall-scope.mjs";
 import { evidenceReadShape, readEvidence } from "./lib/tbrain-store.mjs";
 import { getNode, listReminders, makePool, schemaTables } from "./brain.mjs";
 import { loadEnvLocal, recall } from "./recall.mjs";
-import { disposeEmbeddingModel, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } from "./lib/embeddings.mjs";
+import { modelFree } from "./lib/runtime-profile.mjs";
 import { addMemoryNode, completeMemoryNodes, readWriteReceipt } from "./lib/memory-writes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -337,21 +337,22 @@ async function main() {
 
 export async function connectStdio(server, services, journal, entryPoint) {
   const transport = new StdioServerTransport();
-  transport.onclose = () => { void releaseResources(services); };
-  startEmbeddingIdleRelease();
+  const embeddings=modelFree ? null : await import("./lib/embeddings.mjs");
+  transport.onclose = () => { void releaseResources(services,embeddings); };
+  embeddings?.startEmbeddingIdleRelease();
   // The SDK listens for data and errors, but EOF alone never closes its transport.
   process.stdin.once("end", () => { void server.close(); });
   await server.connect(traceTransport(transport, { journal, entryPoint, release: serverVersion() }));
 }
 
-async function releaseResources(services) {
+async function releaseResources(services,embeddings) {
   try {
     await services.close();
   } catch (error) {
     logFailure("fuzzy_brain.shutdown_failed", error);
   } finally {
-    stopEmbeddingIdleRelease();
-    await disposeEmbeddingModel();
+    embeddings?.stopEmbeddingIdleRelease();
+    await embeddings?.disposeEmbeddingModel();
   }
 }
 

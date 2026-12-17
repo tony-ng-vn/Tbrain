@@ -1,5 +1,5 @@
 import { projectedRead, completeCounts } from "./read-projection.mjs";
-import { NODE_EMBEDDING_CONFIG } from "./embeddings.mjs";
+import { NODE_EMBEDDING_CONFIG } from "./embedding-config.mjs";
 import { STORY_PROFILE, pendingStory, storyPassagesEnabled } from "./story-passages.mjs";
 import { z } from "zod";
 import { schemaTables } from "../brain.mjs";

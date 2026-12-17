@@ -19,12 +19,19 @@ const manifest={
   scripts:{tbrain:source.scripts.tbrain,"tbrain:mcp":source.scripts["tbrain:mcp"],mcp:source.scripts.mcp},
   dependencies,
 };
-const files=execFileSync("git",["ls-files","-z","--","scripts/lib/*.mjs"],{cwd:root,encoding:"utf8"})
-  .split("\0").filter(Boolean);
-if (!files.includes("scripts/lib/runtime-profile.mjs")) throw Error("Use a Tbrain Git checkout");
-for (const script of ["brain","recall","fuzzy-brain-mcp","tbrain","tbrain-mcp"]) files.push("scripts/"+script+".mjs");
-// npm ci uses the subset declared in the new manifest from the full lock.
+// New repository files stay out of the distribution unless explicitly needed.
+const files=["brain","recall","fuzzy-brain-mcp","tbrain","tbrain-mcp"].map(name=>"scripts/"+name+".mjs");
+for (const name of [
+  "citation-focus","embedding-config","episode-search","evidence-provenance","index-status",
+  "memory-writes","observation-envelope","operation-cli","operation-context","operation-feedback",
+  "operation-journal","operation-metadata","operation-safety","operation-sqlite","operation-tools",
+  "operation-transport","read-projection","recall-scope","retrieval/config","retrieval/dates",
+  "retrieval/excerpt","retrieval/features","retrieval/fuse","retrieval/rerank","retrieval/text",
+  "runtime-profile","session-parser","session-sync","source-text-cache","story-passages",
+  "tbrain-help","tbrain-store","tbrain-transfer","temporal",
+]) files.push("scripts/lib/"+name+".mjs");
 files.push("package-lock.json");
+execFileSync("git",["ls-files","--error-unmatch","--",...files],{cwd:root,stdio:"pipe"});
 mkdirSync(dest,{mode:0o700});
 for (const file of files) {
   const path=join(root,file);
@@ -33,4 +40,7 @@ for (const file of files) {
   copyFileSync(path,join(dest,file));
 }
 writeFileSync(join(dest,"package.json"),JSON.stringify(manifest,null,2)+"\n");
+// Let npm prune the existing lock offline, without installing or running packages.
+execFileSync("npm",["install","--package-lock-only","--offline","--ignore-scripts","--no-audit","--no-fund"],
+  {cwd:dest,stdio:"pipe"});
 console.log(JSON.stringify({directory:dest,version:manifest.version,modelFree:true}));

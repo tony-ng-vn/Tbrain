@@ -15,7 +15,7 @@ function parseArgs(args) {
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
-    search: ["mode", "per-episode", "rerank", "wide", "brief", "deep", "contextual", "context", "focus", "from", "until", "source-id", "role", "offset", "limit"],
+    search: ["mode", "per-episode", "rerank", "wide", "brief", "deep", "contextual", "context", "focus", "from", "until", "source-id", "episode-id", "role", "offset", "limit"],
     read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],
     evidence: ["context", "text-offset", "text-limit"], import: ["authorize"],
   };

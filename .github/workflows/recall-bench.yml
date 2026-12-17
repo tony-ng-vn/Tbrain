@@ -7,6 +7,7 @@ on:
     paths:
       - 'scripts/lib/retrieval/**'
       - 'scripts/lib/embeddings.mjs'
+      - 'scripts/lib/embedding-config.mjs'
       - 'package*.json'
       - '.github/workflows/recall-bench.yml'
       - '.github/ci/smoke-vectors.mjs'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'scripts/lib/retrieval/**'
       - 'scripts/lib/embeddings.mjs'
+      - 'scripts/lib/embedding-config.mjs'
       - 'package*.json'
       - '.github/workflows/recall-bench.yml'
       - '.github/ci/smoke-vectors.mjs'
@@ -105,7 +107,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: experiments/recall-bench/.out/smoke1k/document-vectors.json
-          key: smoke-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.digest }}-${{ hashFiles('experiments/recall-bench/.out/smoke1k/memories.jsonl', 'experiments/recall-bench/load.mjs', 'scripts/lib/embeddings.mjs', '.github/ci/smoke-vectors.mjs') }}
+          key: smoke-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.digest }}-${{ hashFiles('experiments/recall-bench/.out/smoke1k/memories.jsonl', 'experiments/recall-bench/load.mjs', 'scripts/lib/embeddings.mjs', 'scripts/lib/embedding-config.mjs', '.github/ci/smoke-vectors.mjs') }}
 
       - name: Load smoke1k with real embeddings
         env:

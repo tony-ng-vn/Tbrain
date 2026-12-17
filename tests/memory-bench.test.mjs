@@ -1703,3 +1703,35 @@ test("paired window timings require the same stored citations and all measured q
   const {scaleTimes}=await import("../experiments/memory-bench/compare-prefix.mjs");
   assert.deepEqual(scaleTimes(load("views-scale"),false,true).map(r=>r.total.n),[28,28,28]);
 });
+
+test("episode follow-ups balance both timing orders with identical complete results",()=>{
+  const rows=load("episode-scope");
+  assert.equal(rows.length,40);
+  assert.equal(new Set(rows.map(r=>r.digest)).size,20);
+  for (const [j,row] of rows.entries()) {
+    const pass=Math.floor(j/20),i=j%20;
+    assert.deepEqual([row.pass,row.i,row.order],[pass,i,(pass+i)%2]);
+    assert.match(row.digest,/^[a-f0-9]{64}$/);
+    assert.equal(row.digest,rows[i].digest);
+    assert.ok(row.bytes>0 && row.bytes===rows[i].bytes);
+    for (const key of ["anchor","follow","read","total"]) {
+      assert.equal(row[key].length,2);
+      assert.ok(row[key].every(n=>Number.isFinite(n) && n>0));
+    }
+    for (const k of [0,1]) {
+      assert.ok(Math.abs(row.total[k]-row.anchor[k]-row.follow[k]-row.read[k])<0.001);
+    }
+  }
+});
+
+test("the text-only replay distinguishes missing hits from a cheap answer",async()=>{
+  const {textSummary}=await import("../experiments/memory-bench/probe-bench.mjs");
+  const rows=load("probe-text");
+  assert.equal(rows.filter(r=>!r.literal.ids.length).length,93);
+  assert.deepEqual(textSummary(rows).map(r=>[r.name,r.any,r.all,r.missing,r.tokenMedian]),[
+    ["literal",16,13,2,0],["episodes",55,41,2,474],["two",55,43,2,461],["five",62,51,2,466],
+  ]);
+  const fallback=rows.map(r=>({...r,five:r.literal.ids.length ? r.literal : r.five}));
+  assert.equal(textSummary(fallback).find(r=>r.name==="five").all,47);
+  assert.throws(()=>textSummary(rows.slice(1)));
+});
