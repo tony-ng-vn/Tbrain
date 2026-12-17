@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.98.0
+
+2026-12-17
+
+**API**
+
+- Favor user messages with durations when local hybrid reranking compares the order of two events with multiple citations per conversation.
+- Keep the first three results, every conversation in the first five and the full set of ten citations.
+
+**Tools**
+
+- Check the rankings with five and twelve citations allowed per conversation and measure how many questions can fit all required evidence into five results.
+
+**Docs**
+
+- Report the coverage and limits of reordering event comparisons.
+
 ## v0.97.0
 
 2026-12-17
