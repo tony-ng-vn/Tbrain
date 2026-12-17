@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.140.0
+
+2026-12-17
+
+**Data**
+
+- Create the long-passage index alongside the prefix index on empty archives.
+  Populated archives keep the explicit upgrade to avoid blocking writes.
+
+**Tools**
+
+- Check both exact search indexes with `status` on the CLI or MCP.
+
 ## v0.139.0
 
 2026-12-17

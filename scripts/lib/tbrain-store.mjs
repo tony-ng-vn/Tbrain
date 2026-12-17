@@ -698,8 +698,18 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
 
 export async function archiveStatus(client, schema) {
   const t=archiveTables(schema);
-  const exists=(await client.query("select to_regclass($1) is not null as ready", [t.records])).rows[0].ready;
-  return { product:"Tbrain", storage:exists?"ready":"migration_required", transport:"private_stdio",
+  // Check valid indexes on this schema's evidence table without reading any passages.
+  const {rows:[{ready,quote_prefix,long_quotes}]}=await client.query(`
+    with indexes as (
+      select indexrelid from pg_catalog.pg_index
+      where indrelid=to_regclass($2) and indisvalid and indisready
+    )
+    select to_regclass($1) is not null as ready,
+      exists(select from indexes where indexrelid=to_regclass($3)) as quote_prefix,
+      exists(select from indexes where indexrelid=to_regclass($4)) as long_quotes`,
+    [t.records,t.evidence,t.evidence+"_quote_trgm_idx",t.evidence+"_long_quote_idx"]);
+  return { product:"Tbrain", storage:ready?"ready":"migration_required", transport:"private_stdio",
+    exact_search_indexes:{quote_prefix,long_quotes},
     capture_requires:"runtime authorization and allowed source", transcript_access:"only explicitly supplied material",
     availability:"while this process and its database are reachable", automations:false };
 }

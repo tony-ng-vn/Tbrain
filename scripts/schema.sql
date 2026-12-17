@@ -257,6 +257,18 @@ create extension if not exists pg_trgm with schema public;
 -- through trigrams.
 create index if not exists evidence_quote_trgm_idx
   on evidence using gin (left(quote, 2000) gin_trgm_ops);
+-- Pair the prefix index with the same long-passage index as exact-search.sql.
+-- Avoid a write-blocking build over existing data during a schema replay.
+-- A restricted view of an archive cannot prove it is empty.
+do $$
+begin
+  if not row_security_active('evidence') and not exists (select 1 from evidence) then
+    create index if not exists evidence_long_quote_idx on evidence (id)
+      where octet_length(quote)>2000;
+  end if;
+end;
+$$;
+
 create index if not exists nodes_text_trgm_idx
   on nodes using gin (left(title || ' ' || body, 4000) gin_trgm_ops);
 

@@ -48,7 +48,7 @@ const commands = {
   },
   status: {
     usage: "status",
-    note: "Check archive storage availability. This requires the configured memory database. A connection failure is not evidence that memory is empty.",
+    note: "Check archive storage availability and exact search indexes. This requires the configured memory database. A connection failure is not evidence that memory is empty.",
   },
   receipt: {
     usage: "receipt ID",

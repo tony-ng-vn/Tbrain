@@ -39,7 +39,9 @@ test("the launcher supports piped writes and reads without the recall runtime", 
   assert.equal(invoke(["get-node", id]).raw, raw);
   assert.equal(invoke(["get-node", id]).due_at, due_at);
   assert.equal(invoke(["add-node"], { raw: "" }).error.code, "invalid");
-  assert.equal(portable(["status"]).storage, "ready");
+  const status=portable(["status"]);
+  assert.equal(status.storage, "ready");
+  assert.deepEqual(status.exact_search_indexes,{quote_prefix:true,long_quotes:true});
 });
 
 test("MCP discovery and exact reads work without the local inference runtime", async t => {
@@ -47,6 +49,7 @@ test("MCP discovery and exact reads work without the local inference runtime", a
   const node = cli("add-node", {title: "Port", raw: "Exact port"});
   const client = await start("tbrain-mcp", { NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard(true)) });
   assert.ok((await client.list()).some(tool => tool.name === "recall"));
+  assert.deepEqual((await client.call("status",{})).exact_search_indexes,{quote_prefix:true,long_quotes:true});
   assert.equal((await client.call("get_node", {id:node.id})).raw, "Exact port");
 });
 
