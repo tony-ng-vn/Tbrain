@@ -1608,3 +1608,22 @@ test("shorter named pages retain annotated turns and keep the full replay order"
   assert.notEqual(changed,-1);
   assert.throws(()=>singlePages(sizes,probes.with(changed,prior[changed])));
 });
+
+test("paired scoring times cover both orders and count only complete evidence within the deadline",async()=>{
+  const {batchTiming}=await import("../experiments/memory-bench/compare-scoring-time.mjs");
+  const rows=load("batch-times");
+  const summary=batchTiming(rows);
+  assert.deepEqual(summary.map(r=>[r.mode,r.faster,r.beforeMedian,r.afterMedian,r.afterP95]),[
+    ["brief (2)",116,32.69,30.5,42.95],["hybrid (2)",119,48.72,42.91,52.42],
+    ["brief (3)",91,23.64,23.19,30.65],["brief (2)",113,32.78,30.11,43.05],
+    ["hybrid (2)",117,48.97,42.81,52.76],["brief (3)",86,23.41,22.88,31.39],
+  ]);
+  const fast=batchTiming(rows.map(([q,first])=>[q,first,[1,1],[1,1],[1,1]]));
+  assert.equal(fast[0].afterTimely,62);
+  assert.equal(fast[1].afterTimely,undefined);
+  const row=rows[0];
+  assert.throws(()=>batchTiming(rows.slice(1)));
+  for (const bad of [row.with(0,-1),row.with(1,1),row.slice(0,4),row.with(2,[1]),row.with(4,[1,NaN])]) {
+    assert.throws(()=>batchTiming(rows.with(0,bad)));
+  }
+});

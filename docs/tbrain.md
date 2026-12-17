@@ -691,6 +691,10 @@ Leave the variable unset or use 0 for serial scoring.
 The setting only applies when you request reranking.
 Each worker runs a separate copy of the scoring model with two inference threads.
 In a [local timing comparison](../experiments/memory-bench/parallel-scoring.md), three workers saved about 91 ms per scoring request and increased peak process memory by about 313 MiB.
+With two extra workers and four batches, the workers start the two largest estimated workloads while the main session handles the two smaller ones in sequence.
+With three extra workers, a full contextual batch of ten passages also starts the heavier groups first.
+The scorer keeps the original groups together because changing them can change quantized scores.
+See [paired search timings](../experiments/memory-bench/scoring-time.md) for the effect with two and three extra workers.
 If a worker is unavailable or busy, the main model scores its batch.
 The workers share the five-minute idle timeout of the main scoring model.
 

@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.119.1
+
+2026-12-17
+
+**Tools**
+
+- Start larger local scoring batches earlier with two or three extra workers while preserving batch membership and citation order.
+- Reject malformed score counts within each batch before combining results.
+
+**Docs**
+
+- Report paired search times and score checks for wide brief and hybrid searches.
+
+---
+
 ## v0.119.0
 
 2026-12-17
