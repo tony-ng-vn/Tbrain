@@ -238,10 +238,13 @@ export default function BrainView() {
         <AddNodePanel
           nodes={nodes}
           onClose={() => setShowAdd(false)}
-          onCreated={(saved) => {
+          onCreated={(saved, stillOpen) => {
+            // A refresh may already include a more recent readable edit.
+            const current = lastRead.current?.nodes.find(node => node.id === saved.node.id);
             applySave(saved);
+            if (!stillOpen) return;
             setShowAdd(false);
-            selectNode(saved.node);
+            selectNode(current ?? saved.node);
           }}
         />
       )}

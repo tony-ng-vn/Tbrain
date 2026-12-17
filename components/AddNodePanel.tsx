@@ -10,11 +10,12 @@ type ConnectionDraft = { targetId: string; why: string };
 
 // Keep the node list out of story and reason keystrokes.
 const ConnectionTarget = memo(function ConnectionTarget({
-  nodes, value, index, onChange,
+  nodes, value, index, disabled, onChange,
 }: {
   nodes: BrainNode[];
   value: string;
   index: number;
+  disabled: boolean;
   onChange: (i: number, patch: Partial<ConnectionDraft>) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -27,13 +28,13 @@ const ConnectionTarget = memo(function ConnectionTarget({
   return (
     <>
       {(query || page > 0 || more) && (
-        <input type="search" style={styles.input} aria-label="Search connection targets"
+        <input type="search" disabled={disabled} style={styles.input} aria-label="Search connection targets"
           placeholder="Search by title or type" value={query} onChange={event => {
             setQuery(event.target.value);
             browse(0);
           }} />
       )}
-      <select style={styles.input} aria-label="Connection target" value={value}
+      <select disabled={disabled} style={styles.input} aria-label="Connection target" value={value}
         onChange={(e) => onChange(index, { targetId: e.target.value })}>
         <option value="">{items.length ? "connect to..." : "No matches"}</option>
         {items.map((n) => (
@@ -44,8 +45,8 @@ const ConnectionTarget = memo(function ConnectionTarget({
       </select>
       {(page > 0 || more) && (
         <nav aria-label="Target pages" style={{ display: "flex", gap: 8 }}>
-          <button style={styles.ghostButton} disabled={!page} onClick={() => browse(page - 1)}>Previous</button>
-          <button style={styles.ghostButton} disabled={!more} onClick={() => browse(page + 1)}>Next</button>
+          <button style={styles.ghostButton} disabled={disabled || !page} onClick={() => browse(page - 1)}>Previous</button>
+          <button style={styles.ghostButton} disabled={disabled || !more} onClick={() => browse(page + 1)}>Next</button>
         </nav>
       )}
     </>
@@ -59,7 +60,7 @@ export default function AddNodePanel({
 }: {
   nodes: BrainNode[];
   onClose: () => void;
-  onCreated: (saved: SavedNode) => void;
+  onCreated: (saved: SavedNode, stillOpen: boolean) => void;
 }) {
   const titleInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLTextAreaElement>(null);
@@ -74,7 +75,8 @@ export default function AddNodePanel({
   const submit = async () => {
     setError(null);
     const title = titleInput.current!.value;
-    const raw = storyInput.current!.value;
+    const story = storyInput.current!;
+    const raw = story.value;
     if (!title.trim()) return setError("A title is required.");
     for (const c of connections) {
       if (!c.targetId || !nodes.some(node => node.id === c.targetId)) return setError("Every connection needs a target node.");
@@ -82,7 +84,11 @@ export default function AddNodePanel({
     }
     setSaving(true);
     try {
-      onCreated(await saveNode({ title, raw, connections: connections.map(({ targetId, why }) => ({ targetId, why })) }));
+      const saved = await saveNode({
+        title, raw, connections: connections.map(({ targetId, why }) => ({ targetId, why })),
+      });
+      // Closing the panel does not cancel an approved write already on the server.
+      onCreated(saved, storyInput.current === story);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);
@@ -102,6 +108,7 @@ export default function AddNodePanel({
         Title
         <input
           style={styles.input}
+          disabled={saving}
           ref={titleInput}
           placeholder="One line that names it"
         />
@@ -111,6 +118,7 @@ export default function AddNodePanel({
         Story
         <textarea
           style={{ ...styles.input, minHeight: 110, resize: "vertical" }}
+          disabled={saving}
           ref={storyInput}
           placeholder="The full story, as long as it needs to be"
         />
@@ -119,15 +127,17 @@ export default function AddNodePanel({
       <span style={styles.heading}>Connections</span>
       {connections.map((c, i) => (
         <div key={c.key} style={styles.connection}>
-          <ConnectionTarget nodes={nodes} index={i} value={c.targetId} onChange={updateConnection} />
+          <ConnectionTarget disabled={saving} nodes={nodes} index={i} value={c.targetId} onChange={updateConnection} />
           <textarea
             style={{ ...styles.input, minHeight: 48, resize: "vertical" }}
+            disabled={saving}
             value={c.why}
             onChange={(e) => updateConnection(i, { why: e.target.value })}
             placeholder="Why do these connect? (required)"
           />
           <button
             style={styles.ghostButton}
+            disabled={saving}
             onClick={() => setConnections((prev) => prev.filter((_, j) => j !== i))}
           >
             remove
@@ -140,7 +150,7 @@ export default function AddNodePanel({
           const key = nextKey.current++;
           setConnections(prev => [...prev, { key, targetId: "", why: "" }]);
         }}
-        disabled={nodes.length === 0}
+        disabled={saving || nodes.length === 0}
       >
         + add connection{nodes.length === 0 ? " (no other nodes yet)" : ""}
       </button>

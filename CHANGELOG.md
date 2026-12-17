@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.2
+
+2026-12-16
+
+**UI**
+
+- Keep a new draft open when an earlier story finishes saving.
+
 ## v0.65.1
 
 2026-12-16

@@ -106,6 +106,60 @@ try {
   assert.deepEqual(posted, { title: "New", raw: input + pasted, connections: [{ targetId: "8888", why: "Chosen." }] });
   assert.deepEqual(errors, []);
   console.log("PASS typing, undo, IME, exact insert, keyboard search, target removal and save");
+
+  // A delayed save must still enter the graph without closing a newer draft.
+  const begin = async title => {
+    await button("+ add node").click();
+    await page.getByPlaceholder("One line that names it").fill(title);
+    await area.fill("  " + title + "  ");
+  };
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/nodes", async route => {
+    const draft = route.request().postDataJSON();
+    await held;
+    await route.fulfill({ json: { node: { ...draft, body: draft.raw, id: "late" }, edges: [] } });
+  }, { times: 1 });
+  await begin("Earlier");
+  const sent = page.waitForRequest(request => request.url().endsWith("/api/nodes"));
+  await button("Add to the brain").click();
+  await sent;
+  const frozen = await area.isDisabled();
+  await button("close").click();
+  await begin("Still editing");
+  release();
+  await page.getByText("10002 nodes /", { exact: false }).waitFor();
+  assert.equal(await area.count(), 1, "Late save closed the new draft");
+  assert.equal(await area.inputValue(), "  Still editing  ");
+  assert.ok(frozen, "Pending draft remained editable");
+  await page.route("**/api/nodes", route => route.fulfill({ status: 503, json: { error: "Test failure" } }), { times: 1 });
+  await button("Add to the brain").click();
+  await page.getByText("Test failure").waitFor();
+  assert.equal(await area.inputValue(), "  Still editing  ");
+  assert.ok(await area.isEditable());
+  assert.deepEqual(errors, []);
+  console.log("PASS delayed success and failed retry preserve the newer draft");
+
+  // A focus read can observe the saved node and a newer edit before POST resolves.
+  const pending = new Promise(resolve => { release = resolve; });
+  const committed = { id: "overlap", title: "Still editing", raw: "  Still editing  ", body: "Original" };
+  await page.route("**/api/nodes", async route => {
+    await pending;
+    await route.fulfill({ json: { node: committed, edges: [] } });
+  }, { times: 1 });
+  await page.route("**/api/graph", route => route.fulfill({ json: {
+    nodes: [...nodes, { ...committed, body: "Approved later" }], edges: [],
+  } }), { times: 1 });
+  const retry = page.waitForRequest(request => request.url().endsWith("/api/nodes"));
+  await button("Add to the brain").click();
+  await retry;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("10001 nodes /", { exact: false }).waitFor();
+  release();
+  await page.getByRole("heading", { name: "Still editing" }).waitFor();
+  assert.equal(await page.getByText("Approved later", { exact: true }).count(), 1);
+  assert.deepEqual(errors, []);
+  console.log("PASS a late receipt preserves the more recent readable layer");
 } finally {
   await browser.close();
 }
