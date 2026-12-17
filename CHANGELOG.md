@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.119.3
+
+2026-12-17
+
+**Docs**
+
+| Backend benchmark | Before | After |
+| --- | ---: | ---: |
+| Full warm CI including queue (31e7292 vs. 475995a) | 97 s | 59 s (1.64x) |
+| Local suite with coverage (872f14b, 652 passed, 0 skipped) | 43.78 s | 21.82 s (2.01x) |
+| Line coverage (independent / serial) | 94.68% / 60.81% | 94.68% / 60.81% |
+| Branch coverage (independent / serial) | 89.12% / 55.58% | 89.17% / 55.71% |
+| Function coverage (independent / serial) | 92.66% / 56.07% | 92.66% / 56.07% |
+
+The 97 s reference was a single run.
+Comparing three-run medians, CI fell from 72 s to 59 s while runner time rose 16%.
+
+---
+
 ## v0.119.2
 
 2026-12-17
