@@ -6,6 +6,7 @@ There are 613 external result rows, including variants and controls, with 9,538 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [reading overlapping windows once](windows.md) for database traffic and time at identical citation coverage.
 See [shared focus](shared-focus.md) for the evidence gained and lost by prioritizing replies within ten passages.
 See [short serial numbers](short-serials.md) for exact lookup gains on common prefixes and regressions on rare public IDs.
 See [opening the first passage](opening.md) for labeled turn coverage, token use and withdrawal checks.
