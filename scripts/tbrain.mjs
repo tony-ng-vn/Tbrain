@@ -9,7 +9,7 @@ import { z } from "zod";
 import { runJson } from "./lib/run-json.mjs";
 import { makeClient, schemaTables } from "./brain.mjs";
 import { loadEnvLocal } from "./recall.mjs";
-import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchShape, sourceReadShape } from "./lib/tbrain-store.mjs";
+import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
@@ -19,7 +19,7 @@ function parseArgs(args) {
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
     search: ["from", "until", "source-id", "role", "offset", "limit"],
-    read: ["offset", "limit", "text-offset", "text-limit"], source: ["offset", "limit"],
+    read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],
     evidence: ["context", "text-offset", "text-limit"], import: ["authorize"],
   };
   const options = {};
@@ -38,7 +38,7 @@ function parseArgs(args) {
     if (name === "authorize") { options.authorize = true; continue; }
     const input = rest[++i];
     if (input === undefined || input.startsWith("--")) throw archiveError("invalid");
-    options[key] = ["offset", "limit", "context", "text_offset", "text_limit"].includes(key) ? Number(input) : input;
+    options[key] = ["offset", "limit", "context", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
   if (command === "search") {
     z.object(archiveSearchShape).parse({ query: value, ...options });
@@ -47,10 +47,7 @@ function parseArgs(args) {
   if (command === "evidence") z.object(evidenceReadShape).parse({ id: value, ...options });
   if (["read", "source", "receipt", "verify", "export"].includes(command)) z.uuid().parse(value);
   if (command === "source") z.object(sourceReadShape).parse({ id: value, ...options });
-  if (command === "read") {
-    z.object({ offset: z.number().int().min(0).max(100000).optional(), limit: z.number().int().min(1).max(20).optional(),
-      text_offset: z.number().int().min(0).max(200000).optional(), text_limit: z.number().int().min(1).max(8000).optional() }).parse(options);
-  }
+  if (command === "read") z.object(archiveReadShape).parse({ id: value, ...options });
   return { command, value, options };
 }
 

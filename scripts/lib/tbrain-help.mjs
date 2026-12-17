@@ -61,8 +61,8 @@ const commands = {
     schema: z.object(archiveSearchShape),
   },
   read: {
-    usage: "read ID [OFFSET LIMIT] [--offset N] [--limit N] [--text-offset N] [--text-limit N]",
-    note: "Read a saved archive by receipt or episode UUID. Message offset defaults to 0, maximum 100000; message limit defaults to 10, maximum 20. Text offset defaults to 0, maximum 200000; text limit defaults to 4000, maximum 8000. Follow next_offset for messages and each next_text_offset for longer text. Positional and named page arguments cannot duplicate each other.",
+    usage: "read ID [OFFSET LIMIT] [--offset N] [--limit N] [--text-offset N] [--text-limit N] [--related-offset N]",
+    note: "Read a saved archive by receipt or episode UUID. Message offset defaults to 0, maximum 100000; message limit defaults to 10, maximum 20. Text offset defaults to 0, maximum 200000; text limit defaults to 4000, maximum 8000. Follow next_offset for messages and each next_text_offset for longer text. Pass next_related_offset to --related-offset to continue the revision history in pages of 100. Positional and named page arguments cannot duplicate each other.",
   },
   source: {
     usage: "source ID [OFFSET LIMIT] [--offset N] [--limit N]",
