@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.125.1
+
+2026-12-17
+
+**API**
+
+- Speed up unfiltered exact searches for serial IDs with common letter prefixes and distinctive digits.
+  The full case-sensitive substring still controls matches and citations.
+
 ## v0.125.0
 
 2026-12-17

@@ -137,8 +137,8 @@ test("agent probes keep judgment, costs, and citation coverage separate",async()
   assert.equal(load("agent-probes").length,6);
 });
 
-test("episode follow-ups balance both timing orders with identical complete results",()=>{
-  const rows=load("episode-scope");
+for (const name of ["episode-scope","serial-lookup"]) test(name+" balances both timing orders with identical complete results",()=>{
+  const rows=load(name);
   assert.equal(rows.length,40);
   assert.equal(new Set(rows.map(r=>r.digest)).size,20);
   for (const [j,row] of rows.entries()) {

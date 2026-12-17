@@ -11,11 +11,10 @@ await client.connect();
 try {
   await client.query("begin isolation level repeatable read read only");
   assert.equal((await client.query("select count(*) as n from brain_dev.evidence")).rows[0].n,"10000000");
-  const fail=()=>assert.fail("Unexpected model call");
   for (let i=0;i<20;i++) {
     const query="item"+(1000000+441391*i);
     const start=performance.now();
-    const page=await searchArchive(client,"brain_dev",{query,mode:"exact",limit:5},{embedQuery:fail,scorePassages:fail});
+    const page=await searchArchive(client,"brain_dev",{query,mode:"exact",limit:5});
     const ms=performance.now()-start;
     assert.equal(page.hits.length,1);
     const [hit]=page.hits;

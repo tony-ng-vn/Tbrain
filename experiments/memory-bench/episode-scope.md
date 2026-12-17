@@ -28,7 +28,7 @@ This does not establish performance on very long episodes, common words or a mat
 Run from the checkout against the disposable fixture.
 Use a separate checkout of 915a9ef with dependencies installed as the control.
 The final argument is its absolute path.
-The script rejects inference calls and checks both pages and citation readback before writing each row.
+The script checks both pages and citation readback before writing each row.
 Only timings, response sizes and digests are retained.
 
 ```sh

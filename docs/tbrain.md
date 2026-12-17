@@ -366,6 +366,8 @@ Use `read_evidence` with an earlier offset for preceding text inside the same me
 
 The [optional index and synthetic measurements](../experiments/memory-bench/exact.md) describe costs on a large archive.
 Exact mode works without that addition.
+For IDs such as `Build012345`, an unfiltered search can use a shorter index lookup when the prefix is common.
+The complete ID still has to match, including case and leading zeros.
 A rare query can require a large scan on an unindexed installation.
 
 ### Optional index for searches restricted to the user

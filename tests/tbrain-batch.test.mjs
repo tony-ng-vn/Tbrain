@@ -484,6 +484,50 @@ test("inline context stops independently at withdrawals and never crosses into a
   assert.deepEqual((await run()).hits,[]);
 });
 
+test("common serial prefixes keep full matching and citation reads for a rare suffix",async t=>{
+  const {db,packet,options}=await setup(t,67);
+  packet.messages.forEach((m,i)=>{m.text="Build"+(320000+i);});
+  packet.messages[64].text="Field000001";
+  packet.messages[65].text="Build000001";
+  packet.messages[66].text="build000001";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const page=await searchArchive(db.client,"brain_dev",{mode:"exact",query:"Build000001",limit:1});
+  assert.equal(page.next_offset,null);
+  assert.deepEqual(page.hits.map(h=>h.id),[ids[65]]);
+  const read=await readEvidence(db.client,"brain_dev",page.hits[0].read.arguments);
+  assert.equal(read.evidence.text,"Build000001");
+});
+
+test("exact identifier probes preserve full case, prefixes, cache keys and page boundaries",async t=>{
+  const texts=["Item1111111","System1111111","item1111111","preItem11111110","1111111",
+    "z".repeat(1998)+"Item1111111","Item1111111"];
+  const {db,packet,options}=await setup(t,texts.length);
+  packet.messages.forEach((m,i)=>{m.text=texts[i];});
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[6]]);
+  const probes=[];
+  const client={query(sql,params){
+    if (sql.includes("like $8")) probes.push(params.slice(7));
+    return db.client.query(sql,params);
+  }};
+  const cache=new Map();
+  const search=(query,args={})=>searchArchive(client,"brain_dev",{mode:"exact",query,...args},{cache});
+  const first=await search("Item1111111",{limit:2});
+  assert.equal(first.next_offset,2);
+  const last=await search("Item1111111",{limit:2,offset:first.next_offset});
+  assert.equal(last.next_offset,null);
+  assert.deepEqual([...first.hits,...last.hits].map(h=>h.id),[ids[0],ids[3],ids[5]].sort());
+  assert.deepEqual((await search("System1111111",{limit:2})).hits.map(h=>h.id),[ids[1]]);
+  assert.deepEqual(await search("Item1111111",{limit:2}),first);
+  assert.deepEqual((await search("item1111111",{role:"user"})).hits.map(h=>h.id),[ids[2]]);
+  assert.deepEqual(probes[0],["%Item1111111%","%em1111111%","Item"]);
+  assert.deepEqual(probes.at(-1),["%item1111111%"]);
+  for (const query of ["Item12345","ID-123456","two words123456"]) {
+    await search(query);
+    assert.deepEqual(probes.at(-1),["%"+query+"%"]);
+  }
+});
+
 test("exact search finds punctuation beyond the preview, follows citations and never consults models",async t=>{
   const {db,packet,options}=await setup(t,6);
   const query="OR -the %_ C++ 'x'";
