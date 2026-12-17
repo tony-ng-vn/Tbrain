@@ -183,8 +183,11 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
     const companion=hit=>hit.name===first.name && hit.row.episode_id===first.row.episode_id;
     if (!broad) {
       const priority=hit=>hit.score+Number(companion(hit));
-      const rest=ranked.slice(1).sort((a,b)=>priority(b)-priority(a));
-      ranked=[first,...rest];
+      // Keep both plausible leads on ambiguous questions. Otherwise
+      // several related turns could push the runner-up off the page.
+      const keep=clear ? 1 : 2;
+      const rest=ranked.slice(keep).sort((a,b)=>priority(b)-priority(a));
+      ranked=[...ranked.slice(0,keep),...rest];
     }
     // Only defer a trailing run. Lists and comparisons can depend on
     // weaker evidence, so allow twice the score difference there.
