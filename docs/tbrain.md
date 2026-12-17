@@ -297,6 +297,17 @@ Check the passage and keep the original search separate when wording matters.
 The same option works per search in `explore_archive`.
 Literal and exact modes reject it.
 
+When a specific phrase or term must appear, set `keyword_filter` on a message or episode search.
+For example, run `search "What did we agree about delivery?" --mode messages --keyword-filter '"north depot" OR warehouse'`.
+The same field works in each search in `explore_archive`.
+Use up to 512 characters of PostgreSQL English web-search syntax, including quotes, uppercase OR and minus for exclusions.
+Both the filter and a question or hint term must match the same passage before the 512-passage cutoff.
+The filter does not contribute score directly, but changing the candidate pool can change term rarity and order.
+Context can still show adjacent nonmatches.
+An overly narrow filter can hide corrections, so compare with a broad search and verify the originals.
+Start at offset zero when changing filters.
+Literal and exact modes reject this option.
+
 To look for other conversations after reading a hit, pass its `episode_id` in the `exclude_episode_ids` array.
 For example, after reviewing three conversations, retry with `role: "user"` and exclude those three IDs.
 The filter works in every mode of `search_archive` and per search in `explore_archive`.

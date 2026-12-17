@@ -4,6 +4,20 @@ Changes to Tbrain.
 
 ---
 
+## v0.138.0
+
+2026-12-17
+
+**API**
+
+- Narrow a message or episode search with `keyword_filter` before ranking.
+  Each matching passage must satisfy both the web-search filter and the question or its hints.
+
+**Tools**
+
+- Pass `--keyword-filter` on the portable search command.
+  Existing searches keep their behavior.
+
 ## v0.137.0
 
 2026-12-17

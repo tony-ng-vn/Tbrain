@@ -17,7 +17,7 @@ export function archiveTables(schema) {
 }
 
 function unfilteredKeyword(s) {
-  return s.mode!=="exact" && !s.episode_id && !s.source_id && !s.role && !s.from && !s.until && !s.exclude_episode_ids;
+  return s.mode!=="exact" && !s.episode_id && !s.source_id && !s.role && !s.from && !s.until && !s.exclude_episode_ids && !s.keyword_filter;
 }
 
 // A compact index needs a schema-local SQL function. Check once per
@@ -361,6 +361,7 @@ export const archiveSearchShape = {
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
     context_limit:z.union([z.number().int().min(1).max(100),z.literal("remaining")]).optional().describe("With context, cap unique extras or use remaining to fill unused limit slots only. Nearest first in hit order. Gaps are possible."),
     focus:z.number().int().min(1).max(24).optional().describe("Select this many nearby passages across both sides. Gaps are possible. Omit context, role and dates."),
+    keyword_filter:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Require web-search terms on the same passage before ranking. Use quotes, OR or exclusions. Does not add score."),
     hints:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Add related words at reduced weight. They can match alone. First 24 distinct terms across query then hints."),
     per_episode:z.number().int().min(1).max(5).optional(),
     query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
@@ -373,12 +374,12 @@ export const archiveSearchShape = {
 };
 
 
-export function archiveSearchOptions({mode,hints,episode_id,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
+export function archiveSearchOptions({mode,hints,keyword_filter,episode_id,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
   if (episode_id && exclude_episode_ids) throw archiveError("invalid");
   if (context_limit!==undefined && !context) throw archiveError("invalid");
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (role || from || until)) throw archiveError("invalid");
-  if (hints!==undefined && mode!=="episodes" && mode!=="messages") throw archiveError("invalid");
+  if ((hints!==undefined || keyword_filter!==undefined) && mode!=="episodes" && mode!=="messages") throw archiveError("invalid");
   if (mode!=="episodes" && per_episode!==undefined) throw archiveError("invalid");
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
 }
@@ -536,6 +537,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   // leave the entire shortlist occupied by one already explored episode.
   const excluded=options.exclude_episode_ids;
   const filters = `${speakerFilter}
+        ${options.keyword_filter ? `and e.fts @@ websearch_to_tsquery('english',$${params.push(options.keyword_filter)})` : ""}
         ${excluded ? `and e.episode_id <> all($${params.push(excluded)}::uuid[])` : ""}
         and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
@@ -597,7 +599,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   // Neighbor selection never changes the ranked IDs. Always re-read
   // visible text and attribution in the same snapshot as the page.
   const freshRead=exclusive && client.getTransactionStatus?.()==="I";
-  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,...params])).digest("hex");
+  // A filter can itself look like a UUID in the episode_id slot.
+  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,Boolean(options.keyword_filter),...params])).digest("hex");
   const entry=cache?.get(key);
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.
