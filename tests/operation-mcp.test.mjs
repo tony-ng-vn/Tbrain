@@ -16,10 +16,15 @@ for (const script of ["fuzzy-brain-mcp.mjs", "tbrain-mcp.mjs"]) {
     t.after(async () => { await client.close(); await rm(directory, { recursive: true, force: true }); });
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: [fileURLToPath(new URL(`../scripts/${script}`, import.meta.url))],
-      env: { PATH: process.env.PATH, BRAIN_SCHEMA: "brain_dev", DATABASE_URL: "postgresql://127.0.0.1:1/unavailable", TBRAIN_TRACE_DIR: directory }, stderr: "pipe" }));
+      env: { PATH: process.env.PATH, BRAIN_SCHEMA: "brain_dev", DATABASE_URL: "postgresql://127.0.0.1:1/unavailable", TBRAIN_TIMING: script.startsWith("tbrain") ? "1" : "0", TBRAIN_TRACE_DIR: directory }, stderr: "pipe" }));
     const names = (await client.listTools()).tools.map(tool => tool.name);
     for (const name of ["trace_status", "read_trace", "list_traces", "report_outcome", "trace_summary"]) assert.ok(names.includes(name), name);
     const statusReply = await client.callTool({ name: "trace_status", arguments: {} });
+    const timing = statusReply._meta["tbrain/timing_ms"];
+    if (script.startsWith("tbrain")) {
+      assert.deepEqual(Object.keys(timing).sort(), ["handler", "traceFinish", "traceStart"]);
+      assert.ok(Object.values(timing).every(value => Number.isFinite(value) && value >= 0));
+    } else assert.equal(timing, undefined);
     const status = parse(statusReply);
     assert.equal(status.state, "ready");
     assert.equal(status.content, "metadata_only");

@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.61.0
+
+2026-12-16
+
+**Tools**
+
+- Expose opt-in numeric stage timing for MCP recall and browser story saves with TBRAIN_TIMING=1.
+
 ## v0.60.4
 
 2026-12-16

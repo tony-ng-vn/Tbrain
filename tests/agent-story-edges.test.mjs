@@ -16,10 +16,12 @@ test("POST saves the exact story, derived deadline and ordered approved edges at
   const { pool } = await import("../lib/db.ts");
   aliases.deregister();
   t.after(async () => { await pool.end(); await close(); });
+  process.env.TBRAIN_TIMING = "1";
   const post = async (body, status = 201) => {
     const response = await POST(new Request("http://localhost/api/nodes", { method: "POST", body: JSON.stringify(body) }));
     const result = await response.json();
     assert.equal(response.status, status, JSON.stringify(result));
+    if (status === 201) assert.match(response.headers.get("Server-Timing"), /^validate;dur=[0-9.]+, save;dur=[0-9.]+$/);
     return result;
   };
   const raw = "  Keep my typoo\r\nOffer valid until Aug 5 2097.\t ";
