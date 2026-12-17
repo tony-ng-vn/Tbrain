@@ -255,6 +255,8 @@ test("hybrid search cites semantic matches, deduplicates episodes and filters bo
   assert.equal(full.hits.length,3);
   assert.deepEqual(new Set(full.hits.map(h=>h.archive_id)),new Set([a.id,b.id,c.id]));
   assert.deepEqual(await ask(),full);
+  assert.deepEqual((await ask({per_episode:3})).hits,full.hits);
+  assert.deepEqual((await ask({per_episode:3,until:"2020-01-01T00:00:00Z"})).hits,[]);
   const hit = full.hits.find(h=>h.archive_id===a.id);
   assert.equal(hit.id,a.evidence_ids[0]);
   assert.equal((await readEvidence(db.client,"brain_dev",hit.read.arguments)).evidence.text,"bicycle");
@@ -323,4 +325,40 @@ test("episode citations distinguish my question from your advice without crossin
   assert.equal((await search("Which clay did I suggest?","assistant")).ordinal,1);
   assert.equal((await search("Which clay did I choose?")).ordinal,2);
   assert.equal((await search("Which clay did I suggest?")).ordinal,0);
+});
+
+test("extra citations compete within the page budget and paginate without repeating a passage", async t => {
+  const { db, packet, options } = await setup(t, 6);
+  packet.messages.forEach((m,i)=> { m.text = "quartz sample " + i; });
+  const a = await importTransfer(db.client,"brain_dev",packet,options);
+  packet.source_key = "elsewhere";
+  packet.messages.forEach((m,i)=> { m.text = i ? "absent" : "quartz"; });
+  const b = await importTransfer(db.client,"brain_dev",packet,options);
+  const cache = new Map();
+  const search = input=>searchArchive(db.client,"brain_dev",{mode:"episodes",query:"quartz sample",...input},
+    {cache,embedQuery:async()=>[1,...Array(767).fill(0)]});
+  for (const mode of ["episodes","hybrid"]) {
+    const original = await search({mode});
+    const many = await search({mode,per_episode:3});
+    assert.equal(many.hits.length,4);
+    assert.deepEqual(many.hits[0],original.hits[0]);
+    assert.deepEqual([...new Set(many.hits.map(h=>h.archive_id))],[a.id,b.id]);
+    assert.equal(new Set(many.hits.map(h=>h.id)).size,4);
+    assert.deepEqual(await search({mode,per_episode:1}),original);
+    const first = await search({mode,per_episode:3,limit:2});
+    assert.equal(first.next_offset,2);
+    const rest = await search({mode,per_episode:3,limit:2,offset:first.next_offset});
+    assert.deepEqual([...first.hits,...rest.hits],many.hits);
+    assert.equal(rest.next_offset,null);
+    const only = await search({mode,per_episode:5,role:"assistant"});
+    assert.equal(only.hits.length,3);
+    for (const hit of only.hits) {
+      assert.equal(hit.role,"assistant");
+      assert.equal(hit.archive_id,a.id);
+      assert.equal((await readEvidence(db.client,"brain_dev",hit.read.arguments)).evidence.text,hit.text);
+    }
+    assert.deepEqual((await search({mode,per_episode:5,source_id:randomUUID()})).hits,[]);
+  }
+  for (const per_episode of [0,6,1.5]) await assert.rejects(search({per_episode}));
+  await assert.rejects(search({mode:"literal",per_episode:2}),{code:"invalid"});
 });

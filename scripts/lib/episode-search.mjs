@@ -12,10 +12,17 @@ export function episodeTerms(query) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, vectorFilters = null, widen = false) {
-  // Choose citations only after paging. Nine times the assistant score
+export function episodePage(t, eligible, vectorFilters = null, widen = false, multiple = false) {
+  // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
+  const ranking = vectorFilters ? "fused" : "lexical";
+  const citationScore = `p.score * case
+        when $10='assistant' and e.speaker='assistant' then 9
+        when $10='personal' and e.speaker in ('tony','user')
+          and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
+          then 1.5
+        else 1 end`;
   return `candidates as materialized (
       ${eligible} order by r.score desc,r.id limit 512
     ), terms as materialized (
@@ -52,24 +59,46 @@ export function episodePage(t, eligible, vectorFilters = null, widen = false) {
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
     ), ${vectorFilters ? hybridRanks(t,vectorFilters,widen) : ""}
-    selected as materialized (
-      select id,episode_id,score from ${vectorFilters ? "fused" : "lexical"}
+    ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
+      select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
     ), citations as (
       select distinct on (s.episode_id) s.episode_id,p.id
       from selected s join passages p on p.episode_id=s.episode_id
       join ${t.evidence} e on e.id=p.id
       where $10::text <> 'neutral'
-      order by s.episode_id, p.score * case
-        when $10='assistant' and e.speaker='assistant' then 9
-        when $10='personal' and e.speaker in ('tony','user')
-          and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
-          then 1.5
-        else 1 end desc,p.id
+      order by s.episode_id, ${citationScore} desc,p.id
     ), page as materialized (
       select coalesce(c.id,s.id) as id,
         -row_number() over (order by s.score desc,s.id) as score
       from selected s left join citations c using(episode_id)
+    )`}`;
+}
+
+// Expand only the already eligible lexical passages. A semantic-only episode
+// has a null join key and keeps just the indexed passage that matched.
+// Give each episode's best message its original position. A second equally
+// strong message costs 1.5 times that position, a third costs twice as much.
+// Ordinary page limits apply to the final ordered list, including lookahead.
+function messagePage(t, ranking, citationScore) {
+  const cap = ranking === "fused" ? "$12" : "$11";
+  return `ordered as (
+      select id,episode_id,row_number() over (order by score desc,id) as pos
+      from ${ranking}
+    ), choices as (
+      select o.pos,coalesce(p.id,o.id) as id,coalesce(${citationScore},1) as quality
+      from ordered o left join passages p on p.episode_id=o.episode_id
+      left join ${t.evidence} e on e.id=p.id
+    ), numbered as (
+      select *,row_number() over w as slot,first_value(quality) over w as strongest
+      from choices window w as (partition by pos order by quality desc,id)
+    ), costs as (
+      select id,slot,pos,case when slot=1 then 2*pos
+        when quality>0 then pos * (slot+1) * strongest / quality end as cost
+      from numbered where slot<=${cap}::int
+    ), page as materialized (
+      select id,-row_number() over (order by cost,slot,pos) as score
+      from costs order by cost,slot,pos limit $4 offset $5
     )`;
 }
 

@@ -155,9 +155,10 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
     captureShape, input => ({ ...prepareCapture(input, [...allowed]), capture_enabled: allowCapture === true }));
   register("validate_transfer", "Validate a portable transfer offline and report repairable field paths without saving, checking storage, or granting authorization. Use before archive_day or portable import.",
     { transfer: z.unknown() }, ({ transfer }) => inspectTransfer(transfer));
-  register("search_archive", "Search retained passages with lexical cues. Default literal mode uses web-search syntax. For a natural question spanning multiple messages, use episodes mode to get one cited match per episode from up to 512 candidates. Optionally narrow by source_id, role, or date. Follow next_offset for more results and each hit's read instruction for context. All recorded periods are searched unless dates are supplied." +
+  register("search_archive", "Search retained passages with lexical cues. Default literal mode uses web-search syntax. For a natural question spanning multiple messages, use episodes mode to get one cited match per episode from up to 512 candidates. Set per_episode (1 to 5, default 1) in nonliteral modes to allow more matching messages from an episode within the same result limit. Optionally narrow by source_id, role, or date. Follow next_offset for more results and each hit's read instruction for context. All recorded periods are searched unless dates are supplied." +
     (localHybrid ? " Hybrid mode also searches indexed paraphrases with the local model." : ""),
     localHybrid ? localArchiveSearchShape : archiveSearchShape, input => {
+    if (input.mode==="literal" && input.per_episode!==undefined) throw codedError("invalid");
     if (input.from && input.until && Date.parse(input.from) > Date.parse(input.until)) throw codedError("invalid");
     return services.searchArchive(input);
   });

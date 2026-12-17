@@ -324,6 +324,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
 
 export const archiveSearchShape = {
     mode:z.enum(["literal","episodes"]).default("literal"),
+    per_episode:z.number().int().min(1).max(5).optional(),
     query:z.string().trim().min(1).max(2000), from:z.iso.datetime({offset:true}).nullable().default(null),
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
@@ -349,7 +350,9 @@ function rankingStamp(t) {
 }
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached } = {}) {
-  const { query, from, until, limit, offset, source_id, role, mode } = z.object(localArchiveSearchShape).parse(input);
+  const { query, from, until, limit, offset, source_id, role, mode, per_episode } = z.object(localArchiveSearchShape).parse(input);
+  if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
+  const multiple = per_episode>1;
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -375,6 +378,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       params.push(JSON.stringify(Array.from(vector)));
     } catch { throw archiveError("unavailable"); }
   }
+  if (multiple) params.push(per_episode);
   // pg reports I only when idle. Under an existing transaction the caller
   // owns the settings. In autocommit the local change expires after this SQL.
   const widen = hybrid && client.getTransactionStatus?.() === "I";
@@ -388,7 +392,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
         and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;
   const eligible = `select r.id, r.score from ranked r where ${eligibleRole("r")}`;
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, eligible, vectorFilters, widen) : `page as materialized (
+  const page = terms ? episodePage(t, eligible, vectorFilters, widen, multiple) : `page as materialized (
       ${eligible} order by r.score desc, r.id limit $4 offset $5
     )`;
   const rank = `with ranked as (
@@ -429,7 +433,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   }
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:hybrid
+    coverage:multiple
+      ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes. " : ""}Missing evidence is unknown.`
+      : hybrid
       ? "Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to 20 results per method. Verify each citation. Missing evidence is unknown."
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
