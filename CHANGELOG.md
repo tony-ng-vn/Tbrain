@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.67.4
+
+2026-12-16
+
+**Tools**
+
+- Share the companion subprocess fixture and check error redaction for every failure mode.
+
 ## v0.67.3
 
 2026-12-16
