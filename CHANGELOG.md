@@ -4,6 +4,26 @@ Changes to Tbrain.
 
 ---
 
+## v0.113.0
+
+2026-12-17
+
+**API**
+
+- Combine brief passage search with optional local reranking when a neutral question names a visible speaker.
+- Keep ordinary brief results when the name is absent or keyword candidates lack embeddings.
+
+**Tools**
+
+- Accept --brief with --rerank for local passage search and compare first-page evidence, latency and context size.
+- Check that all five saved ConvoMem shortlists retain their original pages without extra model calls.
+
+**Docs**
+
+- Explain how to continue a reranked page and when to use the faster brief reader.
+
+---
+
 ## v0.112.0
 
 2026-12-17

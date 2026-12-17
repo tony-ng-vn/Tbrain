@@ -1385,3 +1385,24 @@ test("named speaker replays require all questions, complete permutations and mat
   const bad={...replay[0],brief:{...replay[0].brief,ids:[]}};
   assert.throws(()=>namedProbes(rows,replay.with(0,bad)));
 });
+
+test("reranked brief replays preserve every citation and reproduce independent probe rankings",async()=>{
+  const {rerankedBrief}=await import("../experiments/memory-bench/compare-brief-rerank.mjs");
+  const changes=load("brief-rerank");
+  const probes=load("brief-rerank-probes");
+  const {summary,costs}=rerankedBrief(changes,probes);
+  const all=summary.filter(r=>r.group==="all");
+  assert.deepEqual(all.map(r=>[r.limit,r.before]),[[1,735],[2,733],[5,903],["page",898],[10,987]]);
+  assert.ok(summary.filter(r=>r.limit===10).every(r=>r.gains===0 && r.losses===0));
+  const page=all.find(r=>r.limit==="page");
+  assert.ok(page.after>page.before && page.losses>0 && page.medianAfter<page.medianBefore);
+  const brief=costs.find(r=>r.name==="brief");
+  assert.deepEqual([brief.any,brief.all,brief.tokenMedian],[68,57,182]);
+  assert.throws(()=>rerankedBrief(changes.slice(1),probes));
+  const [index,q,count,order]=changes[0];
+  for (const bad of [[-1,q,count,order],[index,q,0,order],[index,q,count,Array(10).fill(1)]]) {
+    assert.throws(()=>rerankedBrief(changes.with(0,bad),probes));
+  }
+  const first=probes[0];
+  assert.throws(()=>rerankedBrief(changes,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
+});
