@@ -52,7 +52,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent, contextual } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -110,7 +110,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       where $10::text <> 'neutral'
       order by s.episode_id, ${citationScore} desc,p.id
     ), page as materialized (
-      select coalesce(c.id,s.id) as id,
+      select coalesce(c.id,s.id) as id,${contextual ? "s.score as blend_score," : ""}
         -row_number() over (order by s.score desc,s.id) as score
       from selected s left join citations c using(episode_id)
     )`}`;

@@ -37,7 +37,10 @@ function interval(groups) {
 }
 
 export function compareLocomo(rows,againstBlend=false) {
-  const previous=againstBlend ? load("locomo") : null;
+  return pairedLocomo(rows,againstBlend?load("locomo"):null,againstBlend?"blend":"wide",againstBlend?"adjacent":"blend");
+}
+
+export function pairedLocomo(rows,previous,beforeLabel,afterLabel) {
   assert.equal(rows.length,1978);
   assert.equal(new Set(rows.map(r=>r.index+"/"+r.q)).size,rows.length);
   assert.deepEqual([1,2,3,4,5].map(c=>rows.filter(r=>r.category===c).length),[281,321,89,841,446]);
@@ -62,7 +65,7 @@ export function compareLocomo(rows,againstBlend=false) {
       });
       const mean=side=>percent(sum(part.map(r=>r[side][j]))/part.length);
       const ref=targets.find(t=>t.metric===metric);
-      scores.push({group,metric,n:part.length,[againstBlend?"blend":"wide"]:mean("b"),[againstBlend?"adjacent":"blend"]:mean("a"),
+      scores.push({group,metric,n:part.length,[beforeLabel]:mean("b"),[afterLabel]:mean("a"),
         gains:part.filter(r=>r.a[j]>r.b[j]).length,losses:part.filter(r=>r.a[j]<r.b[j]).length,
         paired95:interval(clusters).join(" to "),
         ...(group==="overall"?{published:ref.best,target:ref.goal}:{})});

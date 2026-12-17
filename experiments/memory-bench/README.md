@@ -54,6 +54,8 @@ See [count ranking](counts.md) for changes to the first five conversations and t
 
 See [blend mode](blend.md) for LoCoMo and LongMemEval retrieval when match strength can change the leading result.
 
+See [contextual blend](contextual.md) for the effect and cost of scoring a citation with its surrounding messages.
+
 See [nearby search terms](adjacent.md) for the effect of matching distinct clues in one or two passages.
 
 See [keyword ranking costs](reuse.md) for paired response checks and timing on LoCoMo and the ten-million-passage fixture.

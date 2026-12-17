@@ -430,9 +430,31 @@ The default search and hosted tools are unchanged.
 
 Blend accepts only one citation per conversation.
 It uses the same local embedding model and supports the same optional reranking as wide hybrid search.
-Reranking keeps blend's first result.
+The `--rerank` option keeps blend's first result.
 Keep the mode unchanged between pages.
 See the [LoCoMo and LongMemEval comparisons](../experiments/memory-bench/blend.md) for the tradeoffs.
+
+### Scoring a citation in context
+
+Use `contextual: true` in local blend search to reconsider which conversation comes first.
+
+```sh
+node scripts/tbrain.mjs search "Who arranged the reunion?" --mode blend --contextual
+```
+
+The local MiniLM model scores up to ten conversations, even on a short first page.
+It can use one message on each side of the citation in the same conversation.
+It skips redacted and sender-deleted neighbors without looking farther.
+With a role or date filter it scores only the citation.
+The citation has priority within a 700-character excerpt, with up to 240 characters from the end of the preceding message.
+The tokenizer can truncate the question and excerpt together at 192 tokens.
+
+This option can replace the leading result and adds local inference time.
+It never changes the cited passage chosen for a conversation.
+An adjacent message can explain why the conversation ranked highly.
+Use the hit's read instruction to verify the original words and attribution.
+Keep `--contextual` on when following `next_offset`.
+Use it only in blend mode and leave `--rerank` off.
 
 ## Reranking local hybrid results
 

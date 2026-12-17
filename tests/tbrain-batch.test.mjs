@@ -1388,3 +1388,93 @@ test("brief search brings a later conversation forward before paging and recheck
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[change]);
   assert.deepEqual(ranked(await run()),[ids[0]]);
 });
+
+test("contextual blend scores bounded visible neighbors and can change the leading citation",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const {client}=db;
+  const anchors=[],before=[],after=[];
+  for (let i=0;i<12;i++) {
+    packet.source_key="window-"+i;
+    packet.messages.forEach((m,j)=>m.text=["remote","before "+i,"quartz "+i,"after "+i,"far"][j]);
+    packet.messages[2].at="2026-09-24T00:00:00.000Z";
+    const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+    anchors.push(ids[2]);before.push(ids[1]);after.push(ids[3]);
+  }
+  const cache=new Map(),calls=[];
+  const vector=[1,...Array(767).fill(0)];
+  const run=(extra={},scorePassages=async(_,texts)=>{
+    calls.push(texts);
+    return texts.map((_,i)=>i===1?6:0);
+  })=>searchArchive(client,"brain_dev",{
+    mode:"blend",query:"quartz",contextual:true,limit:12,source_id:packet.source_id,...extra,
+  },{cache,embedQuery:async()=>vector,scorePassages});
+  const prior=await run({contextual:false});
+  const best=anchors.indexOf(prior.hits[0].id);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[before[best]]);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const first=await run({limit:1});
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].length,10);
+    assert.equal(calls[0][0],"quartz "+best+"\nafter "+best);
+    assert.ok(!JSON.stringify([...cache.values()]).includes("quartz"));
+    const promoted=anchors.indexOf(prior.hits[1].id);
+    assert.equal(calls[0][1],["before "+promoted,"quartz "+promoted,"after "+promoted].join("\n"));
+    assert.deepEqual(first.hits,[prior.hits[1]]);
+    const full=await run();
+    assert.deepEqual([...first.hits,...(await run({offset:1,limit:11})).hits],full.hits);
+    assert.deepEqual(full.hits.slice(2),prior.hits.slice(2));
+    assert.deepEqual(await run({contextual:false}),prior);
+    const count=calls.length;
+    assert.deepEqual((await run({offset:10})).hits,prior.hits.slice(10));
+    assert.equal(calls.length,count);
+    for (const extra of [{role:"user"},{until:"2026-12-01T00:00:00Z"}]) {
+      assert.equal((await run(extra)).hits.length,12);
+      assert.equal(calls.at(-1).length,10);
+      assert.ok(calls.at(-1).every(s=>/^quartz \d+$/.test(s)));
+    }
+    for (const extra of [{mode:"hybrid"},{mode:"literal"},{rerank:true},{brief:true}]) {
+      await assert.rejects(run(extra),{code:"invalid"});
+    }
+  } finally {await client.query("rollback");}
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[after[best]]);
+  await run();
+  assert.equal(calls.at(-1)[0],"quartz "+best);
+  cache.clear();
+  await assert.rejects(run({},async()=>[NaN]),{code:"unavailable"});
+});
+
+test("context excerpts keep long citations and bound adjacent text without changing ties",async()=>{
+  const {rankContext}=await import("../scripts/lib/archive-rerank.mjs");
+  const pair=["center","c".repeat(800)].map(quote=>({
+    quote,preceding:"b".repeat(500),following:"a".repeat(500),blend_score:1,
+  }));
+  const same=await rankContext(pair,"query",async(_,texts)=>{
+    assert.deepEqual(texts,["b".repeat(240)+"\ncenter\n"+"a".repeat(452),"c".repeat(700)]);
+    return [3,3];
+  });
+  assert.deepEqual(same,pair);
+  await assert.rejects(rankContext(pair,"query",async()=>[0,NaN]),/Invalid ranking scores/);
+});
+
+test("contextual blend does not score or cross a redacted neighbor",async t=>{
+  const {db,packet}=await setup(t,1);
+  const {client}=db;
+  for (let i=0;i<2;i++) {
+    const texts=["unrelated","[REDACTED:sensitive]","quartz "+i];
+    const {rows:[{id}]}=await client.query(
+      "insert into brain_dev.episodes(source_id,raw) values($1,$2) returning id",[packet.source_id,texts.join("\n")]);
+    let pos=0;
+    for (const [j,text] of texts.entries()) {
+      await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,redaction_reason)
+        values ($1,$2,'tony',$3,$4,$5)`,[id,text,pos,pos+text.length,j===1?"sensitive":null]);
+      pos+=text.length+1;
+    }
+  }
+  let scored;
+  await searchArchive(client,"brain_dev",{query:"quartz",mode:"blend",contextual:true},{
+    embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>{ scored=texts; return [0,0]; },
+  });
+  assert.deepEqual(scored.toSorted(),["quartz 0","quartz 1"]);
+});

@@ -1067,3 +1067,46 @@ test("brief updates distinguish changing facts from losses on single-message que
   assert.throws(()=>compareUpdates(updates.slice(1)));
   assert.throws(()=>compareUpdates(updates,[[]]));
 });
+
+test("contextual scoring only moves a permutation of the plain blend prefix",async()=>{
+  const {contextualOrder,scoreContextual,contextualTimes}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const before=Array.from({length:14},(_,i)=>13-i);
+  const positions=Array.from({length:10},(_,i)=>9-i);
+  assert.deepEqual(contextualOrder(before,positions),[4,5,6,7,8,9,10,11,12,13,3,2,1,0]);
+  assert.deepEqual(contextualOrder([1,0],[1,0]),[0,1]);
+  for (const bad of [positions.slice(1),positions.with(1,9),positions.with(0,10)]) {
+    assert.throws(()=>contextualOrder(before,bad));
+  }
+  const updates=load("contextual-locomo");
+  assert.throws(()=>scoreContextual(updates.slice(1)));
+  assert.throws(()=>scoreContextual(updates.with(0,updates[1])));
+  const times=load("contextual-times");
+  assert.deepEqual(contextualTimes(times).map(t=>t.n),[28,28,28]);
+  assert.throws(()=>contextualTimes(times.slice(1)));
+});
+
+test("contextual rankings distinguish first-hit gains from complete conversation coverage",async()=>{
+  const {scoreContextual}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const {locomo,transfer}=scoreContextual();
+  assert.deepEqual(locomo.filter(r=>r.metric==="hit1").map(r=>[r.n,r.plain,r.contextual,r.gains,r.losses]),
+    [[1978,76.34,79.07,85,31],[1154,77.73,79.98,43,17],[824,74.39,77.79,42,14]]);
+  assert.equal(locomo.filter(r=>r.group==="overall" && r.contextual>=r.target).length,0);
+  const sessions=transfer.filter(r=>r.group==="overall" && r.unit==="session");
+  assert.deepEqual(sessions.filter(r=>r.k===5).map(r=>[r.before,r.after,r.gains,r.losses]),
+    [[437,443,8,2],[450,443,3,10],[436,443,7,0],[448,443,4,9]]);
+  assert.ok(sessions.filter(r=>!r.rerank && r.k===10).every(r=>r.gains+r.losses===0));
+  const changed=load("contextual-expanded");
+  assert.throws(()=>scoreContextual(undefined,changed.with(0,changed[1])));
+  assert.throws(()=>scoreContextual(undefined,undefined,undefined,[[]]));
+});
+
+test("timed contextual hits require a correct result inside the time budget",async()=>{
+  const {timedHits}=await import("../experiments/memory-bench/compare-contextual.mjs");
+  const pairs=load("contextual-pairs");
+  assert.deepEqual(timedHits(pairs).map(r=>[r.n,r.hits,r.within50,r.within100]),
+    [[216,169,169,169],[216,173,138,173]]);
+  assert.throws(()=>timedHits(pairs.slice(1)));
+  const bad=structuredClone(pairs);
+  bad[4].ids[1][0]=-1;
+  assert.throws(()=>timedHits(bad));
+});
