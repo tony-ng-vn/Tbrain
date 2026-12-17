@@ -1,0 +1,36 @@
+{"group":"Memora FAMA","name":"Qwen3-32B no reasoning","scores":{"remember-week":26.12,"remember-month":21.14,"remember-quarter":19.24,"recommend-week":50.16,"recommend-month":50.3,"recommend-quarter":48.88,"reason-week":6.0,"reason-month":2.0,"reason-quarter":6.0}}
+{"group":"Memora FAMA","name":"Claude Sonnet 4.5 no reasoning","scores":{"remember-week":27.5,"remember-month":19.42,"remember-quarter":21.25,"recommend-week":43.62,"recommend-month":39.0,"recommend-quarter":44.02,"reason-week":6.66,"reason-month":3.0,"reason-quarter":5.5}}
+{"group":"Memora FAMA","name":"Gemini 3 Pro Preview no reasoning","scores":{"remember-week":20.36,"remember-month":21.44,"remember-quarter":17.28,"recommend-week":45.12,"recommend-month":45.94,"recommend-quarter":52.56,"reason-week":6.66,"reason-month":4.0,"reason-quarter":4.0}}
+{"group":"Memora FAMA","name":"GPT-5.2 no reasoning","scores":{"remember-week":25.32,"remember-month":19.92,"remember-quarter":23.39,"recommend-week":54.8,"recommend-month":51.12,"recommend-quarter":53.36,"reason-week":4.66,"reason-month":0.0,"reason-quarter":1.0}}
+{"group":"Memora FAMA","name":"Qwen3-32B reasoning","scores":{"remember-week":23.86,"remember-month":25.62,"remember-quarter":17.14,"recommend-week":50.04,"recommend-month":53.06,"recommend-quarter":47.71,"reason-week":6.66,"reason-month":9.0,"reason-quarter":3.0}}
+{"group":"Memora FAMA","name":"Claude Sonnet 4.5 reasoning","scores":{"remember-week":26.56,"remember-month":21.4,"remember-quarter":19.13,"recommend-week":52.4,"recommend-month":60.9,"recommend-quarter":51.78,"reason-week":4.0,"reason-month":0.0,"reason-quarter":2.5}}
+{"group":"Memora FAMA","name":"Gemini 3 Pro Preview reasoning","scores":{"remember-week":21.02,"remember-month":23.26,"remember-quarter":18.12,"recommend-week":43.36,"recommend-month":44.92,"recommend-quarter":50.83,"reason-week":6.0,"reason-month":10.0,"reason-quarter":8.5}}
+{"group":"Memora FAMA","name":"GPT-5.2 reasoning","scores":{"remember-week":25.7,"remember-month":19.22,"remember-quarter":22.16,"recommend-week":53.4,"recommend-month":51.6,"recommend-quarter":53.36,"reason-week":4.66,"reason-month":0.0,"reason-quarter":2.0}}
+{"group":"Memora FAMA","name":"A-Mem","scores":{"remember-week":71.82,"remember-month":41.9,"remember-quarter":40.78,"recommend-week":35.04,"recommend-month":37.52,"recommend-quarter":34.95,"reason-week":2.0,"reason-month":2.0,"reason-quarter":5.0}}
+{"group":"Memora FAMA","name":"LangMem","scores":{"remember-week":71.16,"remember-month":42.0,"remember-quarter":39.14,"recommend-week":48.88,"recommend-month":44.08,"recommend-quarter":33.85,"reason-week":30.0,"reason-month":14.0,"reason-quarter":11.0}}
+{"group":"Memora FAMA","name":"Mem-0","scores":{"remember-week":40.42,"remember-month":21.08,"remember-quarter":19.9,"recommend-week":52.58,"recommend-month":36.2,"recommend-quarter":38.47,"reason-week":16.0,"reason-month":0.0,"reason-quarter":2.0}}
+{"group":"Memora FAMA","name":"MemoBase","scores":{"remember-week":43.6,"remember-month":20.08,"remember-quarter":15.18,"recommend-week":68.94,"recommend-month":58.46,"recommend-quarter":45.62,"reason-week":18.0,"reason-month":7.0,"reason-quarter":1.0}}
+{"group":"Memora FAMA","name":"MemoryOS","scores":{"remember-week":51.84,"remember-month":29.78,"remember-quarter":25.05,"recommend-week":62.64,"recommend-month":48.54,"recommend-quarter":44.02,"reason-week":20.66,"reason-month":6.0,"reason-quarter":5.5}}
+{"group":"Memora FAMA","name":"Nemori","scores":{"remember-week":65.06,"remember-month":44.08,"remember-quarter":33.83,"recommend-week":52.84,"recommend-month":45.9,"recommend-quarter":41.66,"reason-week":18.66,"reason-month":0.0,"reason-quarter":6.5}}
+{"group":"MemoryArena matched","name":"MemoryLake","scores":{"math-PS":29.5,"math-SR":22.5,"physics-PS":64.5,"physics-SR":60.0,"travel-SPS":43.0,"travel-SR":0.0,"shopping-step":29.6,"shopping-SR":0.0,"progressive-PS":6.7,"progressive-SR":20.0}}
+{"group":"MemoryArena matched","name":"Mem0","scores":{"math-PS":28.4,"math-SR":20.0,"physics-PS":45.9,"physics-SR":30.0,"travel-SPS":27.2,"travel-SR":0.0,"shopping-step":24.3,"shopping-SR":0.0,"progressive-PS":8.9,"progressive-SR":15.0}}
+{"group":"MemoryArena matched","name":"Vector RAG","scores":{"math-PS":28.9,"math-SR":17.5,"physics-PS":57.4,"physics-SR":40.0,"travel-SPS":45.7,"travel-SR":0.0,"shopping-step":29.7,"shopping-SR":0.0,"progressive-PS":5.6,"progressive-SR":10.0}}
+{"group":"MemoryArena matched","name":"Long context","scores":{"math-PS":27.6,"math-SR":12.5,"physics-PS":59.1,"physics-SR":45.0,"travel-SPS":53.1,"travel-SR":0.0,"shopping-step":30.0,"shopping-SR":0.7,"progressive-PS":5.3,"progressive-SR":10.0}}
+{"group":"LoCoMo retrieval","name":"gte-base early","scores":{"hit1":38.4,"recall3":55.2,"recall5":67.3,"mrr":53.5,"ndcg5":53.2}}
+{"group":"LoCoMo retrieval","name":"gte-base late","scores":{"hit1":51.9,"recall3":67.1,"recall5":76.3,"mrr":64.8,"ndcg5":64.6}}
+{"group":"LoCoMo retrieval","name":"bge-base early","scores":{"hit1":38.6,"recall3":57.1,"recall5":67.4,"mrr":54.2,"ndcg5":53.6}}
+{"group":"LoCoMo retrieval","name":"bge-base late","scores":{"hit1":54.7,"recall3":69.9,"recall5":79.1,"mrr":67.5,"ndcg5":67.5}}
+{"group":"LoCoMo retrieval","name":"e5-base-v2 early","scores":{"hit1":40.7,"recall3":57.4,"recall5":68.7,"mrr":55.7,"ndcg5":55.2}}
+{"group":"LoCoMo retrieval","name":"e5-base-v2 late","scores":{"hit1":58.0,"recall3":74.4,"recall5":81.7,"mrr":70.5,"ndcg5":70.8}}
+{"group":"LoCoMo retrieval","name":"mxbai-large early","scores":{"hit1":40.5,"recall3":58.9,"recall5":69.6,"mrr":55.8,"ndcg5":55.7}}
+{"group":"LoCoMo retrieval","name":"mxbai-large late","scores":{"hit1":57.8,"recall3":73.2,"recall5":81.2,"mrr":70.1,"ndcg5":70.3}}
+{"group":"LoCoMo retrieval","name":"bge-large early","scores":{"hit1":40.3,"recall3":58.3,"recall5":69.5,"mrr":55.5,"ndcg5":55.5}}
+{"group":"LoCoMo retrieval","name":"bge-large late","scores":{"hit1":60.2,"recall3":75.9,"recall5":82.3,"mrr":72.1,"ndcg5":72.2}}
+{"group":"LoCoMo retrieval","name":"e5-large-v2 early","scores":{"hit1":42.7,"recall3":60.1,"recall5":71.2,"mrr":57.6,"ndcg5":57.3}}
+{"group":"LoCoMo retrieval","name":"e5-large-v2 late","scores":{"hit1":66.4,"recall3":79.2,"recall5":86.3,"mrr":76.7,"ndcg5":76.9}}
+{"group":"LoCoMo retrieval","name":"gte-base late+BM25","scores":{"hit1":69.1,"recall3":80.6,"recall5":86.2,"mrr":78.8,"ndcg5":78.3}}
+{"group":"LoCoMo retrieval","name":"bge-base late+BM25","scores":{"hit1":69.9,"recall3":81.2,"recall5":87.1,"mrr":79.4,"ndcg5":79.1}}
+{"group":"LoCoMo retrieval","name":"e5-base-v2 late+BM25","scores":{"hit1":70.2,"recall3":81.9,"recall5":87.1,"mrr":79.8,"ndcg5":79.4}}
+{"group":"LoCoMo retrieval","name":"mxbai-large late+BM25","scores":{"hit1":71.3,"recall3":82.4,"recall5":87.9,"mrr":80.6,"ndcg5":80.2}}
+{"group":"LoCoMo retrieval","name":"bge-large late+BM25","scores":{"hit1":72.1,"recall3":83.3,"recall5":88.4,"mrr":81.2,"ndcg5":80.9}}
+{"group":"LoCoMo retrieval","name":"e5-large-v2 late+BM25","scores":{"hit1":75.2,"recall3":84.6,"recall5":89.4,"mrr":83.5,"ndcg5":82.9}}

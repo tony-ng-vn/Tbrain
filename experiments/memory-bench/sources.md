@@ -1,0 +1,94 @@
+# Source map and scoring boundaries
+
+Snapshot date is 2026-12-16.
+Each line of the data files is one result row.
+Benchmark rows include multiple versions, controls and anonymous entries.
+Counts of rows are not counts of products.
+Numeric values are as reported unless a unit conversion is specified.
+A missing field or null means unreported or inapplicable.
+
+## Product coverage
+
+Start with portable memory tools such as GBrain, managed memory services such as Mem0, Zep, Supermemory and Honcho, and deployable systems such as Hindsight, MemOS, Cognee and MemMachine.
+Compare workflow memory against Mastra, LangMem and the coding track, and compare personal assistants on preference changes, abstention and disclosure.
+Include full history, keyword search and vector retrieval as controls.
+The [earlier product survey](../../docs/research/2026-07-10-universal-personal-ai-memory-landscape.md) covers personal memory, provenance and cross-agent portability.
+The tables below cover the public numbers I could substantiate.
+Do not infer a score for a current ChatGPT, Claude, Gemini, Letta or AgentCore release from a model used as a reader or a historical integration.
+
+## Agent Memory Leaderboard
+
+[Official protocol](https://github.com/AML-memory/agent-memory-leaderboard) and [Cycle 2 results](https://agentmemories.ai/results/cycle-2/) released 2026-11-19.
+[aml.jsonl](data/aml.jsonl) retains all 289 rows from six boards, 239 distinct displayed names, 8,165 numeric fields, versions, submission IDs and available repository URLs.
+The [publication payload](https://agentmemories.ai/static/cycle2-display.js) had SHA-256 5087ecb1e5c5cb1a63d195d71f8b81456500c0d5d3aa6dacaa98338c9bfac53d.
+The extract keeps the displayed values and coding arms, excluding internal weighting detail.
+Unicode names are JSON-escaped.
+The academic and industry boards identify open and closed entries.
+Commercial subsets can repeat entries.
+Text, coding and multimodal have separate tasks.
+Only compare within a track and evaluation contract.
+Some tasks are private, so local runs cannot establish official placement.
+
+| Track and metric | Leader | Published | Target |
+| --- | --- | ---: | ---: |
+| Text overall | MemoraX | 69.26 | 84.63 |
+| Temporal reasoning | MemoraX | 67.05 | 83.525 |
+| Evidence support | ZTE-XYDT-FlexMem | 50.15 | 75.075 |
+| Forgetting and suppression | QMEM | 54.64 | 77.32 |
+| Abstention | NotOxMem | 96.74 | 98.37 |
+| Disclosure minimization | EvidenceMemory | 53.87 | 76.935 |
+| Coding overall | MemoraX | 68.00 | 84.00 |
+| Multimodal overall | MemoraX | 53.68 | 76.84 |
+
+D is the overall score in each track.
+Text Q through X cover facts, multi-hop reasoning, time, governance, personalization, rule execution, safety and streaming.
+Text Y through AA cover direct facts, attribution and structured fields.
+AB through AE cover aggregation, causality, evidence validation and world knowledge.
+AF through AH cover dates, ordering and evolving views.
+AI through AM cover current values, conflicts, forgetting, applicability and synthesis.
+AN through AP cover preferences, stereotype resistance and personal context.
+AQ through AU cover domain reasoning, rules, workflows, empirical inference and formatting.
+AV and AW measure abstention and disclosure minimization.
+Multimodal Q through V cover retrieval, association, time, learning, personalization and evidence governance.
+W through Z cover recall, extraction, atomic retrieval and visual reasoning.
+AA through AI cover multi-hop, cross-session, relationship, time, updating, synthesis, implicit preference, insufficient evidence and refusal.
+Coding scores distinguish relevant and noisy history across 150 tasks each, with separate feature and bug-fix results.
+Coding resource tiers are ordinal and cannot support a numeric speedup claim.
+
+## Other public evaluations
+
+- [amb.jsonl](data/amb.jsonl) contains 116 [Hindsight comparison rows](https://benchmarks.hindsight.ai/benchmarks) with dataset or run URLs.
+  The suite covers LongMemEval-S, LoCoMo, PersonaMem, LifeBench, four BEAM lengths, PrecisionMemBench, SDE-Bench, two ViDoRe variants, LegalBench-RAG, ATM-Bench and SupportBench.
+  BEAM 10M counts tokens, while our scaling fixture counts passages.
+  AMB runs and external claims are labeled separately.
+  External claims can differ even within a group.
+  The first five AMB memory families use Gemini 3.1 Pro answers and Gemini 2.5 Flash-Lite grading in the linked comparison.
+  Accuracy, first-try fixes, recall and nDCG use a 100-point scale.
+  Prices are dollars per thousand searches where supplied.
+- [mem0.jsonl](data/mem0.jsonl) records [Mem0 v1, Table 2](https://arxiv.org/html/2504.19413v1) on LoCoMo.
+  Search and total latency are seconds, score is judge percentage, spread is the reported plus/minus and tokens are memory tokens.
+  RAG names encode retrieved chunks and chunk size.
+  Mem0 reports 200 ms search p95 and 1,440 ms total p95.
+  The corresponding targets are 100 and 720 ms under that protocol.
+- [tax.jsonl](data/tax.jsonl) records [MemoryTax v1, Table 2](https://arxiv.org/html/2610.29823v1) for 152 questions.
+  Each reader has its own group.
+  Build and query are USD excluding the judge, and the five accuracy fields are percentages.
+  Missing build cost is left null, never treated as a measured zero.
+  The individual category denominators are 70, 32, 37 and 13.
+- [studies.jsonl](data/studies.jsonl) includes [Memora Table 3](https://arxiv.org/html/2604.20006v1) on obsolete memories across three durations, [MemoryArena Table 3](https://arxiv.org/html/2608.13883v1) on multi-session task success and partial progress, and [lexical-dense fusion Tables 2 and 4](https://arxiv.org/html/2606.04194v1) on LoCoMo retrieval.
+  All scores are on a 100-point scale, including fusion fractions multiplied by 100.
+  Treat Mem0 progressive retrieval as qualified by the paper's footnote.
+  Travel success is zero across all four systems, so 50 points is a stretch goal.
+- [claims.jsonl](data/claims.jsonl) records vendor-specific measurements and direct source links.
+  GBrain uses retrieval hit counts, while the QA rows depend on reader and grading choices.
+  MemoryHub's majority-of-five figure must be kept separate from single-run results.
+  The 94.87 Mastra figure is a reported score and must not be reverse-engineered into a count out of 500.
+
+## Additional tests to qualify
+
+[LongMemEval-V2](https://arxiv.org/abs/2605.12493) tests learning from past work.
+[MemoryArena](https://arxiv.org/abs/2602.16313) tests downstream actions.
+[Interaction preferences](https://arxiv.org/abs/2610.30485) test whether an assistant avoids repeating a question.
+[MemDelta](https://arxiv.org/abs/2606.29914) motivates matched budgets and explicit ablations.
+Prioritize those capabilities and private-access tests over tuning a single public set.
+No comparable local results for these protocols are claimed here.

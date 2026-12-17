@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { makeClient } from "../scripts/brain.mjs";
+import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { searchArchive } from "../scripts/lib/tbrain-store.mjs";
+
+test("warm archive pages reuse only ranked IDs and reject stale rankings", async t => {
+  const { client, url, close } = await createTbrainTestDatabase();
+  const writer = makeClient({ connectionString: url });
+  await writer.connect();
+  t.after(async () => { await writer.end(); await close(); });
+  const source = randomUUID(), episode = randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')", [source]);
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Synthetic')", [episode,source]);
+  const insert = (db, n, quote) => db.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+    values($1,$2,'tony',$3::int,$3::int+length($2))`, [episode,quote,n]);
+  await insert(client, 0, "quartz");
+  await insert(client, 100, "quartz quartz");
+  const cache = new Map();
+  let ranks = 0, calls = 0;
+  const observed = { query(sql, args) {
+    calls++;
+    if (sql.includes("ts_rank_cd")) ranks++;
+    return client.query(sql, args);
+  } };
+  const read = async (changes = {}) => {
+    const input = { query: "quartz", role: "user", limit: 1, ...changes };
+    const result = await searchArchive(observed, "brain_dev", input, { cache });
+    assert.deepEqual(result, await searchArchive(client, "brain_dev", input));
+    return result;
+  };
+  await client.query("begin isolation level repeatable read read only");
+  const first = await read();
+  assert.equal(first.next_offset,1);
+  assert.deepEqual(await read(), first);
+  assert.equal(calls,2);
+  assert.equal(ranks,1);
+  assert.ok(!JSON.stringify([...cache]).includes("quartz"));
+  for (const extra of [{offset:1},{role:"assistant"},{source_id:randomUUID()},{limit:2},
+    {from:"2020-01-01T00:00:00Z"},{until:"2021-01-01T00:00:00Z"}]) await read(extra);
+  assert.equal(ranks,7);
+  await client.query("commit");
+  await writer.query("begin");
+  await insert(writer, 200, "quartz quartz quartz");
+  assert.deepEqual(await read(), first);
+  await writer.query("commit");
+  await client.query("begin isolation level repeatable read read only");
+  const updated = await read();
+  assert.equal(updated.hits[0].text,"quartz quartz quartz");
+  const before = ranks;
+  assert.deepEqual(await read(),updated);
+  assert.equal(ranks,before);
+  await client.query("commit");
+  await client.query("begin");
+  await insert(client, 300, "quartz quartz quartz quartz");
+  assert.equal((await read()).hits[0].text,"quartz quartz quartz quartz");
+  await client.query("rollback");
+  assert.deepEqual(await read(), updated);
+  await writer.query("update brain_dev.sources set label='Changed' where id=$1", [source]);
+  assert.equal((await read()).hits[0].source.label,"Changed");
+});
+
+test("a new hosted request still authenticates and re-reads its page", async t => {
+  const { remoteMcp, randomToken } = await import("../lib/cloud-mcp.mjs");
+  const { client, close } = await createTbrainTestDatabase();
+  const previous = process.env.BRAIN_SCHEMA;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.BRAIN_SCHEMA;
+    else process.env.BRAIN_SCHEMA = previous;
+    await close();
+  });
+  process.env.BRAIN_SCHEMA = "brain_dev";
+  await client.query(`with source as (insert into brain_dev.sources(kind,label) values('test','fixture') returning id),
+    episode as (insert into brain_dev.episodes(source_id,raw) select id,'quartz' from source returning id)
+    insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset) select id,'quartz',0,6 from episode`);
+  let allowed = true, checks = 0, ranks = 0, reads = 0;
+  const pool = {
+    async query() { checks++; return { rows: allowed ? [{capture:false}] : [] }; },
+    async connect() {
+      return { release() {}, query(sql, args) {
+        reads++;
+        if (sql.includes("ts_rank_cd")) ranks++;
+        return client.query(sql,args);
+      } };
+    },
+  };
+  const origin = "https://synthetic.invalid";
+  const key = randomToken();
+  const request = () => remoteMcp(new Request(origin + "/api/mcp", {
+    method:"POST", headers: { Authorization:"Bearer " + key, "Content-Type":"application/json",
+      Accept:"application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc:"2.0", id:1, method:"tools/call",
+      params:{ name:"search_archive", arguments:{query:"quartz"} } }),
+  }),pool,{TBRAIN_ORIGIN:origin});
+  await client.query("begin isolation level repeatable read read only");
+  const first = (await (await request()).json()).result.structuredContent;
+  assert.equal(first.hits[0].text,"quartz");
+  assert.deepEqual((await (await request()).json()).result.structuredContent,first);
+  allowed = false;
+  assert.equal((await request()).status,401);
+  assert.deepEqual({checks,ranks,reads},{checks:3,ranks:1,reads:2});
+  await client.query("rollback");
+});
