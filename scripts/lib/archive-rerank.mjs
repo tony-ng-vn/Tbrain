@@ -156,12 +156,20 @@ function selectFirstFive(ranked,priority) {
   ranked.splice(0,top.length,...top);
 }
 
-// A count can depend on the initial report even when a later follow-up
-// repeats more keywords. Only use messages that already passed the filters.
-function selectCountMessages(ranked) {
+// The timing of an event can appear in a follow-up that names a duration.
+// A duration is a ranking clue only. It does not establish an event date.
+const duration = /\b(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|few|couple of)\s+(?:minutes?|hours?|days?|weeks?|months?|years?)\b/i;
+function durationPriority({row}) {
+  return Number((row.speaker==="user" || row.speaker==="tony") && duration.test(row.quote.slice(0,700)));
+}
+
+// Reconsider only slots four and five. Keep the original order within
+// each group and every conversation already represented in the first five.
+function selectMessagePair(ranked,priority) {
   const choices=ranked.slice(3,PRESERVE);
-  if (!choices.some(entry=>entry.userOpening)) return;
-  const preferred=[...choices].sort((a,b)=>b.countScore-a.countScore).slice(0,2);
+  // Evaluate each bounded excerpt at most once, even on ties.
+  const preferred=choices.map(entry=>({entry,value:priority(entry)}))
+    .sort((a,b)=>b.value-a.value).slice(0,2).map(c=>c.entry);
   const represented=new Set([...ranked.slice(0,3),...preferred].map(entry=>entry.row.episode_id));
   if (choices.slice(0,2).some(entry=>!represented.has(entry.row.episode_id))) return;
   choices.sort((a,b)=>Number(preferred.includes(b))-Number(preferred.includes(a)));
@@ -238,8 +246,12 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       selectFirstFive(ranked,entry=>entry.countScore);
     }
   }
-  if (events && perEpisode>1 && ranked.length>5 && /\b(how many|total)\b/i.test(query)) {
-    selectCountMessages(ranked);
+  if (events && perEpisode>1 && ranked.length>5) {
+    if (/\b(how many|total)\b/i.test(query)) {
+      if (ranked.slice(3,PRESERVE).some(entry=>entry.userOpening)) selectMessagePair(ranked,entry=>entry.countScore);
+    } else if (/\bor\b/i.test(query) && /\b(first|earlier|later|before|after|order)\b/i.test(query)) {
+      selectMessagePair(ranked,durationPriority);
+    }
   }
   // Preserve every unscored candidate in its original relative order.
   const selected = new Set(positions);

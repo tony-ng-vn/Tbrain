@@ -769,3 +769,35 @@ test("money and timeline effects reconcile with all prior rankings",async()=>{
   assert.throws(()=>compareHistoryDetails([...changes,changes[0]]));
   assert.throws(()=>compareHistoryDetails(changes,load("events")));
 });
+
+test("the five-message ceiling accounts for fixed slots and missing conversations",async()=>{
+  const {fitsFive}=await import("../experiments/memory-bench/compare-durations.mjs");
+  const citations=[[0,0],[1,0],[2,0],[3,0],[3,1],[4,0],[5,0],[5,1],[6,0],[7,0]];
+  const row={citations,supporting:[[4,0],[5,0]]};
+  assert.equal(fitsFive(row,5),false);
+  assert.equal(fitsFive(row,10),true);
+  assert.equal(fitsFive(row,10,true),false);
+  assert.equal(fitsFive({...row,supporting:[[1,0],[4,0]]},10,true),true);
+  assert.equal(fitsFive({...row,supporting:[[3,1],[4,0]]},10,true),true);
+  assert.equal(fitsFive({...row,supporting:citations.slice(0,6)},10),false);
+  assert.equal(fitsFive({...row,supporting:[[8,0]]},10),false);
+});
+
+test("duration comparisons preserve the first three and all ten across both caps and indexes",async()=>{
+  const {compareDurations}=await import("../experiments/memory-bench/compare-durations.mjs");
+  const changes=load("durations");
+  const results=compareDurations(changes);
+  assert.deepEqual(results.map(r=>r.cap),[5,12]);
+  for (const {scores,bounds,coverage} of results) {
+    const totals=scores.filter(r=>r.group==="overall");
+    assert.deepEqual(totals.filter(r=>r.k===5).map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+      [[470,381,384,3,0],[470,378,382,4,0]]);
+    assert.ok(totals.filter(r=>r.k!==5).every(r=>r.gains+r.losses===0 && r.anyBefore===r.anyAfter));
+    assert.deepEqual(bounds.map(r=>[r.complete,r.protectedTen,r.ten,r.twenty,r.forty,r.tooMany]),
+      [[384,395,410,424,427,6],[382,399,407,420,431,6]]);
+    assert.ok(coverage.every(r=>r.sessionsAfter>=r.sessionsBefore));
+  }
+  assert.throws(()=>compareDurations([...changes,changes[0]]));
+  assert.throws(()=>compareDurations([{...changes[0],cap:1}]));
+  assert.throws(()=>compareDurations(changes,[]));
+});

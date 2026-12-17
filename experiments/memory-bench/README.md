@@ -24,6 +24,7 @@ See [deeper message retrieval](deep-messages.md) for the effect of raising the l
 See [later personal results](personal-tail.md) for the effect of reordering matches after forty.
 See [later opening messages](later-openings.md) for the effect of including weaker user openings when another turn matches strongly.
 See [money and timeline questions](history-details.md) for explicit amounts, relative time clues and their effects at cutoffs from forty through fifty.
+See [event comparisons](durations.md) for duration clues and how many questions can fit all required evidence in the first five results.
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 

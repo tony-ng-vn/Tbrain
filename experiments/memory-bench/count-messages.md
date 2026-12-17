@@ -65,6 +65,9 @@ This measures evidence retrieval, leaving answer accuracy, abstentions and produ
 
 ## Reproduce
 
+Use commit `40aa8fb` for the live commands below.
+Use [the event comparison](durations.md#reproduce) to verify the current order.
+
 Use the [pinned input and loopback database](README.md#how-to-run-it).
 The first command reads the stored rankings offline.
 The next three run both indexing budgets and check the full results against the stored comparison.

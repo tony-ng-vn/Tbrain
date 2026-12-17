@@ -258,3 +258,33 @@ test("message counts can surface user openings without dropping a top-five conve
   const replies=rows.map(row=>({...row,speaker:row.is_opening?"assistant":"user"}));
   assert.deepEqual(await rank(replies),await rank(replies,"When did I travel?"));
 });
+
+test("event comparisons can surface durations without losing a top-five conversation",async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    speaker:i===7?"tony":"user",quote:"Details "+i,episode_id:"episode-"+i,
+  }));
+  rows[3].episode_id=rows[0].episode_id;
+  rows[4].episode_id=rows[1].episode_id;
+  rows[5].quote="I ran 5 miles";
+  rows[6].quote="The repair took three weeks";
+  rows[7].quote="The car was gone for 12 days";
+  rows[8].quote="It was a month";
+  rows[10].quote="Wait two hours";
+  const query="Which happened first, the repair or the drive?";
+  const tied=async(_,texts)=>texts.map(()=>0);
+  const rank=(input,question=query,intent="neutral",cap=5)=>rerankArchive(input,question,intent,tied,cap);
+  const expected=[...rows.slice(0,3),rows[6],rows[7],...rows.slice(3,6),...rows.slice(8)];
+  assert.deepEqual(await rank(rows),expected);
+  assert.deepEqual(await rank(rows,"Did I travel before or after the repair?","personal",12),expected);
+  assert.deepEqual(await rank(rows,"Which event happened first?"),rows);
+  assert.deepEqual(await rank(rows,"Was the repair quick or slow?"),rows);
+  assert.deepEqual(await rank(rows,query,"neutral",1),rows);
+  assert.deepEqual(await rank(rows,query,"assistant"),rows);
+  assert.deepEqual(await rank(rows,query,"discussion"),rows);
+  assert.deepEqual(await rank(rows.map((r,i)=>({...r,episode_id:String(i)}))),
+    rows.map((r,i)=>({...r,episode_id:String(i)})));
+  const replies=rows.map(r=>({...r,speaker:"assistant"}));
+  assert.deepEqual(await rank(replies),replies);
+  const late=rows.map(r=>({...r,quote:"x".repeat(700)+" "+r.quote}));
+  assert.deepEqual(await rank(late),late);
+});
