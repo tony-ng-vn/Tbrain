@@ -2,7 +2,7 @@
 
 Snapshot taken on 2026-12-16.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 495 external result rows, including variants and controls, with 8,801 scored values across 163 target groups.
+There are 499 external result rows, including variants and controls, with 8,817 scored values across 165 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
@@ -23,13 +23,16 @@ Those questions still matter for a separate abstention test.
 | Experimental session BM25 plus best turn | 411 | 457 | 433 | 0.90900 |
 | GBrain 0.48.4.0 without reranker, reported | 439 | 464 | - | - |
 | GBrain 0.48.4.0 default, reported | 449 | 469 | - | - |
-| Half the default's misses | 460 | 470 | - | - |
+| GBrain wave B0 default, reported | 451 | 467 | 464 | - |
+| Half the fewest misses per column | 461 | 470 | 467 | - |
 
 [GBrain's report](https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md) identifies the same file hash and cutoff.
 Its default uses hosted OpenAI embeddings and Voyage reranking.
 The no-reranker any-hit count is inferred from 98.72% of 470.
 No external result here was independently reproduced.
-The target allows at most ten misses against 21.
+The [wave B comparison](https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md) uses Voyage embeddings and a hosted reranker.
+It raises the strict target to at most nine misses against 19.
+The earlier run still has the strongest any-hit result.
 Three questions each require six sessions, so 467 is the strict top-five ceiling.
 All-five and any-five use different denominators of success on the same 470 questions.
 The two scores must be reported separately.

@@ -1,5 +1,9 @@
 {"name":"GBrain 0.48.4.0 default","group":"LongMemEval-S cleaned retrieval","scores":{"all5":449,"any5":469},"n":470,"url":"https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md"}
 {"name":"GBrain 0.48.4.0 no reranker","group":"LongMemEval-S cleaned retrieval","scores":{"all5":439,"any5":464},"n":470,"url":"https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md"}
+{"name":"GBrain wave B0 default","group":"LongMemEval-S cleaned retrieval","scores":{"all5":451,"any5":467,"all10":464,"ndcg10":0.9661},"n":470,"url":"https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md"}
+{"name":"GBrain wave B1 titled","group":"LongMemEval-S cleaned retrieval","scores":{"all5":450,"any5":468,"all10":463,"ndcg10":0.9694},"n":470,"url":"https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md"}
+{"name":"GBrain wave B2 rrf","group":"LongMemEval-S cleaned retrieval","scores":{"all5":439,"any5":463,"all10":464,"ndcg10":0.9545},"n":470,"url":"https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md"}
+{"name":"GBrain wave B3 both","group":"LongMemEval-S cleaned retrieval","scores":{"all5":439,"any5":465,"all10":464,"ndcg10":0.9541},"n":470,"url":"https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md"}
 {"name":"Supermemory Claude Sonnet 5.5","group":"LongMemEval-S QA","scores":{"accuracy":94,"searchP50ms":488,"searchP95ms":669,"tokens":5012},"n":500,"url":"https://supermemory.ai/research/runs/longmemeval/"}
 {"name":"Supermemory GPT-6.2-sol","group":"LongMemEval-S QA","scores":{"accuracy":91.4},"n":500,"url":"https://supermemory.ai/research/runs/longmemeval/"}
 {"name":"Mem0 temporal","group":"LongMemEval QA","scores":{"accuracy":94.4},"url":"https://mem0.ai/blog/the-token-efficient-memory-algorithm-now-has-temporal-reasoning"}

@@ -66,3 +66,10 @@ test("episode results preserve paired labels, ranking order and strict coverage"
   const ceilings = [10,20].map(k=>rows.filter(r=>r.gold.length<=5 && metrics(r.gold,r.episodes,k).all).length);
   assert.deepEqual(ceilings,[446,454]);
 });
+
+test("the strongest cleaned retrieval targets count complete and partial hits separately", () => {
+  const rows = goals().filter(g=>g.group==="LongMemEval-S cleaned retrieval");
+  const targetCount = key => Math.ceil(rows.find(r=>r.metric===key).goal*470/100-1e-7);
+  assert.deepEqual(["all5","any5","all10"].map(targetCount),[461,470,467]);
+  assert.equal(rows.find(r=>r.metric==="ndcg10").goal,98.47);
+});

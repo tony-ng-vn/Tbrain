@@ -79,7 +79,9 @@ export function goals() {
   }
   for (const row of load("claims")) {
     for (const [key,value] of Object.entries(row.scores)) {
-      if (key==="all5" || key==="any5") {
+      if (key==="ndcg10") {
+        record(row.group,key,row.name,100*value);
+      } else if (key==="all5" || key==="any5" || key==="all10") {
         record(row.group,key,row.name,100*value/row.n);
       } else record(row.group+" / "+row.name,key,row.name,value,["accuracy","score"].includes(key)?"score":"lower");
     }
