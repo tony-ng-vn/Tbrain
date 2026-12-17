@@ -16,6 +16,7 @@ esac
 start_database() {
   local container
   container=$(docker run --rm --detach --publish "127.0.0.1:$port:5432" \
+    --tmpfs /var/lib/postgresql/data \
     -e POSTGRES_USER="$user" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB="$database" "$image")
   echo "container=$container" >> "$GITHUB_OUTPUT"
   # The temporary server during init accepts Unix sockets only.
