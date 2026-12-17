@@ -18,6 +18,10 @@ env:
 jobs:
   capture:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 10
     env:
       DATABASE_URL: postgresql://tbrain_test:isolated_test_only@127.0.0.1:5432/tbrain_test
@@ -30,10 +34,12 @@ jobs:
           node-version: '22'
           cache: npm
       - run: node --test tests/auth.test.mjs
+        if: strategy.job-index == 0
       - name: Prepare dependencies and disposable PostgreSQL
         id: prepare
         run: bash .github/ci/prepare-postgres.sh capture
       - run: node --test tests/graph-contract.test.mjs
+        if: strategy.job-index == 0
       - name: Initialize disposable database
         run: |
           node scripts/migrate.mjs
@@ -50,7 +56,14 @@ jobs:
       - name: Verify transport, source fidelity, retries and recovery
         env:
           TBRAIN_RANK_SHADOW: "1"
-        run: node --test --test-concurrency=4 tests/tbrain-*.test.mjs tests/agent-*.test.mjs tests/memory-*.test.mjs tests/operation-*.test.mjs tests/fusion-sync.test.mjs tests/process-lock.test.mjs tests/evidence-batch.test.mjs tests/evidence-schema.test.mjs tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs
+        # Every runner expands the same file list. Node assigns each file once.
+        run: >-
+          node --test --test-concurrency=4
+          --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          tests/tbrain-*.test.mjs tests/agent-*.test.mjs tests/memory-*.test.mjs tests/operation-*.test.mjs
+          tests/fusion-sync.test.mjs tests/process-lock.test.mjs tests/evidence-batch.test.mjs tests/evidence-schema.test.mjs
+          tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs
+          tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs
       - name: Stop disposable PostgreSQL
         if: always() && steps.prepare.outputs.container != ''
         env:
