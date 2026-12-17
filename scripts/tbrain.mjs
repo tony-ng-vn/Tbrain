@@ -16,7 +16,7 @@ function parseArgs(args) {
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
-    search: ["mode", "hints", "keyword-filter", "view", "per-episode", "context-limit", "context", "focus", "from", "until", "source-id", "episode-id", "exclude-episode-ids", "role", "offset", "limit"],
+    search: ["mode", "hints", "keyword-filter", "view", "per-episode", "context-limit", "context", "focus", "from", "until", "source-id", "episode-id", "episode-ids", "exclude-episode-ids", "role", "offset", "limit"],
     read: ["offset", "limit", "text-offset", "text-limit", "related-offset"], source: ["offset", "limit"],
     evidence: ["context", "text-offset", "text-limit"], import: ["authorize"],
   };
@@ -36,7 +36,7 @@ function parseArgs(args) {
     if (name === "authorize") { options[key] = true; continue; }
     const input = rest[++i];
     if (input === undefined || input.startsWith("--")) throw archiveError("invalid");
-    if (key === "exclude_episode_ids") { options[key] = input.split(","); continue; }
+    if (key === "episode_ids" || key === "exclude_episode_ids") { options[key] = input.split(","); continue; }
     if (key === "context_limit" && input === "remaining") { options[key] = input; continue; }
     options[key] = ["per_episode", "context_limit", "offset", "limit", "context", "focus", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
