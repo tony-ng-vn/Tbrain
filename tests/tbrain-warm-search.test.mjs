@@ -187,3 +187,45 @@ test("reranked pages share only a sufficient prefix and keep the boundary lookah
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[first.hits[0].id]);
   assert.ok(!(await read(0,5)).hits.some(h=>h.id===first.hits[0].id));
 });
+
+test("wide personal events share a 40-candidate window across pages without scoring more than twenty",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`with source as (
+      insert into brain_dev.sources(kind,label) values('codex_session','synthetic') returning id
+    ), episodes as (
+      insert into brain_dev.episodes(source_id,raw) select id,'quartz '||i from source,generate_series(1,40) i returning id,raw
+    ) insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker)
+      select id,raw,0,length(raw),'tony' from episodes`);
+  const input={query:"How many quartz samples did I get?",mode:"hybrid",wide:true};
+  const vector=(x,y)=>[x,y,...Array(766).fill(0)];
+  const batches=[];
+  const models={embedQuery:async()=>vector(1,0),scorePassages:async(_,texts)=>{
+    batches.push(texts);
+    return texts.map(()=>0);
+  }};
+  const read=(offset,limit,cache,options={})=>searchArchive(client,"brain_dev",
+    {...input,rerank:true,offset,limit,...options},{...models,cache});
+  const ids=[];
+  for (const offset of [0,20]) ids.push(...(await read(offset,20,null,{rerank:false})).hits.map(h=>h.id));
+  assert.equal(new Set(ids).size,40);
+  // The last five share the opening topic of the first five. They cannot
+  // qualify through query similarity because the two vectors are orthogonal.
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2::uuid[])",
+    [JSON.stringify(vector(0,1)),[...ids.slice(0,5),...ids.slice(35)]]);
+  await client.query("begin isolation level repeatable read read only");
+  const cache=new Map();
+  const short=await read(0,5,cache);
+  const first=await read(0,20,cache);
+  const next=await read(20,20,cache);
+  assert.equal(batches.length,2);
+  assert.ok(batches.every(batch=>batch.length===20));
+  assert.deepEqual(short.hits,first.hits.slice(0,5));
+  assert.equal(first.next_offset,20);
+  assert.equal(next.next_offset,null);
+  assert.deepEqual(first.hits.slice(5,10).map(h=>h.id),ids.slice(35));
+  assert.deepEqual(new Set([...first.hits,...next.hits].map(h=>h.id)),new Set(ids));
+  assert.deepEqual((await read(16,9,null)).hits,[...first.hits,...next.hits].slice(16,25));
+  assert.deepEqual((await read(0,10,null,{role:"user"})).hits.map(h=>h.id),ids.slice(0,10));
+  await client.query("rollback");
+});

@@ -352,7 +352,7 @@ function rankingStamp(t) {
 
 // page.score is the negative position before reranking. Resolve at most
 // one eligible opening per candidate and keep its vector inside PostgreSQL.
-function openingContext(t) {
+function openingContext(t,depth) {
   return `, openings as materialized (
     select p.id,p.score,op.opening,op.embedding
     from page p join ${t.evidence} hit on hit.id=p.id
@@ -365,7 +365,7 @@ function openingContext(t) {
         and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
           speaker:"v.speaker", archiveId:"om.archive_id" })})='user'
       order by v.end_offset limit 1
-    ) op where p.score >= -${RERANK_DEPTH}
+    ) op where p.score >= -${depth}
   )`;
 }
 
@@ -401,12 +401,13 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // An overlapping page needs the full scoring window on a cold read.
   // Keep IDs in final rank order so later requests can re-read just a page.
   const ranking = terms && episodeParams(terms,query);
-  const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
+  const events = rerank && eventQuestion(query,ranking[2]);
+  // Keep role- and time-constrained searches citation-only.
+  const withOpenings = wide && events && !role && !from && !until;
+  const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings) : 0;
   const reorder = offset<depth;
-  const distances = reorder && eventQuestion(query,ranking[2]);
-  // A wide event search may use the start of the same conversation for
-  // ranking. Keep role- and time-constrained searches citation-only.
-  const useOpening = wide && distances && !role && !from && !until;
+  const distances = reorder && events;
+  const useOpening = reorder && withOpenings;
   // Save the lookahead at the end of the ranking window too. Two pages
   // of twenty can then share one personal ranking, even with more hits.
   const window = depth + (cache && reorder ? 1 : 0);
@@ -458,7 +459,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     )`;
   const sql = (projection, warm) => `${warm ? reuse : rank}, matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
-    )${useOpening && !warm ? openingContext(t) : ""}
+    )${useOpening && !warm ? openingContext(t,depth) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       ${useOpening && !warm ? openingScores : ""}

@@ -376,7 +376,7 @@ If a worker is unavailable or busy, the main model scores its batch.
 The workers share the five-minute idle timeout of the main scoring model.
 
 The first use can download a second model, [MiniLM](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2), to the local model cache.
-Scoring runs locally with the question and up to 700 characters from each of the first 20 eligible passages.
+Scoring runs locally with the question and up to 700 characters from each of up to 20 eligible passages.
 Each question and passage pair is truncated to 192 tokens.
 The first result stays fixed.
 Other passages in that prefix can move up or down, including across conversations.
@@ -386,7 +386,7 @@ It skips the event preferences for recognized questions about a previous assista
 With the default one citation per conversation, the speaker and event preferences carry less weight because the chosen message may represent only part of the discussion.
 
 With both `--wide` and `--rerank`, count and timeline questions can trigger another local scoring pass.
-The model sees up to 700 characters from the user message at the start of each of the first 20 conversations.
+The model sees up to 700 characters from the user message at the start of each selected conversation.
 This can help when the selected citation is a reply that leaves out the topic.
 If there is no eligible user opening, that position reuses its citation.
 The extra pass is skipped when no opening qualifies or when you set a role or date filter.
@@ -394,14 +394,19 @@ If user openings have embeddings, the reader also compares each opening with the
 It favors conversations that share a topic, which can help when you described the same activity in different words.
 When a question covers several topics, a conversation about a less common topic can move down even if it contains part of the answer.
 The comparison needs at least two other indexed openings and makes no additional model calls.
+For personal counts and timelines, the reader keeps the first 15 candidates for scoring.
+It fills the last five slots from positions 16 through 40 using topic similarity and original rank.
+It also favors user openings that use first-person language.
+This can bring an indirect mention forward or push down a relevant conversation.
+Even a short first page can require reading up to 40 candidates before scoring 20.
 Opening text never replaces the cited passage.
-See the [opening message](../experiments/memory-bench/openings.md) and [topic similarity](../experiments/memory-bench/similarity.md) comparisons for latency and coverage.
+See the [opening message](../experiments/memory-bench/openings.md), [topic similarity](../experiments/memory-bench/similarity.md) and [candidate selection](../experiments/memory-bench/pool.md) comparisons for latency and coverage.
 
 Use a higher per-conversation cap when you need several specific messages.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
-It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to the first 20 candidates.
+It orders up to 40 eligible passages when a page overlaps that range and limits each model pass to 20 candidates.
 The first ten stay in their original reranked order.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.

@@ -80,6 +80,7 @@ The reader verified 100,952 citations across both indexes and three search setti
 
 ## Reproduce
 
+Use commit `871d1e8` for this comparison or see [candidate selection](pool.md) for the current reader.
 Use the [wide replay commands](wide.md#reproduce) for a live comparison or run `node experiments/memory-bench/compare-wide.mjs` to check the saved results.
 The [opening](data/similarity-opening.jsonl) and [expanded](data/similarity-expanded.jsonl) records give zero-based permutations of the [original wide results](wide.md).
 The comparator checks the candidate lists, shortlists and ordering boundaries and compares both versions against the same labels.

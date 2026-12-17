@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.87.0
+
+2026-12-17
+
+**API**
+
+- Let later conversations compete for five of the twenty scoring slots in local wide reranking for personal counts and timelines.
+- Give first-person user openings more weight without changing the selected citations or the first hit.
+
+**Tools**
+
+- Check the expanded selection window, paired coverage and latency against the previous wide reader.
+
+**Docs**
+
+- Explain how short pages use up to forty candidates and report the remaining retrieval gaps.
+
 ## v0.86.0
 
 2026-12-17

@@ -99,7 +99,7 @@ These results apply only to warmed lookups and establish no competitive speedup.
 
 Use the [pinned cleaned LongMemEval-S input and loopback database setup](README.md#how-to-run-it).
 The first command summarizes the stored data offline.
-The other commands run the current reader and check every result against the saved [opening](data/wide-opening.jsonl) and [all-user](data/wide-expanded.jsonl) citations with the [updated order](similarity.md).
+The other commands run the current reader and check every result against the saved [opening](data/wide-opening.jsonl) and [all-user](data/wide-expanded.jsonl) citations with the [updated order](pool.md).
 Use commit `1a1bb6b` for both the reader and comparator to reproduce the original order.
 
 ```sh
