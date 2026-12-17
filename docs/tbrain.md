@@ -326,10 +326,11 @@ node --test "$repo/tests/tbrain-stdio-roundtrip.test.mjs"
 Start with `search_archive` when a person supplies an identifier, quotation or a few distinctive words.
 The default `literal` mode uses PostgreSQL web search, which can treat punctuation and words such as OR as operators.
 Choose `exact` for a case-sensitive substring within one retained passage.
-For natural questions use `episodes`, with `per_episode` up to five when several messages may matter.
+Choose `episodes` to spread a natural question across conversations.
+Choose `messages` to find individual turns when many clues could come from one conversation.
 An empty first keyword page suggests these options and leaves the next query to the caller.
 It trims the outer whitespace of the query but preserves internal spacing, case and punctuation.
-Neither mode nor `episodes` requires local inference, a vector index populated with embeddings or a reranker.
+All four modes work without local inference.
 
 1. Search for a phrase such as `A++ OR C# %_` with `mode: "exact"` and a small limit.
 2. Call the hit's `read_evidence` instruction, preserving the supplied text offset and limit.
@@ -337,7 +338,7 @@ Neither mode nor `episodes` requires local inference, a vector index populated w
    A redacted or sender-deleted passage ends that side of the context.
    A citation to a withdrawn passage returns `not_found`.
 3. Take another distinctive term from the original and run a new search, narrowing with `source_id`, `role`, `from` or `until` as needed.
-   Pass the hit's `episode_id` to restrict a literal, exact or episodes query to that episode.
+   Pass the hit's `episode_id` to restrict any search mode to that episode.
    A source filter still applies and a mismatched pair yields no hits.
    Remove the episode filter to check for corrections and other conversations.
    Search and recall omit sender-deleted passages and redaction markers.
@@ -419,7 +420,20 @@ Questions about a personal action or joint decision, such as "Which hotel did we
 These English cues can be ambiguous.
 Use the role filter when the speaker is essential.
 
-If the answer needs several messages from one conversation, set `per_episode` in episode mode.
+Message search uses the same positive question terms, filters and speaker preferences as episode search.
+It ranks individual matches from up to 512 eligible candidates without discounting detailed replies for length.
+Many hits may come from the same episode.
+When a promising conversation appears, pass its ID to narrow the next search.
+
+```sh
+node scripts/tbrain.mjs search "Which glazes cracked?" --mode messages --view compact --limit 10
+node scripts/tbrain.mjs search "Which temperatures did we try?" --mode messages --episode-id "$episode_id"
+```
+
+Use `next_offset` with unchanged arguments to continue within the candidate set.
+Rare terms can help narrow a broad search.
+Use exact mode to verify punctuation or a specific phrase.
+If you want to reserve space for other conversations, set `per_episode` in episode mode.
 For example, this command allows up to three matching passages from any one episode within five total results.
 
 ```sh
@@ -433,7 +447,7 @@ Leave the default at one for wider coverage across conversations.
 ## Read nearby messages
 
 Use `--context 2` to inspect up to two neighboring passages on each side of each hit.
-All three search modes accept up to 12 per side.
+All four search modes accept up to 12 per side.
 Alternatively use `--focus 4` to select up to four nearby passages across both sides by textual overlap, within the same episode.
 Focus accepts one through 24 and can leave gaps.
 Inspect `relative_position` and `omitted_neighbors` and follow the read instructions before quoting.

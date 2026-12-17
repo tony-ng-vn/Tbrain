@@ -330,7 +330,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
 }
 
 export const archiveSearchShape = {
-    mode:z.enum(["literal","exact","episodes"]).default("literal"),
+    mode:z.enum(["literal","exact","episodes","messages"]).default("literal"),
     view:z.enum(["full","compact"]).optional().describe("Compact keeps original snippets and IDs. Use read_evidence for full provenance."),
     context:z.number().int().min(0).max(12).optional().describe("Include this many visible neighbors per side. Omit role and dates."),
     context_limit:z.number().int().min(1).max(100).optional().describe("With context, cap extra messages across the page. Skip repeated IDs and fill nearest first in hit order. Gaps are possible."),
@@ -340,7 +340,7 @@ export const archiveSearchShape = {
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
-    episode_id: z.guid().optional().describe("Literal, exact or episodes only. Search inside one saved episode from a prior hit. All other filters still apply."),
+    episode_id: z.guid().optional().describe("Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
 };
 
@@ -548,7 +548,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
-  const page = terms ? episodePage(t,eligible,multiple)
+  const page = terms ? episodePage(t,eligible,options)
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -587,7 +587,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   }
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(focus || options.context_limit ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
-      (multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
+      (mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
+      : multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
         : exact ? "Case-sensitive substring in a single retained passage, ordered by ID. Follow read for the match and context. Missing evidence is unknown."
@@ -606,7 +607,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
         at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
         source:{id:r.source_id,kind:r.kind,label:r.label,locator:r.source_locator,
           occurred_at:r.source_occurred_at??null,occurred_until:r.source_occurred_until??null},ordinal:r.ordinal,
-        read:{tool:"read_evidence",arguments:{id:r.id,...(exact && {text_offset:textOffset,text_limit:4000})}},
+        read:{tool:"read_evidence",arguments:{id:r.id,...(exact && {text_offset:textOffset}),...((exact || mode==="messages") && {text_limit:4000})}},
         observation_group:r.source_key?`${r.archive_source_id}:${r.source_key}`:legacyEvidenceProvenance({ ...r, source_kind: r.kind }).observation_group,
         revision:r.revision,has_later_revision:r.has_later_revision,coverage:r.coverage,
         ...(r.source_locator?.startsWith("tbrain:") ? {archive_provenance:r.message?"retrieved":"unavailable"} : {}),

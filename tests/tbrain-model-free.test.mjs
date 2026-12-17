@@ -10,7 +10,7 @@ test("fresh installs support text retrieval without model packages or a vector e
   assert.deepEqual(rows,[]);
   const manifest=JSON.parse(readFileSync("package-lock.json"));
   assert.ok(!Object.keys(manifest.packages).some(name=>/onnxruntime|@huggingface/.test(name)));
-  for (const mode of ["literal","exact","episodes"]) {
+  for (const mode of ["literal","exact","episodes","messages"]) {
     const page=await searchArchive(client,"brain_dev",{query:"unknown",mode});
     assert.equal(page.state,"no_matches");
   }

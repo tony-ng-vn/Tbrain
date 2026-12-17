@@ -46,7 +46,8 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, multiple) {
+export function episodePage(t, eligible, {mode,per_episode}) {
+  const messages=mode==="messages";
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -57,13 +58,13 @@ export function episodePage(t, eligible, multiple) {
           and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
           then 1.5
         else 1 end`;
-  return `candidates as materialized (
+  const shared=`candidates as materialized (
       ${eligible}
     ), ${weightedTerms}, matches as materialized (
       select e.id,e.episode_id,t.term,t.weight,
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
         least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency,
-        length(e.fts) as size
+        ${messages ? "0" : "length(e.fts)"} as size
       from candidates e
       cross join terms t where e.fts @@ t.term
     ), counts as (
@@ -76,21 +77,29 @@ export function episodePage(t, eligible, multiple) {
     ), weights as materialized (
       select episode_id,term,mentions,importance
       from counts join rarity using(term)
-    ), totals as (
-      select episode_id,sum(importance * mentions / (2+mentions)) as score
-      from weights group by episode_id
     ), passages as (
       select m.episode_id,m.id,sum(w.importance * m.strength * m.frequency /
         (2+m.frequency)) / (1+m.size/200.0) as score
       from matches m join weights w using(episode_id,term)
       group by m.episode_id,m.id,m.size
+    )`;
+  // Message search compares individual turns directly. A detailed reply
+  // can fill several lines without being less relevant than a short one.
+  if (messages) return `${shared}, page as materialized (
+      select p.id,${citationScore} as score
+      from passages p join ${t.evidence} e on e.id=p.id
+      order by score desc,p.id limit $4 offset $5
+    )`;
+  return `${shared}, totals as (
+      select episode_id,sum(importance * mentions / (2+mentions)) as score
+      from weights group by episode_id
     ), best as (
       select distinct on (episode_id) episode_id,id,score
       from passages order by episode_id,score desc,id
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${multiple ? messagePage(t, citationScore) : `selected as materialized (
+    ), ${per_episode>1 ? groupedPage(t, citationScore) : `selected as materialized (
       select id,episode_id,score from lexical
       order by score desc,id limit $4 offset $5
     ), citations as (
@@ -106,7 +115,7 @@ export function episodePage(t, eligible, multiple) {
     )`}`;
 }
 
-function messagePage(t, citationScore) {
+function groupedPage(t, citationScore) {
   return `ordered as (
       select id,episode_id,
         row_number() over (order by score desc,id) as pos from lexical

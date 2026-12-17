@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.127.0
+
+2026-12-17
+
+**API**
+
+- Use messages mode to find individual matching turns across conversations without a per-conversation cap.
+  Existing keyword, exact and episode searches keep their rankings.
+
+**Tools**
+
+- Pass --mode messages to the portable search command to inspect several matching turns and follow their citations.
+
 ## v0.126.0
 
 2026-12-17

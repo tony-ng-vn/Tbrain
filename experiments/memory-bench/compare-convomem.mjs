@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { load } from "./score.mjs";
+import { goals, load } from "./score.mjs";
 
 // Message relevance is binary. Precision divides by the number returned,
 // even on short pages. Count an empty response as zero on every measure.
@@ -50,6 +50,17 @@ export function publishedMetrics(rows,arm) {
   return scores;
 }
 
+export function messageComparison() {
+  const local=load("convomem-messages");
+  const reference=load("convomem-reported");
+  assert.deepEqual(local.map(r=>r.index),reference.map(r=>r.index));
+  const rows=reference.map((r,i)=>({...r,episodes:local[i].episodes,messages:local[i].messages}));
+  const episodes=publishedMetrics(rows,"episodes");
+  const messages=publishedMetrics(rows,"messages");
+  return goals().filter(r=>r.group==="ConvoMem 525 retrieval").map(({metric,best,goal})=>
+    ({metric,reported:best,goal,episodes:episodes[metric],messages:messages[metric]}));
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  console.table(publishedMetrics(load("convomem-reported"),"reported"));
+  console.table(process.argv[2]==="--messages" ? messageComparison() : publishedMetrics(load("convomem-reported"),"reported"));
 }

@@ -71,6 +71,8 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.equal(empty.state,"no_matches");
   assert.deepEqual(empty.hits,[]);
   assert.match(empty.coverage,/episodes.*per_episode/);
+  const messages=portable(["search",question,"--mode","messages"]);
+  assert.ok(messages.hits.some(h=>h.id===receipt.evidence_ids[1]));
   const retry=await client.call("search_archive",{query:question,mode:"episodes",per_episode:5});
   assert.ok(retry.hits.some(h=>h.id===receipt.evidence_ids[1]));
   const {trace,...compact}=await client.call("search_archive",{query,mode:"exact",view:"compact",context:1});
@@ -86,7 +88,7 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   const refined={query:"ticket-42",source_id:hit.source.id,episode_id:hit.episode_id,role:"assistant"};
   assert.deepEqual(portable(["search",refined.query,"--episode-id",hit.episode_id]).hits.map(r=>r.id),[receipt.evidence_ids[1]]);
   assert.deepEqual(portable(["search",refined.query,"--episode-id","00000000-0000-0000-0000-000000000000"]).hits,[]);
-  for (const mode of ["exact","literal","episodes"]) {
+  for (const mode of ["exact","literal","episodes","messages"]) {
     const page=await client.call("search_archive",{...refined,mode});
     assert.deepEqual(page.hits.map(r=>r.id),[receipt.evidence_ids[1]]);
   }

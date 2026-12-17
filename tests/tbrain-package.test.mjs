@@ -35,7 +35,7 @@ test("standalone package omits model dependencies and exposes only model-free se
   symlinkSync(resolve("node_modules"),join(dir,"node_modules"),"junction");
   const help=JSON.parse(execFileSync(process.execPath,["scripts/tbrain.mjs","search","--help"],{cwd:dir}));
   assert.doesNotMatch(help.usage,/hybrid|blend|rerank/);
-  const modes=["literal","exact","episodes"];
+  const modes=["literal","exact","episodes","messages"];
   assert.deepEqual(help.input_schema.properties.mode.enum,modes);
   const {createTbrainServer}=await import(pathToFileURL(join(dir,"scripts/tbrain-mcp.mjs")));
   const server=await connect(t,createTbrainServer({}));
