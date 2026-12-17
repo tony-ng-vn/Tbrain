@@ -139,7 +139,9 @@ export default function FaceView({
     <div style={styles.layer}>
       {asset && sprite && lit && ghost && (
         <Canvas
-          gl={{ alpha: true, antialias: true }}
+          // MSAA is fixed at context creation. Use the stable portrait capacity
+          // so graph refreshes never require a new canvas or reset the camera.
+          gl={{ alpha: true, antialias: asset.points.length < 50_000 }}
           dpr={[1, 2]}
           frameloop={reducedMotion ? "demand" : "always"}
           style={{ position: "absolute", inset: 0, cursor: hover ? "pointer" : "grab" }}

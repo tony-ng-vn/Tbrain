@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.2
+
+2026-12-16
+
+**Face**
+
+- Avoid multisampling on portraits with at least 50,000 points.
+
 ## v0.66.1
 
 2026-12-16
