@@ -486,3 +486,59 @@ test("personal search pages across the model and candidate cutoffs never omit or
     assert.deepEqual(page.hits,ranked.slice(offset,offset+3));
   }
 });
+
+test("a narrow source keeps its paraphrase when other sources own all closest neighbors", async t=>{
+  const {db,packet,options}=await setup(t,2);
+  packet.messages[0].text="A blue bicycle needs a patch";
+  packet.messages[1].text="A spare tube";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const vector=y=>JSON.stringify([1,y,...Array(766).fill(0)]);
+  await db.client.query("update brain_dev.evidence set embedding=$1::vector where id=any($2::uuid[])",[vector(0.8),ids]);
+  await db.client.query(`with s as (
+    insert into brain_dev.sources(kind,label) values('codex_session','other') returning id
+  ), ep as (
+    insert into brain_dev.episodes(source_id,raw) select id,'other' from s returning id
+  ) insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,embedding)
+    select id,'other','tony',i*10,i*10+5,$1::vector from ep cross join generate_series(1,300) i`,[vector(0)]);
+  // Exercise the approximate index even on this small fixture.
+  const search=extra=>searchArchive(db.client,"brain_dev",{
+    query:"repair puncture",mode:"hybrid",source_id:packet.source_id,role:"user",...extra,
+  },{embedQuery:async()=>JSON.parse(vector(0))});
+  await db.client.query("begin");
+  try {
+    await db.client.query("set local enable_seqscan=off");
+    await db.client.query("set local hnsw.ef_search=10");
+    const direct=await search({});
+    assert.deepEqual(direct.hits.map(h=>h.id),[ids[0]]);
+    assert.equal((await readEvidence(db.client,"brain_dev",direct.hits[0].read.arguments)).evidence.text,packet.messages[0].text);
+    assert.deepEqual((await search({role:"assistant"})).hits.map(h=>h.id),[ids[1]]);
+    assert.deepEqual((await search({until:"2020-01-01T00:00:00Z"})).hits,[]);
+    await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[0]]);
+    assert.deepEqual((await search({})).hits,[]);
+  } finally { await db.client.query("rollback"); }
+});
+
+test("source search still reaches the last page beyond either small-source bound", async t=>{
+  const {db}=await setup(t,1);
+  for (const [episodes,passages] of [[32,128],[33,1],[1,4097]]) {
+    const {rows:[{id:source_id}]}=await db.client.query(
+      "insert into brain_dev.sources(kind,label) values('codex_session',$1) returning id",[randomUUID()]);
+    await db.client.query(`with ep as (
+      insert into brain_dev.episodes(source_id,raw)
+      select $1,'sample' from generate_series(1,$2::int) returning id
+    ) insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+      select id,'quartz','tony',i*10,i*10+6 from ep cross join generate_series(1,$3::int) i`,
+    [source_id,episodes,passages]);
+    const last=await searchArchive(db.client,"brain_dev",{
+      query:"quartz",source_id,role:"user",offset:episodes*passages-1,limit:2,
+    });
+    assert.equal(last.hits.length,1);
+    assert.equal(last.hits[0].source.id,source_id);
+    assert.equal(last.next_offset,null);
+    if (episodes===33) {
+      const page=await searchArchive(db.client,"brain_dev",{query:"quartz",source_id,mode:"episodes",offset:32});
+      assert.equal(page.hits.length,1);
+      assert.equal(page.next_offset,null);
+    }
+  }
+});

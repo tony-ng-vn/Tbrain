@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
+import { archiveScope, episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -393,22 +393,24 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const key = cache && createHash("sha256").update(JSON.stringify([schema,...params,widen,reorder ? query : null])).digest("hex");
   const entry = cache?.get(key);
   const stamp = cache && rankingStamp(t);
+  const {prefix,scan} = archiveScope(t,source_id,hybrid);
   const filters = `${speakerFilter}
         ${hybrid ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
         and ($2::timestamptz is null or e.occurred_at >= $2)
-        and ($3::timestamptz is null or e.occurred_at <= $3)
-        and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;
-  const eligible = `select r.id, r.score from ranked r where ${eligibleRole("r")}`;
-  const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, eligible, vectorFilters, widen, multiple) : `page as materialized (
-      ${eligible} order by r.score desc, r.id limit $4 offset $5
-    )`;
-  const rank = `with ranked as (
+        and ($3::timestamptz is null or e.occurred_at <= $3)`;
+  const eligible = scan((table,condition)=>`
+    with ranked as (
       select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
-      from ${t.evidence} e
-      where e.fts @@ websearch_to_tsquery('english',$1) ${filters}
+      from ${table} e
+      where e.fts @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
       order by score desc, e.id offset 0
-    ), ${page}`;
+    )
+    select r.id,r.score from ranked r where ${eligibleRole("r")}
+    order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
+  const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, widen, multiple)
+    : `page as materialized (${eligible})`;
+  const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
       select id, -position as score from unnest($1::uuid[]) with ordinality ids(id,position)
       where ${stamp}=$2
