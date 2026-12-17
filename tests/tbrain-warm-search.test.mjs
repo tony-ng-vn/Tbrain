@@ -102,3 +102,42 @@ test("a new hosted request still authenticates and re-reads its page", async t =
   assert.deepEqual({checks,ranks,reads},{checks:3,ranks:1,reads:2});
   await client.query("rollback");
 });
+
+test("warm local reranking reads only the requested page and lookahead with current permissions",async t=>{
+  const {client,close} = await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`with source as (
+      insert into brain_dev.sources(kind,label) values('codex_session','private-label') returning id
+    ), episodes as (
+      insert into brain_dev.episodes(source_id,raw) select id,'quartz' from source,generate_series(1,28) returning id
+    ) insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker)
+      select id,'quartz',0,6,'tony' from episodes`);
+  const cache=new Map(), reads=[];
+  let scores=0;
+  const db={query(sql,args){
+    if (sql.includes("unnest($1::uuid[])")) reads.push(args[0].length);
+    return client.query(sql,args);
+  }};
+  const run=(extra={})=>searchArchive(db,"brain_dev",{
+    query:"my quartz",mode:"hybrid",limit:4,rerank:true,...extra,
+  },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>{
+    scores++;
+    return texts.map((_,i)=>i*10);
+  }});
+  await client.query("begin isolation level repeatable read read only");
+  const first=await run();
+  assert.deepEqual(await run(),first);
+  assert.deepEqual(reads,[5]);
+  assert.equal(scores,1);
+  const next=await run({offset:4});
+  assert.equal(scores,1);
+  assert.deepEqual([...first.hits,...next.hits],(await run({limit:8})).hits);
+  assert.ok(!JSON.stringify([...cache]).includes("quartz"));
+  await run({query:"our quartz"});
+  assert.equal(scores,2);
+  await client.query("commit");
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[first.hits[1].id]);
+  const changed=await run();
+  assert.ok(!changed.hits.some(h=>h.id===first.hits[1].id));
+  assert.equal(scores,3);
+});

@@ -438,6 +438,7 @@ test("local reranking scores a fixed eligible prefix before pagination and fails
     await assert.rejects(run({mode,per_episode:undefined},scores),{code:"invalid"});
   }
   for (const fail of [()=>[],(_,texts)=>texts.map(()=>NaN),()=>{ throw new Error("private"); }]) {
+    cache.clear(); // A new scorer must run on a cold page.
     await assert.rejects(run({},fail),{code:"unavailable",message:"Tbrain unavailable"});
   }
 });
