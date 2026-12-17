@@ -409,3 +409,38 @@ test("spending comparisons swap within a conversation and keep its opening and p
   assert.deepEqual(await run("How much more time did I spend waiting?"),rows);
   assert.deepEqual(await run(query,1),rows);
 });
+
+test("concurrent scoring shares only identical ordered inputs within the same scorer",async()=>{
+  const {promise,resolve}=Promise.withResolvers();
+  let calls=0;
+  const model=async(_,texts)=>{
+    const id=++calls;
+    await promise;
+    return texts.map(()=>id);
+  };
+  const a=cachedScorer(model),b=cachedScorer(model);
+  const responses=Promise.all([
+    a("q",["x","y"]),a("q",["x","y"]),a("q",["y","x"]),
+    a("Q",["x","y"]),a("q",["x","changed"]),b("q",["x","y"]),
+  ]);
+  resolve();
+  assert.deepEqual(await responses,[[1,1],[1,1],[2,2],[3,3],[4,4],[5,5]]);
+  assert.deepEqual(await a("q",["x","y"]),[1,1]);
+  assert.equal(calls,5);
+});
+
+test("shared failed or invalid inference does not poison subsequent attempts",async()=>{
+  for (const invalid of [true,false]) {
+    let calls=0;
+    const score=cachedScorer(async()=>{
+      if (++calls>1) return [7];
+      if (invalid) return [NaN];
+      throw new Error("offline");
+    });
+    const attempts=await Promise.allSettled([score("q",["x"]),score("q",["x"])]);
+    assert.ok(attempts.every(r=>r.status==="rejected"));
+    assert.equal(calls,1);
+    assert.deepEqual(await score("q",["x"]),[7]);
+    assert.equal(calls,2);
+  }
+});
