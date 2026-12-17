@@ -1,4 +1,4 @@
-// Direct comparison with the public message rankings. Keep the second
+// Direct comparison with the public message rankings. Keep each
 // persona separate. No answers, task types or labels go into the database.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,9 +9,9 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample]=process.argv.slice(2);
-assert.ok(dir && ["published","second"].includes(sample));
+const part=["published","second","third"].indexOf(sample);
+assert.ok(dir && part>=0);
 assert.equal(WEIGHTS_DTYPE,"q8");
-const part=Number(sample==="second");
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 function verified(file,expected) {
   const bytes=readFileSync(join(dir,file));
@@ -45,8 +45,8 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378][part]);
+assert.equal(cases.length,[525,522,515][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414][part]);
 
 // Fixed batch membership matters for quantized inference.
 const docs=[...distinct].sort((a,b)=>a.length-b.length);
