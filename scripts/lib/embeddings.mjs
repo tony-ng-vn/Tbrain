@@ -12,11 +12,6 @@
 //   omitted because we keep the native 768 dims.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pipeline, layer_norm, mean_pooling, env } from "@huggingface/transformers";
-
-// Machine-local cache outside node_modules so a reinstall never re-downloads.
-env.cacheDir = join(homedir(), ".fuzzy-brain", "models");
-
 const MODEL_ID = "nomic-ai/nomic-embed-text-v1.5";
 export const EMBEDDING_DIM = 768;
 
@@ -119,26 +114,12 @@ export const NODE_EMBEDDING_CONFIG = [MODEL_ID, WEIGHTS_DTYPE, EMBEDDING_DIM, EM
 
 let extractorPromise = null;
 function loadExtractor() {
-  // fp32 weights: reference quality, and now also the measured choice. q8 was
-  // tried properly and rejected, on a bench tier whose bodies are long enough
-  // for the cap to bite: it held Recall@10 at 0.985 exactly where fp32 did,
-  // with MRR@10 0.859 against fp32's 0.873, and it took 291 seconds to embed
-  // 1,000 rows against fp32's 209. Same quality, 40 percent slower.
-  //
-  // That reversed an earlier reading of q8, which measured it 37 percent
-  // FASTER than fp32. Both numbers are real and they were taken at different
-  // thread counts: q8 wins when the work is memory-bandwidth bound at the
-  // runtime's default thread count, and loses when it is compute bound, which
-  // is what a batch of one row is. At the thread count this module actually
-  // ships, q8 is the slower of the two. The 137 MB of quantized weights do sit
-  // cached beside the full ones, so a future attempt costs no download.
-  //
-  // A rejected load must not stick. It used to clear itself: every recall was
-  // its own process and disposed the model on the way out, so the next
-  // question retried the load. In a resident server one transient failure
-  // would otherwise leave the vector lane dead for the life of the process,
-  // and every answer would quietly come back from the text lanes alone.
-  extractorPromise ??= pipeline("feature-extraction", MODEL_ID, { dtype: WEIGHTS_DTYPE, session_options: SESSION_OPTIONS }).catch((err) => {
+  // Exact reads and tool discovery work even without the inference runtime.
+  // Share a single load across callers. Retry failures on the next request.
+  extractorPromise ??= import("@huggingface/transformers").then(({ pipeline, env }) => {
+    env.cacheDir = join(homedir(), ".fuzzy-brain", "models");
+    return pipeline("feature-extraction", MODEL_ID, { dtype: WEIGHTS_DTYPE, session_options: SESSION_OPTIONS });
+  }).catch((err) => {
     extractorPromise = null;
     throw err;
   });
@@ -179,6 +160,7 @@ export async function embedWithExtractor(extractor, prefix, texts) {
     outputs = await extractor.model(modelInputs);
     const hidden = outputs.last_hidden_state ?? outputs.logits ?? outputs.token_embeddings;
     if (!hidden) throw new Error("embedding model returned no hidden state");
+    const { mean_pooling, layer_norm } = await import("@huggingface/transformers");
     pooled = mean_pooling(hidden, modelInputs.attention_mask);
     layerNormalized = layer_norm(pooled, [pooled.dims[1]]);
     normalized = layerNormalized.normalize(2, -1);
