@@ -627,3 +627,24 @@ test("discussion citations follow matching text, personal decisions and explicit
     assert.deepEqual(await run({mode,per_episode:5,role:"assistant"}),[1]);
   }
 });
+
+test("hybrid reranking uses the conversation weights only for a single citation cap", async t=>{
+  const {db,packet,options}=await setup(t,2);
+  for (let i=0;i<3;i++) {
+    packet.source_key="sample-"+i;
+    packet.messages[0].text=i===2 ? "No reply" : "quartz";
+    packet.messages[1].text=i===2 ? "quartz" : "No reply";
+    await importTransfer(db.client,"brain_dev",packet,options);
+  }
+  const cache=new Map();
+  const run=async input=>{
+    const page=await searchArchive(db.client,"brain_dev",{
+      mode:"hybrid",query:"Where did I buy my quartz?",rerank:true,...input,
+    },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async()=>[0,0,5]});
+    return page.hits.map(hit=>hit.role);
+  };
+  assert.deepEqual(await run({rerank:false}),["user","user","assistant"]);
+  assert.deepEqual(await run({}),["user","assistant","user"]);
+  assert.deepEqual(await run({per_episode:2}),["user","user","assistant"]);
+  assert.deepEqual(await run({per_episode:1}),["user","assistant","user"]);
+});

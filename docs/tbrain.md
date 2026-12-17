@@ -362,7 +362,10 @@ The first result stays fixed.
 Other passages in that prefix can move up or down, including across conversations.
 Ranking favors a user message for personal questions or a matching assistant reply for questions about prior advice.
 For questions about counts or timelines, reranking also favors close vector matches and user reports of past activity.
-It skips these extra preferences for recognized questions about a previous assistant reply or a shared discussion.
+It skips the event preferences for recognized questions about a previous assistant reply or a shared discussion.
+With the default one citation per conversation, the speaker and event preferences carry less weight because the chosen message may represent only part of the discussion.
+Use a higher per-conversation cap when you need several specific messages.
+The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
 It orders up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.

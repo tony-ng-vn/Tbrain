@@ -288,3 +288,53 @@ test("reranker timings require paired measurements across both splits and indexe
     assert.throws(()=>summarizeBatches(copy));
   }
 });
+
+test("single citations distinguish conversation hits from supporting message hits",async()=>{
+  const {compareSessions,remainingSessions}=await import("../experiments/memory-bench/compare-sessions.mjs");
+  for (const [index,five,ten] of [
+    ["opening",[436,427,436,9,0,268],[454,444,452,8,0]],
+    ["expanded",[437,433,438,5,0,267],[455,449,454,6,1]],
+  ]) {
+    const rows=load(index+"-sessions");
+    const scores=compareSessions(index,rows);
+    assert.deepEqual(remainingSessions(index,rows),{
+      index,complete:five[2],overBudget:3,byTen:13,otherCandidate:9,missing:index==="opening"?9:7,
+    });
+    const overall=scores.filter(r=>r.group==="overall");
+    for(const [k,expected] of [[5,five],[10,ten]]) {
+      const session=overall.find(r=>r.k===k && r.unit==="session");
+      const message=overall.find(r=>r.k===k && r.unit==="message");
+      const {plain,before,after,gains,losses}=session;
+      assert.deepEqual([plain,before,after,gains,losses],expected.slice(0,5));
+      assert.deepEqual([message.before,message.after,message.gains,message.losses],[five[5],five[5],0,0]);
+    }
+    for(const change of [
+      r=>r.pop(),r=>r[0]=r[1],r=>r[0].turns.pop(),r=>r[0].turns[0]=-1,
+      r=>r[0].previous[1]=0,r=>r[0].current.reverse(),r=>r[0].current[1]=r[0].turns.length,
+    ]) {
+      const bad=structuredClone(rows);
+      change(bad);
+      assert.throws(()=>compareSessions(index,bad));
+    }
+    assert.throws(()=>compareSessions(index,rows,[]));
+    assert.throws(()=>compareSessions(index,rows,load("users")));
+  }
+});
+
+test("stdio timings use the same opening questions and include five evidence reads",async()=>{
+  const {summarizeSearch}=await import("../experiments/memory-bench/compare-batches.mjs");
+  const rows=load("stdio-search");
+  const {summary,doubled}=summarizeSearch(rows);
+  assert.equal(doubled,57);
+  const shared=summarizeSearch(load("stdio-shared"));
+  assert.equal(shared.doubled,42);
+  assert.deepEqual(shared.summary.map(r=>[r.totalMedian,r.totalP95]),[[172.86,199.42],[72.83,116.42]]);
+  assert.deepEqual(summary.map(r=>[r.mode,r.n,r.median,r.p95,r.totalMedian,r.totalP95]),[
+    ["serial",60,157.15,177.37,160.13,180.92],["parallel",60,62.59,69.36,66.08,72.94],
+  ]);
+  for (const mutate of [r=>r.pop(),r=>r[0]=r[1],r=>r[2].hits--,r=>r[3].parallel.reverse()]) {
+    const bad=structuredClone(rows);
+    mutate(bad);
+    assert.throws(()=>summarizeSearch(bad));
+  }
+});

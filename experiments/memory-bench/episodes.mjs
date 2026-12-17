@@ -18,16 +18,20 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
 const allUsers = process.argv.includes("--all-users");
-const rerank = allUsers || process.argv.includes("--rerank");
-const per_episode = rerank || process.argv.includes("--five") ? 5 : 3;
-const multiple = process.argv.includes("--multiple") || per_episode===5;
-const turnsOnly = multiple || process.argv.includes("--turns");
-const hybrid = turnsOnly || process.argv.includes("--hybrid");
+const sessionsOnly = process.argv.includes("--rerank-sessions");
+const rerank = sessionsOnly || allUsers || process.argv.includes("--rerank");
+const per_episode = sessionsOnly ? 1 : rerank || process.argv.includes("--five") ? 5 : 3;
+const multiple = !sessionsOnly && (process.argv.includes("--multiple") || per_episode===5);
+const turnsOnly = sessionsOnly || multiple || process.argv.includes("--turns");
+const stdio = process.argv.includes("--stdio");
+if (stdio) assert.deepEqual(process.argv.slice(3),["--stdio"]);
+const hybrid = stdio || turnsOnly || process.argv.includes("--hybrid");
 const modes = hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
-const runs = turnsOnly && !allUsers ? [] : modes.map(mode=>({mode}));
-if (turnsOnly) runs.push({mode:"hybrid",messages:true,multi:multiple});
+const runs = turnsOnly && (sessionsOnly || !allUsers) ? [] : modes.map(mode=>({mode}));
+if (turnsOnly) runs.push({mode:"hybrid",messages:true,ranked:sessionsOnly || multiple});
 const vectors = hybrid ? await (await import("./hybrid-fixture.mjs")).prepare(cases,allUsers) : null;
-const { client, close } = await createTbrainTestDatabase();
+const bench = stdio ? await (await import("./stdio-search.mjs")).stdioSearch(cases) : null;
+const { client, close } = bench ?? await createTbrainTestDatabase();
 try {
   await client.query("set search_path=brain_dev,public");
   await client.query("drop index brain_dev.evidence_quote_trgm_idx");
@@ -36,7 +40,7 @@ try {
   if (hybrid && !process.argv.includes("--ann")) await client.query("drop index brain_dev.evidence_embedding_idx");
   const source = "00000000-0000-4000-8000-000000000001";
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Benchmark')",[source]);
-  for (const row of cases) {
+  for (const row of bench?.cases ?? cases) {
     const sessions = row.haystack_sessions;
     const episodeIds = sessions.map((_,i)=>uuid("episode-"+i));
     const passages = [];
@@ -67,18 +71,22 @@ try {
         from jsonb_to_recordset($1) h(id uuid,episode uuid,pos int,stop int,content text,speaker text,embedding text)`,
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
+      if (bench) {
+        console.log(JSON.stringify(await bench.measure(row,byId)));
+        continue;
+      }
       const result = {};
       const citations = [];
-      for (const {mode,messages,multi} of runs) {
+      for (const {mode,messages,ranked} of runs) {
         const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
-        const depth = multi ? 50 : mode==="literal" ? 10 : 20;
+        const depth = ranked && multiple ? 50 : mode==="literal" ? 10 : 20;
         const order = [];
         let offset = 0;
         do {
           const limit = Math.min(20,depth-order.length);
           const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset,
-            ...(multi ? {per_episode,rerank} : {})});
-          if (multi && offset===0) {
+            ...(ranked ? {per_episode,rerank} : {})});
+          if (ranked && offset===0) {
             const five = await searchArchive(client,"brain_dev",{query,mode,limit:5,per_episode,rerank});
             assert.deepEqual(five.hits,page.hits.slice(0,5));
           }
@@ -97,7 +105,7 @@ try {
             order.push(passage.i);
           }
           offset = page.next_offset;
-        } while (offset!==null && (multi ? order.length : new Set(order).size)<depth);
+        } while (offset!==null && (ranked ? order.length : new Set(order).size)<depth);
         if (!messages) result[mode] = order.slice(0,depth);
         if (mode==="literal") result.distinct = [...new Set(order)].slice(0,10);
       }
@@ -106,7 +114,7 @@ try {
       if (turnsOnly) {
         const supporting = sessions.flatMap((turns,i)=>turns.flatMap((turn,j)=>turn.has_answer===true?[[i,j]]:[]));
         assert.ok(supporting.length);
-        if (!allUsers) {
+        if (sessionsOnly || !allUsers) {
           console.log(JSON.stringify({id,supporting,citations}));
           continue;
         }
@@ -122,6 +130,6 @@ try {
       const gold = row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
       assert.ok(gold.length && gold.every(i=>i>=0));
       console.log(JSON.stringify({id,split,gold,...result}));
-    } finally { await client.query("rollback"); }
+    } finally { if (!bench) await client.query("rollback"); }
   }
 } finally { await close(); }

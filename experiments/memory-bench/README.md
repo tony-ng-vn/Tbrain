@@ -22,7 +22,9 @@ See [shared discussions](discussions.md) for first-message accuracy, complete co
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 
-See [parallel scoring](parallel-scoring.md) for a local CPU comparison with exact score checks and the memory tradeoff.
+See [parallel scoring](parallel-scoring.md) for a local CPU comparison, exact score checks and search timings through five evidence reads.
+
+See [single-citation reranking](sessions.md) for conversation coverage, exact message coverage and the upper bound on improvement from reordering the first twenty results.
 
 ## The first measurable gap
 

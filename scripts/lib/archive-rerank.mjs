@@ -118,7 +118,13 @@ export function eventQuestion(query,intent) {
   return intent!=="assistant" && intent!=="discussion" && /\b(how many|total|first|last|when|before|after|order|ago|earlier|later|since)\b/i.test(query);
 }
 
-export async function rerankArchive(rows,query,intent,scorePassages=local) {
+// With one citation per conversation, its speaker and time clues describe
+// only a sample of the conversation. Give the original episode rank more
+// influence than when individual messages compete for several slots.
+const conversationWeights = {speaker:0.5,similarity:6,event:0.5};
+const messageWeights = {speaker:2,similarity:12,event:0.75};
+
+export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
   if (rows.length<3) return rows;
   const head = rows.slice(0,RERANK_DEPTH);
   const logits = await scorePassages(query,head.map(r=>r.quote.slice(0,700)));
@@ -126,16 +132,17 @@ export async function rerankArchive(rows,query,intent,scorePassages=local) {
   // Keep the original first hit. Blend question/passage relevance with the
   // original reciprocal rank and a preference for the requested speaker.
   const events = eventQuestion(query,intent);
+  const weights = perEpisode===1 ? conversationWeights : messageWeights;
   const ranked = head.map((row,i)=>{
     if (i===0) return {row,score:Infinity};
     const user = row.speaker==="tony" || row.speaker==="user";
     const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
-    let score = logits[i]/4 - Math.log(i+1) + (preferred ? 2 : 0);
+    let score = logits[i]/4 - Math.log(i+1) + (preferred ? weights.speaker : 0);
     if (events) {
       // Reward similarity above the hybrid cutoff. Missing and zero vectors
       // have no usable distance and must never receive a perfect score.
-      if (Number.isFinite(row.distance)) score += 12*Math.max(0,0.55-row.distance);
-      if (user && pastEvent.test(row.quote.slice(0,700))) score += 0.75;
+      if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);
+      if (user && pastEvent.test(row.quote.slice(0,700))) score += weights.event;
     }
     return {row,score};
   });

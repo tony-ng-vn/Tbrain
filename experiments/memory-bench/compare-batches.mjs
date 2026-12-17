@@ -6,6 +6,31 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { load } from "./score.mjs";
 
+function quantile(measured,mode,i,p) {
+  const sorted=measured.map(r=>r[mode][i]).sort((a,b)=>a-b);
+  return +sorted[Math.ceil(p*sorted.length)-1].toFixed(2);
+}
+
+// Each mode stores [search ms, search plus all five evidence reads ms].
+export function summarizeSearch(rows) {
+  const expected=load("rerank-batches").filter(r=>r.index==="opening");
+  assert.equal(rows.length,expected.length);
+  for (const [i,{id,n,split,hits,serial,parallel}] of rows.entries()) {
+    const sample=expected[i];
+    assert.deepEqual([id,n,split,hits],[sample.id,sample.n,sample.split,5]);
+    for (const times of [serial,parallel]) {
+      assert.ok(Array.isArray(times) && times.length===2 && times.every(Number.isFinite));
+      assert.ok(times[0]>0 && times[1]>=times[0]);
+    }
+  }
+  const measured=rows.filter(r=>r.n>=2);
+  const summary=["serial","parallel"].map(mode=>({
+    mode,n:measured.length,median:quantile(measured,mode,0,.5),p95:quantile(measured,mode,0,.95),
+    totalMedian:quantile(measured,mode,1,.5),totalP95:quantile(measured,mode,1,.95),
+  }));
+  return {summary,doubled:measured.filter(r=>r.serial[1]>=2*r.parallel[1]).length};
+}
+
 export function summarizeBatches(rows) {
   assert.equal(rows.length,128);
   const history=new Map(load("hybrid").map(r=>[r.id,r.split]));
@@ -29,8 +54,8 @@ export function summarizeBatches(rows) {
   }
   const measured=rows.filter(r=>r.n>=2);
   return ["serial","parallel"].map(mode=>{
-    const quantile=(i,p)=>+measured.map(r=>r[mode][i]).sort((a,b)=>a-b)[Math.ceil(p*measured.length)-1].toFixed(2);
-    return {mode,n:measured.length,median:quantile(0,.5),p95:quantile(0,.95),p99:quantile(0,.99),medianCpu:quantile(1,.5)};
+    const at=(i,p)=>quantile(measured,mode,i,p);
+    return {mode,n:measured.length,median:at(0,.5),p95:at(0,.95),p99:at(0,.99),medianCpu:at(1,.5)};
   });
 }
 
@@ -70,7 +95,15 @@ async function replay(path,rows) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const rows=load("rerank-batches");
   console.table(summarizeBatches(rows));
-  if (process.argv[2]) {
+  const stdio=process.argv[2]==="--stdio";
+  for (const name of stdio ? [process.argv[3]] : ["stdio-search","stdio-shared"]) {
+    const {summary,doubled}=summarizeSearch(stdio
+      ? readFileSync(name,"utf8").trim().split("\n").map(JSON.parse) : load(name));
+    console.log(name);
+    console.table(summary);
+    console.log("Pairs at least twice as fast including reads:",doubled);
+  }
+  if (!stdio && process.argv[2]) {
     await replay(process.argv[2],rows);
     console.table(summarizeBatches(rows));
   }
