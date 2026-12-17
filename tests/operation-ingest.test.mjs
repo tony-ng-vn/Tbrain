@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 import { logCaptureFailure, runSessionCapture } from "../scripts/ingest-sessions.mjs";
 
@@ -26,8 +26,7 @@ function run(env, args = []) {
 }
 
 async function archiveFixture(t) {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const { home, env, journal } = await setup(t);
   env.DATABASE_URL = database.url;
   env.DATABASE_URL_DEV = database.url;
@@ -153,8 +152,7 @@ test("capture error logs contain a safe category and count without child output"
 });
 
 test("a failed child command cannot print its private stderr before the capture logger handles it", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
+  const database = await isolatedDatabase(t);
   const { env } = await setup(t);
   const source = `import { cli } from ${JSON.stringify(new URL("../scripts/lib/brain-cli.mjs", import.meta.url).href)};
     import { logCaptureFailure } from ${JSON.stringify(new URL("../scripts/ingest-sessions.mjs", import.meta.url).href)};

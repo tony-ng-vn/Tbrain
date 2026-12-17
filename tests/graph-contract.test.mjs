@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { readCompanionContext, runCompanionTurn } from "../lib/companion.ts";
 import { readGraph } from "../lib/read-graph.ts";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { transactionFixture } from "./helpers/tbrain-database.mjs";
+
+const transaction = transactionFixture();
 
 test("graph order, raw text, directed links and reasons survive a database read", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query("set search_path to brain_dev, public");
   await client.query("set time zone 'America/Los_Angeles'");
   const graph = JSON.parse(await readFile(new URL("fixtures/graph.json", import.meta.url)));
@@ -24,17 +25,17 @@ test("graph order, raw text, directed links and reasons survive a database read"
     await client.query("insert into edges(id,source,target,why,created_at) values($1,$2,$3,$4,$5)",
       [row.id, row.source, row.target, row.why, row.created_at]);
   }
-  await assert.rejects(client.query("insert into edges(source,target,why) values($1,gen_random_uuid(),'Missing target')",
-    [graph.nodes[0].id]), { code: "23503" });
   await check(graph);
   graph.nodes[0].body = "An approved revision.";
   await client.query("update nodes set body=$1 where id=$2", [graph.nodes[0].body, graph.nodes[0].id]);
   await check(graph);
+  // A rejected statement aborts the transaction, so check the constraint last.
+  await assert.rejects(client.query("insert into edges(source,target,why) values($1,gen_random_uuid(),'Missing target')",
+    [graph.nodes[0].id]), { code: "23503" });
 });
 
 test("companion reads bounded approved context again on resume", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query(`set search_path to brain_dev, public;
     insert into nodes(type,title,raw,body,created_at)
     select 'story','Pier '||n,repeat('water ',500),case when n=1 then 'manta before' else 'bird' end,
@@ -66,8 +67,7 @@ test("companion reads bounded approved context again on resume", async t => {
 
 test("preview snapshots omit raw text and refresh even for edits beyond the preview", async t => {
   const { readGraphDetail } = await import("../lib/read-graph.ts");
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query("set search_path to brain_dev, public");
   const body = "first line\n" + "\ud83d\ude80".repeat(200) + " hidden";
   const raw = "  H\u00e0 N\u1ed9i\r\nraw\t ";
@@ -92,8 +92,7 @@ test("preview snapshots omit raw text and refresh even for edits beyond the prev
 test("preview pages retain late contradictions while long reasons load separately", async t => {
   const { readGraphDetail } = await import("../lib/read-graph.ts");
   const { indexConnections } = await import("../lib/graph-client.ts");
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query("set search_path to brain_dev, public");
   const { rows: [a,b] } = await client.query(
     "insert into nodes(type,title,raw) values('note','A','a'),('story','B','b') returning id");
@@ -101,7 +100,8 @@ test("preview pages retain late contradictions while long reasons load separatel
     "contradicts:" + "\u00a0".repeat(250) + "ok", "contradicts:" + "\u00a0".repeat(250),
     "contradicts: wrong" + " ".repeat(500), "\ud83d\ude80".repeat(500)];
   for (const [index, why] of reasons.entries()) {
-    await client.query("insert into edges(source,target,why) values($1,$2,$3)", [a.id, index === 5 ? a.id : b.id, why]);
+    await client.query("insert into edges(source,target,why,created_at) values($1,$2,$3,to_timestamp($4))",
+      [a.id, index === 5 ? a.id : b.id, why, index]);
   }
   const preview = JSON.parse(await readGraph(client, true));
   const full = JSON.parse(await readGraph(client));
@@ -125,8 +125,7 @@ test("preview pages retain late contradictions while long reasons load separatel
 });
 
 test("a small graph needs no detail request for already visible text or complete reasons", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query("set search_path to brain_dev, public");
   const { rows: [{ id }] } = await client.query(
     "insert into nodes(type,title,raw,body) values('note','A','  exact  ','  exact  ') returning id");
@@ -142,8 +141,7 @@ test("a small graph needs no detail request for already visible text or complete
 });
 
 test("companion orders reasons by rank, date and id before looking up the eight title pairs", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query(`set search_path to brain_dev, public;
     insert into nodes(id,type,title,raw,body,created_at)
       select md5('n'||n)::uuid, 'note', 'Entry '||n, 'original', 'reading', timestamptz '2026-01-01' + n*interval '1 day'
@@ -180,8 +178,7 @@ test("companion orders reasons by rank, date and id before looking up the eight 
 test("append only a verified snapshot suffix and reset on changes by another writer", async t => {
   const { graphSnapshot } = await import("../lib/read-graph.ts");
   const { fetchGraphData } = await import("../lib/graph-client.ts");
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const client = await transaction(t);
   await client.query("set search_path to brain_dev, public");
   let latest, delta;
   const fetcher = async (_, { headers }) => {
@@ -192,8 +189,9 @@ test("append only a verified snapshot suffix and reset on changes by another wri
     return response;
   };
   const initial = await fetchGraphData(fetcher);
+  let sequence = 0;
   const insert = async title => (await client.query(
-    "insert into nodes(type,title,body,raw) values ('story',$1,$1,$1) returning id", [title])).rows[0].id;
+    "insert into nodes(type,title,body,raw,created_at) values ('story',$1,$1,$1,to_timestamp($2)) returning id", [title, ++sequence])).rows[0].id;
   const a = await insert('One ],"edges":[ \ud83d\ude80');
   const first = await fetchGraphData(fetcher, initial);
   assert.ok(delta);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
+import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { indexStatus } from "../scripts/lib/index-status.mjs";
@@ -9,9 +9,7 @@ import { WEIGHTS_DTYPE } from "../scripts/lib/embeddings.mjs";
 import * as sweep from "../scripts/embed-sweep.mjs";
 
 test("global index repair shares its row budget between nodes and archived passages", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const { client } = database;
+  const { client } = await isolatedDatabase(t);
   for (const scenario of [
     { evidence: 6, nodes: 6, limit: 4, expected: { evidence: 2, nodes: 2 } },
     { evidence: 6, nodes: 1, limit: 4, expected: { evidence: 3, nodes: 1 } },
@@ -43,9 +41,7 @@ test("global index repair shares its row budget between nodes and archived passa
 });
 
 test("a bounded index repair touches only missing vectors in the requested archive", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const client = database.client;
+  const { client } = await isolatedDatabase(t);
   const source = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Index test')", [source]);
   const opts = { authorized: true, allowedSourceIds: [source] };
@@ -80,9 +76,7 @@ test("index repair validates scope and row bounds before database work", async (
 });
 
 test("an indexing time allowance spans both layers and commits a partial page before stopping", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const client = database.client;
+  const { client } = await isolatedDatabase(t);
   const source = randomUUID(), episode = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Timed sweep')", [source]);
   await client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'Original text')", [episode, source]);
@@ -104,9 +98,7 @@ test("an indexing time allowance spans both layers and commits a partial page be
 });
 
 test("an elapsed time allowance starts no model work and the row cap still applies", async t => {
-  const database = await createTbrainTestDatabase();
-  t.after(() => database.close());
-  const client = database.client;
+  const { client } = await isolatedDatabase(t);
   await client.query("insert into brain_dev.nodes(type,title,raw,body) values('note','Original node','Original words','Original words')");
   let clock = 0, embedded = 0;
   const delayed = { query: async (...args) => { const result = await client.query(...args); clock += 50; return result; } };
@@ -134,8 +126,7 @@ test("indexing time arguments reject invalid allowances before reading the datab
 });
 
 test("short passages batch within an episode and resume without stale writes", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const { client } = await isolatedDatabase(t);
   const source = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Short batch')", [source]);
   for (const lengths of [[2, 3, 4, 5, 6, 129, 400], [7, 8]]) {
@@ -166,8 +157,7 @@ test("short passages batch within an episode and resume without stale writes", a
 });
 
 test("only identical passages in one episode and sweep page reuse inference", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const { client } = await isolatedDatabase(t);
   const source = randomUUID(), other = randomUUID();
   const copies = async (id, key) => {
     const messages = [...Array(8).fill("Repeat me"), "Repeat Me", "Repeat me "].map((text, i) =>
@@ -195,8 +185,7 @@ test("only identical passages in one episode and sweep page reuse inference", as
 });
 
 test("the first batch survives an interrupted page and is skipped on resume", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const { client } = await isolatedDatabase(t);
   const source_id = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'index_test','Checkpoint')", [source_id]);
   const { rows: [episode] } = await client.query("insert into brain_dev.episodes(source_id,raw) values($1,'Original') returning id", [source_id]);
@@ -220,8 +209,7 @@ test("the first batch survives an interrupted page and is skipped on resume", as
 });
 
 test("duplicate rows leave room for distinct inputs in a bounded inference batch", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const { client } = await isolatedDatabase(t);
   const { rows: [{ id: source_id }] } = await client.query(
     "insert into brain_dev.sources(kind,label) values('test','Packed inputs') returning id");
   const { rows: [{ id: episode }] } = await client.query(
@@ -246,8 +234,7 @@ test("duplicate rows leave room for distinct inputs in a bounded inference batch
 });
 
 test("excluded or unauthorized transfers cannot feed passage inference", async t => {
-  const { client, close } = await createTbrainTestDatabase();
-  t.after(close);
+  const { client } = await isolatedDatabase(t);
   const source_id = randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label,exclusions) values($1,'test','Private',$2)",
     [source_id, JSON.stringify([{ kind: "topic", value: "pottery" }])]);
