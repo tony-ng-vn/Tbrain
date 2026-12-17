@@ -560,7 +560,13 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     if (episodeSlot) return `${branch("true")} order by e.id limit $4 offset $5`;
     const short="octet_length(e.quote)<=2000 and left(e.quote,2000) like ";
     const full=short+"$8 escape '!'";
-    const long=branch("octet_length(e.quote)>2000");
+    // Keep disjoint scans so PostgreSQL can use both partial indexes.
+    // A single OR can still scan every long quote. LIKE is a prefilter
+    // only. The same original substring check runs in all three ranges.
+    const long=process.env.TBRAIN_EXTENDED_EXACT==="1"
+      ? branch("octet_length(e.quote)>2000 and octet_length(e.quote)<=8192 and e.quote like $8 escape '!'")
+        +" union all "+branch("octet_length(e.quote)>8192")
+      : branch("octet_length(e.quote)>2000");
     const order="order by id limit $4 offset $5";
     if (!serial) return `${branch(full)} union all ${long} ${order}`;
     // Only skip a common prefix if a bounded sample also suggests the
@@ -699,17 +705,22 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
 export async function archiveStatus(client, schema) {
   const t=archiveTables(schema);
   // Check valid indexes on this schema's evidence table without reading any passages.
-  const {rows:[{ready,quote_prefix,long_quotes}]}=await client.query(`
+  const {rows:[{ready,quote_prefix,long_quotes,medium_quotes,overflow}]}=await client.query(`
     with indexes as (
       select indexrelid from pg_catalog.pg_index
       where indrelid=to_regclass($2) and indisvalid and indisready
     )
     select to_regclass($1) is not null as ready,
       exists(select from indexes where indexrelid=to_regclass($3)) as quote_prefix,
-      exists(select from indexes where indexrelid=to_regclass($4)) as long_quotes`,
-    [t.records,t.evidence,t.evidence+"_quote_trgm_idx",t.evidence+"_long_quote_idx"]);
+      exists(select from indexes where indexrelid=to_regclass($4)) as long_quotes,
+      exists(select from indexes where indexrelid=to_regclass($5)) as medium_quotes,
+      exists(select from indexes where indexrelid=to_regclass($6)) as overflow`,
+    [t.records,t.evidence,t.evidence+"_quote_trgm_idx",t.evidence+"_long_quote_idx",
+      t.evidence+"_medium_quote_trgm_idx",t.evidence+"_overflow_quote_idx"]);
+  const enabled=process.env.TBRAIN_EXTENDED_EXACT==="1";
   return { product:"Tbrain", storage:ready?"ready":"migration_required", transport:"private_stdio",
     exact_search_indexes:{quote_prefix,long_quotes},
+    ...((enabled || medium_quotes || overflow) && {extended_exact:{enabled,medium_quotes,overflow}}),
     capture_requires:"runtime authorization and allowed source", transcript_access:"only explicitly supplied material",
     availability:"while this process and its database are reachable", automations:false };
 }

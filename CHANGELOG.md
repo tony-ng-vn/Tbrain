@@ -4,6 +4,20 @@ Changes to Tbrain.
 
 ---
 
+## v0.141.0
+
+2026-12-17
+
+**Data**
+
+- Offer an optional trigram index for passages between 2,001 and 8,192 bytes.
+  Larger passages still receive a full substring check.
+
+**Tools**
+
+- Enable the extended exact search plan with `TBRAIN_EXTENDED_EXACT=1` after installing both optional indexes.
+  Check the reader setting and index availability through `status`.
+
 ## v0.140.0
 
 2026-12-17
