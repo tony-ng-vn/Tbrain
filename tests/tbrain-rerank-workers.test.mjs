@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { scoreBatches } from "../scripts/lib/archive-rerank.mjs";
+import { batchWorker, workerCount } from "../scripts/lib/archive-workers.mjs";
+
+test("extra CPU workers are opt-in and bounded by four batches",()=>{
+  for (const value of [undefined,"","0","-1","1.2","3more","4","100"]) assert.equal(workerCount(value),0);
+  for (const value of ["1","2","3"]) assert.equal(workerCount(value),Number(value));
+});
+
+function fixture(workers) {
+  const batches=[],disposed=[];
+  const tokenizer=(qs,{text_pair:batch})=>{
+    assert.deepEqual(qs,batch.map(()=>"q"));
+    batches.push(batch);
+    return {input_ids:{data:batch,dims:[batch.length,1],dispose(){disposed.push(...batch);}}};
+  };
+  const network=async inputs=>({logits:{data:inputs.input_ids.data}});
+  return {tokenizer,network,workers,batches,disposed};
+}
+
+test("parallel scoring keeps batch membership, partial batches and input order",async()=>{
+  const model=fixture([]);
+  const values=Array.from({length:17},(_,i)=>i);
+  model.workers[0]=async inputs=>{
+    await new Promise(resolve=>setImmediate(resolve));
+    return inputs.input_ids.data;
+  };
+  assert.deepEqual(await scoreBatches(model,"q",values),values);
+  assert.deepEqual(model.batches.map(batch=>batch.length),[5,5,5,2]);
+  assert.deepEqual(model.disposed.sort((a,b)=>a-b),values);
+});
+
+test("a busy or stopped worker uses local inference without sharing requests",async()=>{
+  const sent=[];
+  class Fake extends EventEmitter {
+    postMessage(value){ sent.push(value); }
+    ref(){}
+    unref(){}
+  }
+  const thread=new Fake();
+  const worker=batchWorker(()=>thread);
+  const model=fixture([worker]);
+  const values=[1,2,3,4,5,6];
+  const first=scoreBatches(model,"q",values);
+  const second=scoreBatches(model,"q",[7,8,9,10,11,12]);
+  assert.equal(sent.length,1);
+  assert.deepEqual(Object.keys(sent[0].input_ids).sort(),["data","dims"]);
+  thread.emit("message",[4,5,6,7,8]);
+  assert.deepEqual(await first,[4,5,6,7,8,6]);
+  assert.deepEqual(await second,[7,8,9,10,11,12]);
+  const last=scoreBatches(model,"q",values);
+  thread.emit("error",new Error("model failed"));
+  thread.emit("exit",1);
+  assert.deepEqual(await last,values);
+  assert.deepEqual(await scoreBatches(model,"q",values),values);
+  assert.equal(sent.length,2);
+});
+
+test("invalid worker output falls back and a local failure releases all tensors",async()=>{
+  const inputs=[1,2,3,4,5,6];
+  for (const reply of [[],[1,2,3,4,NaN],null]) {
+    const model=fixture([async()=>reply]);
+    assert.deepEqual(await scoreBatches(model,"q",inputs),inputs);
+  }
+  const model=fixture([async inputs=>{
+    await new Promise(resolve=>setImmediate(resolve));
+    return inputs.input_ids.data;
+  }]);
+  model.network=async()=>{throw new Error("model unavailable");};
+  await assert.rejects(scoreBatches(model,"q",inputs),/model unavailable/);
+  assert.deepEqual(model.disposed.sort((a,b)=>a-b),inputs);
+});
+
+test("worker startup and send failures retire that slot without dropping a batch",async()=>{
+  const values=[1,2,3,4,5,6];
+  for (const beforeStart of [true,false]) {
+    let starts=0,terminated=0;
+    const worker=batchWorker(()=>{
+      starts++;
+      if (beforeStart) throw new Error("no threads");
+      return Object.assign(new EventEmitter(),{
+        postMessage(){throw new Error("thread closed");},
+        ref(){},unref(){},terminate(){terminated++;},
+      });
+    });
+    const model=fixture([worker]);
+    for (let i=0;i<2;i++) assert.deepEqual(await scoreBatches(model,"q",values),values);
+    worker.close();
+    assert.equal(starts,1);
+    assert.equal(terminated,Number(!beforeStart));
+  }
+});

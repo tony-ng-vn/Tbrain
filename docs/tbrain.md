@@ -340,6 +340,21 @@ When the first results are on topic but the answer is hard to find, try `rerank:
 node scripts/tbrain.mjs search "Which shop repaired my bike?" --mode hybrid --per-episode 5 --rerank --limit 5
 ```
 
+To reduce local scoring latency on a machine with spare CPU and memory, set `TBRAIN_RERANK_WORKERS=3` before starting the local MCP or CLI.
+For example, run the following command for one search.
+
+```sh
+TBRAIN_RERANK_WORKERS=3 node scripts/tbrain.mjs search "Which shop repaired my bike?" --mode hybrid --per-episode 5 --rerank --limit 5
+```
+
+Values 1 through 3 enable that many extra local workers.
+Leave the variable unset or use 0 for serial scoring.
+The setting only applies when you request reranking.
+Each worker runs a separate copy of the scoring model with two inference threads.
+In a [local timing comparison](../experiments/memory-bench/parallel-scoring.md), three workers saved about 91 ms per scoring request and increased peak process memory by about 313 MiB.
+If a worker is unavailable or busy, the main model scores its batch.
+The workers share the five-minute idle timeout of the main scoring model.
+
 The first use can download a second model, [MiniLM](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2), to the local model cache.
 Scoring runs locally with the question and up to 700 characters from each of the first 20 eligible passages.
 Each question and passage pair is truncated to 192 tokens.

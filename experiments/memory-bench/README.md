@@ -22,6 +22,8 @@ See [shared discussions](discussions.md) for first-message accuracy, complete co
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 
+See [parallel scoring](parallel-scoring.md) for a local CPU comparison with exact score checks and the memory tradeoff.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

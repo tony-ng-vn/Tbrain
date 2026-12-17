@@ -271,3 +271,20 @@ test("discussion rankings change citations only within the recorded comparison s
   assert.throws(()=>compareDiscussions(changes,load("events").slice(1),load("users")));
   assert.throws(()=>compareDiscussions(changes,load("events"),load("users")));
 });
+
+test("reranker timings require paired measurements across both splits and indexes",async()=>{
+  const {summarizeBatches}=await import("../experiments/memory-bench/compare-batches.mjs");
+  const rows=load("rerank-batches");
+  const summary=summarizeBatches(rows);
+  assert.deepEqual(summary.map(r=>[r.mode,r.n,r.median,r.p95]),[
+    ["serial",120,138.23,162.49],["parallel",120,47.19,51.4],
+  ]);
+  for(const change of [
+    r=>r.pop(),r=>r[1]=r[0],r=>r[7].parallel[1]=-1,
+    r=>r[8].serial.pop(),r=>r[9].pairs[0]=r[9].pairs[1],
+  ]){
+    const copy=structuredClone(rows);
+    change(copy);
+    assert.throws(()=>summarizeBatches(copy));
+  }
+});
