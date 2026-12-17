@@ -4,6 +4,33 @@ Changes to Tbrain.
 
 ---
 
+## v0.119.4
+
+2026-12-17
+
+**Docs**
+
+Summary of overnight retrieval, latency, and context-size changes across `experiments/memory-bench` (before vs. latest measured runs):
+
+| Benchmark / Metric | Before | After | Notes |
+| --- | ---: | ---: | --- |
+| LongMemEval-S complete sessions at 5 | 75 / 470 | 436 / 470 | 92.77% with exact hybrid search (target 462 / 470) |
+| LongMemEval-S complete turns at 5 | 384 / 470 | 386 / 470 | 82.13% on opening index (target 427 / 470) |
+| LoCoMo first hit (1,540 answerable) | 544 | 834 | 735 with brief search, 834 with speaker reranker |
+| LoCoMo complete at 2 | 576 | 779 | 733 with brief search, 779 with speaker reranker |
+| LoCoMo complete at 5 | 775 | 921 | 903 with brief search, 921 with speaker reranker |
+| LoCoMo complete first page (up to 10) | 884 | 911 | 898 with brief search, 911 with speaker reranker |
+| LoCoMo median first-page context | 483 tokens | 152 tokens | 279 tokens with brief search (-68.5% overall) |
+| ConvoMem published persona at 10 | 378 / 387 | 386 / 387 | 99.7% (external baseline 340 / 387) |
+| ConvoMem second persona at 10 | 370 / 378 | 377 / 378 | 99.7% complete message coverage |
+| ConvoMem third persona at 10 | 401 / 414 | 412 / 414 | 99.5% complete message coverage |
+| 10M passages `ceramic` median / p95 | 266.15 / 1,427.16 ms | 2.11 / 4.56 ms | Warm cache (126x median, 313x p95 speedup) |
+| 120-Q LoCoMo repeat / continue p95 | 3.493 / 16.383 ms | 0.960 / 13.900 ms | Forward replay (reverse repeat: 3.634 to 1.006 ms) |
+| Agent Memory Bench conv-26 p50 / p95 | - | 10.0 / 11.8 ms | Beats 2x targets (19.15 / 22.15 ms); 617 median tokens |
+| Benchmark ledger coverage | 495 rows / 163 targets | 606 rows / 322 targets | 8,801 to 9,440 scored values |
+
+---
+
 ## v0.119.3
 
 2026-12-17
