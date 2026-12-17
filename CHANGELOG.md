@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.131.1
+
+2026-12-17
+
+**Tools**
+
+- Use `npm run verify` to run local release checks concurrently on disposable databases.
+  Full logs stay in a private temporary directory.
+
 ## v0.131.0
 
 2026-12-17

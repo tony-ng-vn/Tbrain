@@ -233,6 +233,15 @@ After restoring, run `verify` on a known receipt and inspect its original source
 
 ## Verification and operating boundary
 
+For one local release check, run `npm run verify` with `DATABASE_URL_DEV` set to an isolated loopback PostgreSQL cluster.
+Use a checkout with installed dependencies, Rust, PostgreSQL client tools, pg_trgm and a database user allowed to create temporary databases.
+The command creates fresh databases for each group and the backup round trip.
+It runs both required test commands alongside lint, type checking, Rust ranking replay and the production build.
+It reports elapsed time per group and the private temporary log directory.
+If a group fails, inspect its log and rerun the affected test before repeating verification.
+The command checks the checkout only and does not install a runtime or deploy anything.
+Use the individual commands for targeted feedback or when shared CPU or disk capacity is limited.
+
 Run `npm run test:tbrain` with DATABASE_URL_DEV pointing to an isolated local PostgreSQL instance with pg_trgm available.
 Run the repository's required `npm test`, `npm run lint` and `npm run typecheck` before release.
 The dedicated CI workflow provisions a disposable PostgreSQL instance and exercises the actual CLI and stdio boundaries.

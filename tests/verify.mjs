@@ -1,0 +1,51 @@
+// Rehearse migrations, builds and both suites without using any caller database.
+import {mkdtemp} from "node:fs/promises";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {emptyTestDatabase} from "./helpers/tbrain-database.mjs";
+import {runChecks} from "./helpers/verify.mjs";
+import {connectionEnvironment} from "../scripts/tbrain-backup.mjs";
+
+const url=process.env.DATABASE_URL_DEV;
+async function isolated(run,check) {
+  const database=await emptyTestDatabase(url);
+  try {
+    const env={...process.env,DATABASE_URL:database.url,DATABASE_URL_DEV:database.url,BRAIN_SCHEMA:"brain_dev"};
+    delete env.TBRAIN_BACKUP_TEST_SOURCE_URL;
+    delete env.TBRAIN_BACKUP_TEST_TARGET_URL;
+    delete env.TBRAIN_RANK_SHADOW;
+    for (const script of ["migrate","tbrain-migrate","scale-migrate","export-pages-migrate"]) {
+      await run(process.execPath,["scripts/"+script+".mjs"],env);
+    }
+    await check(env);
+  } finally {await database.close();}
+}
+
+async function verify() {
+  if (!["localhost","127.0.0.1","::1"].includes(connectionEnvironment(url).PGHOST)) {
+    throw new Error("Verification requires a loopback DATABASE_URL_DEV.");
+  }
+  const dir=await mkdtemp(join(tmpdir(),"tbrain-verify-"));
+  console.log("Verification logs in "+dir);
+  await runChecks(dir,{
+    archive:run=>isolated(run,env=>run("npm",["run","test:tbrain"],env)),
+    full:run=>isolated(run,async env=>{
+      const source=await emptyTestDatabase(url,true);
+      try {
+        const target=await emptyTestDatabase(url,true);
+        try {
+          await run("npm",["test"],{...env,TBRAIN_BACKUP_TEST_SOURCE_URL:source.url,
+            TBRAIN_BACKUP_TEST_TARGET_URL:target.url});
+        } finally {await target.close();}
+      } finally {await source.close();}
+    }),
+    app:run=>isolated(run,async env=>{
+      await run("npm",["run","lint"],env);
+      await run("npm",["run","typecheck"],env);
+      await run("cargo",["build","--release","--locked","--example","rank-shadow"],env);
+      await run(process.execPath,["--test","tests/agent-ranking.test.mjs"],{...env,TBRAIN_RANK_SHADOW:"1"});
+      await run("npm",["run","build"],env);
+    }),
+  });
+}
+verify().catch(error=>{console.error(error.message);process.exitCode=1;});
