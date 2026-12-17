@@ -399,6 +399,9 @@ It fills the last five slots from positions 16 through 40 using topic similarity
 It also favors user openings that use first-person language.
 This can bring an indirect mention forward or push down a relevant conversation.
 Even a short first page can require reading up to 40 candidates before scoring 20.
+For personal questions containing "ago", a user opening such as "I just finished the course" can move a conversation up among the scored results below the first five.
+This [recent action preference](../experiments/memory-bench/actions.md) uses English wording only.
+It does not check when the event happened.
 Opening text never replaces the cited passage.
 See the [opening message](../experiments/memory-bench/openings.md), [topic similarity](../experiments/memory-bench/similarity.md) and [candidate selection](../experiments/memory-bench/pool.md) comparisons for latency and coverage.
 

@@ -10,6 +10,9 @@ const PRESERVE = 10;
 const EXTENDED_DEPTH = 40;
 const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|took|started|have|\w+ed)|ago|last|recently|yesterday|today)\b/i;
 
+// Exclude "I just need" from the regular past-tense suffix match.
+const recentAction = /\b(?:i|we)(?:['\u2019]ve| have)? just (?:(?!need\b)\w+ed|got|went|had|took|saw|bought|did|made|won|ran|read|met|came|gave|ate|found|spent|told|sent|flew|began|paid|sold)\b/i;
+
 // A wide personal event search chooses the last scoring batch from up to
 // forty candidates even when the caller only asks for the first page.
 export function candidateDepth(intent,offset,limit,withOpenings=false) {
@@ -178,6 +181,15 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     return {row,score};
   });
   ranked.sort((a,b)=>b.score-a.score);
+  // For relative dates, give recent first-person accounts a second
+  // chance below the first five. The report need not date the event.
+  if (personalEvent && openings && /\bago\b/i.test(query) && ranked.length>5) {
+    const rest = ranked.splice(5);
+    for (const entry of rest) {
+      if (entry.row.opening && recentAction.test(entry.row.opening)) entry.score += 1.5;
+    }
+    ranked.push(...rest.sort((a,b)=>b.score-a.score));
+  }
   // Preserve every unscored candidate in its original relative order.
   const selected = new Set(positions);
   const ordered = [...ranked.map(entry=>entry.row),...rows.filter((_,i)=>!selected.has(i))];
