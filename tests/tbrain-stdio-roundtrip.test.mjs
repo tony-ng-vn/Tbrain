@@ -92,7 +92,7 @@ test("real stdio capture survives restart, retry and competing deliveries", asyn
     assert.equal((await sql("select id from brain_dev.evidence")).length, messages.length);
     assert.equal((await sql("select id from brain_dev.episodes")).length, 1);
     assert.deepEqual(cli("dump").nodes, []);
-    const next = { ...transfer, source_key: randomUUID() };
+    const next = { ...transfer, source_key: "concurrent-deliveries" };
     const deliveries = await Promise.all(Array.from({ length: 5 }, () => call("archive_day", { transfer: next })));
     assert.equal(deliveries.filter(r => !r.replayed).length, 1);
     for (const result of deliveries) assert.equal(result.id, deliveries[0].id);

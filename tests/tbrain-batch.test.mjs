@@ -8,7 +8,7 @@ import { importTransfer, readArchive, readReceipt } from "../scripts/lib/tbrain-
 async function setup(t, count) {
   const db = await isolatedDatabase(t);
   const source = (await db.client.query("insert into brain_dev.sources(kind,label) values('archive_test',$1) returning id", [randomUUID()])).rows[0];
-  const packet = fixture({ source_id: source.id, source_key: randomUUID(), reflection: null,
+  const packet = fixture({ source_id: source.id, reflection: null,
     messages: Array.from({ length: count }, (_, i) => ({ id: `message-${i}`, role: i % 2 ? "assistant" : "user",
       speaker: i % 2 ? null : "Synthetic speaker", text: `Synthetic archive message ${i}`,
       at: i % 3 ? null : "2026-09-24T00:00:00.000Z", fidelity: "verbatim" })) });

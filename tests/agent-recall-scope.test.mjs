@@ -29,7 +29,7 @@ test("ranked recall applies explicit scope before candidate limits across retrie
   const undated = await passage("tony", null);
   const assistant = await passage("assistant", at);
   const earlier = await passage("tony", "2026-09-14T12:00:00.000Z");
-  const packet = fixture({ source_id: source, source_key: randomUUID() });
+  const packet = fixture({ source_id: source });
   packet.messages = [{ id: null, role: "user", speaker: "The speaker", at, fidelity: "verbatim", text: marker }];
   const receipt = await importTransfer(db, "brain_dev", packet, { authorized: true, allowedSourceIds: [source] });
   const node = randomUUID();
