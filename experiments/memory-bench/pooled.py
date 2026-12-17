@@ -31,8 +31,14 @@ for task in tasks:
     for row in pq.read_table(root / f"{task}-queries.parquet").to_pylist():
         context.append((row["answer"], row["persona"]))
         questions.append([task, row["text"], gold[row["id"]]])
-if len(sys.argv) == 2:
-    print(json.dumps(dict(messages=[[r["title"], r["text"]] for r in rows], questions=questions)))
+if len(sys.argv) == 2 or sys.argv[2] == "--conversations":
+    fixture = dict(messages=[[r["title"], r["text"]] for r in rows], questions=questions)
+    if len(sys.argv) > 2:
+        # Retain only the original conversation partition, never query IDs.
+        groups = {}
+        fixture["conversations"] = [groups.setdefault(r["id"].rsplit("-", 1)[0], len(groups)) for r in rows]
+        assert len(groups) == 486
+    print(json.dumps(fixture))
     sys.exit()
 
 
