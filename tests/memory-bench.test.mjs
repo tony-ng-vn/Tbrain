@@ -1685,3 +1685,21 @@ test("paired scoring times cover both orders and count only complete evidence wi
     assert.throws(()=>batchTiming(rows.with(0,bad)));
   }
 });
+
+test("paired window timings require the same stored citations and all measured queries",async()=>{
+  const {viewTimes}=await import("../experiments/memory-bench/compare-views.mjs");
+  for (const file of ["views-0","views-1"]) {
+    const rows=load(file);
+    const result=viewTimes(rows);
+    assert.equal(result.n,216);
+    assert.equal(result.hits,213);
+    assert.equal(result.faster,result.byParity[0]+result.byParity[1]);
+    assert.throws(()=>viewTimes(rows.slice(1)));
+    const first=rows[0];
+    for (const invalid of [{q:-1},{ms:[0,1]},{ids:first.ids.map(list=>list.toReversed())}]) {
+      assert.throws(()=>viewTimes(rows.with(0,{...first,...invalid})));
+    }
+  }
+  const {scaleTimes}=await import("../experiments/memory-bench/compare-prefix.mjs");
+  assert.deepEqual(scaleTimes(load("views-scale"),false,true).map(r=>r.total.n),[28,28,28]);
+});

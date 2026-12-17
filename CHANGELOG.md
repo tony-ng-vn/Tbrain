@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.120.1
+
+2026-12-17
+
+**API**
+
+- Let two optional local ranking workers start the next context window while earlier batches finish.
+- Keep the same batch contents, first-result shortcuts and citation order.
+
+**Docs**
+
+- Record deep search latency, missed deadlines and slower scheduling trials on public and synthetic histories.
+
 ## v0.120.0
 
 2026-12-17

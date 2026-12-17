@@ -71,12 +71,12 @@ export async function loadReranker(workerSetting=process.env.TBRAIN_RERANK_WORKE
   return {tokenizer,network,workers};
 }
 
-async function scoreLocalPassages(query,texts,contextual) {
+async function withReranker(run) {
   clearTimeout(idle);
   active++;
   try {
     runtime ??= loadReranker().catch(error=>{ runtime=undefined; throw error; });
-    return await scoreBatches(await runtime,query,texts,contextual);
+    return await run(await runtime);
   } finally {
     if (--active===0 && runtime) {
       idle = setTimeout(()=>{
@@ -95,9 +95,19 @@ async function scoreLocalPassages(query,texts,contextual) {
 // Quantized scores depend on batch membership. Keep the original groups of
 // five for reranking. Contextual search pairs the four longest excerpts and
 // scores the shorter ones in threes, independent of available workers.
-export async function scoreBatches({tokenizer,network,workers},query,texts,contextual=false) {
+function makeBatches(texts,contextual) {
   const order=texts.map((_,i)=>i);
   if (contextual) order.sort((a,b)=>texts[b].length-texts[a].length);
+  const batches=[];
+  for (let i=0;i<order.length;) {
+    const size=contextual ? (i<4 ? 2 : 3) : 5;
+    batches.push(order.slice(i,i+size));
+    i+=size;
+  }
+  return batches;
+}
+
+function makeRunner({tokenizer,network},query) {
   const score=async (batch,worker)=>{
     const inputs=tokenizer(batch.map(()=>query),{
       text_pair:batch,padding:true,truncation:true,max_length:192,
@@ -114,12 +124,50 @@ export async function scoreBatches({tokenizer,network,workers},query,texts,conte
       for (const tensor of [...Object.values(inputs),...Object.values(output ?? {})]) tensor.dispose?.();
     }
   };
-  const batches=[];
-  for (let i=0;i<order.length;) {
-    const size=contextual ? (i<4 ? 2 : 3) : 5;
-    batches.push(order.slice(i,i+size));
-    i+=size;
+  return async (ids,texts,scores,worker)=>{
+    const values=await score(ids.map(i=>texts[i]),worker);
+    checkScores(values,ids.length);
+    ids.forEach((id,j)=>{ scores[id]=values[j]; });
+  };
+}
+
+// Wait for sibling cleanup before releasing the model on a failure.
+async function finish(pending) {
+  for (const result of await Promise.allSettled(pending)) {
+    if (result.status==="rejected") throw result.reason;
   }
+}
+
+// A full page needs every view. Keep each quantized batch intact, but let
+// the next free lane take the largest remaining batch across all views.
+export async function scoreViews(model,query,views) {
+  // With three workers each full view already fills four lanes.
+  if (views.length<2 || model.workers.length!==2) {
+    const output=[];
+    for (const texts of views) output.push(await scoreBatches(model,query,texts,true));
+    return output;
+  }
+  const output=views.map(()=>[]);
+  const jobs=views.flatMap((texts,i)=>makeBatches(texts,true).map(ids=>({
+    ids,texts,scores:output[i],cost:ids.length*(query.length+texts[ids[0]].length),
+  })));
+  jobs.sort((a,b)=>b.cost-a.cost);
+  const run=makeRunner(model,query);
+  let next=0,failed=false;
+  await finish([...model.workers,null].map(async worker=>{
+    while (!failed && next<jobs.length) {
+      const {ids,texts,scores}=jobs[next++];
+      try { await run(ids,texts,scores,worker); }
+      catch (error) { failed=true; throw error; }
+    }
+  }));
+  return output;
+}
+
+export async function scoreBatches(model,query,texts,contextual=false) {
+  const {workers}=model;
+  const batches=makeBatches(texts,contextual);
+  const run=makeRunner(model,query);
   // Four batches on three sessions used to leave one batch waiting for
   // all the others. Start the two largest on workers and let the main
   // session run the two smaller ones back to back. For four sessions
@@ -132,24 +180,16 @@ export async function scoreBatches({tokenizer,network,workers},query,texts,conte
     batches.sort((a,b)=>cost(b)-cost(a));
   }
   const scores=[];
-  async function run(ids,worker) {
-    const values=await score(ids.map(i=>texts[i]),worker);
-    checkScores(values,ids.length);
-    ids.forEach((id,j)=>{ scores[id]=values[j]; });
-  }
   const extra=split ? batches.pop() : null;
   const width=workers.length+1;
   for (let i=0;i<batches.length;i+=width) {
     const group=batches.slice(i,i+width);
     const pending=group.map(async(ids,lane)=>{
       const local=lane===group.length-1;
-      await run(ids,local ? null : workers[lane]);
-      if (local && extra) await run(extra,null);
+      await run(ids,texts,scores,local ? null : workers[lane]);
+      if (local && extra) await run(extra,texts,scores,null);
     });
-    // Wait for sibling cleanup before releasing the model on a failure.
-    for (const result of await Promise.allSettled(pending)) {
-      if (result.status==="rejected") throw result.reason;
-    }
+    await finish(pending);
   }
   return scores;
 }
@@ -160,21 +200,37 @@ function checkScores(logits,length) {
 
 // Permission checks and attribution run even on a cache hit. Only digests
 // and numeric scores survive, never query strings or evidence excerpts.
-export function cachedScorer(score,capacity=32) {
+export function cachedScorer(score,capacity=32,together) {
   const cache = new LruCache(capacity);
-  return async (query,texts)=>{
+  const read=async (query,texts,load=score)=>{
     const key = createHash("sha256").update(JSON.stringify([query,texts])).digest("hex");
     return cache.getOrLoad(key,async()=>{
-      const logits=await score(query,texts);
+      const logits=await load(query,texts);
       checkScores(logits,texts.length);
       return logits;
     });
   };
+  if (together) read.views=(query,views)=>{
+    // getOrLoad invokes loaders in microtasks only for new keys. Defer
+    // dispatch one more microtask to gather the misses from this page.
+    const missing=[];
+    let pending;
+    const load=async (_,texts)=>{
+      const index=missing.push(texts)-1;
+      pending ??= Promise.resolve().then(()=>together(query,missing));
+      return (await pending)[index];
+    };
+    return Promise.all(views.map(texts=>read(query,texts,load)));
+  };
+  return read;
 }
 
-const local = cachedScorer(scoreLocalPassages);
+const local = cachedScorer((query,texts)=>withReranker(model=>scoreBatches(model,query,texts)));
 // The same texts can have different logits under the two batching rules.
-const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,texts,true));
+const contextualLocal = cachedScorer(
+  (query,texts)=>withReranker(model=>scoreBatches(model,query,texts,true)),32,
+  (query,views)=>withReranker(model=>scoreViews(model,query,views)),
+);
 
 // Keep the same ten candidates and batch order at every offset. A
 // partial embedding index does not support the brief page cutoff.
@@ -531,14 +587,20 @@ export async function contextPage(rows,query,scorePassages=contextualLocal,{exte
     const values=contributions(logits,head.length,weight);
     for (let i=0;i<head.length;i++) scores[i]+=values[i];
   };
+  const extra=deep && !firstOnly ? rows.slice(CONTEXT_DEPTH,DEEP_CONTEXT_DEPTH) : [];
+  const tail=extra.map(row=>excerpt(row,extended));
+  const views=both ? [wide,narrow] : [wide];
+  if (tail.length) views.push(tail);
+  const grouped=!firstOnly && views.length>1 && scorePassages.views
+    ? await scorePassages.views(query,views) : null;
   let wideScores;
   let partial=firstOnly && decisive(scores,both?1.1:0.7);
   if (!partial) {
-    wideScores=await scorePassages(query,wide);
+    wideScores=grouped ? grouped[0] : await scorePassages(query,wide);
     add(wideScores,0.7);
     if (both) {
       partial=firstOnly && decisive(scores,0.4);
-      if (!partial) add(await scorePassages(query,narrow),0.4);
+      if (!partial) add(grouped ? grouped[1] : await scorePassages(query,narrow),0.4);
     }
   }
   const ranked=head.map((row,i)=>({row,score:scores[i]}));
@@ -549,8 +611,7 @@ export async function contextPage(rows,query,scorePassages=contextualLocal,{exte
 
   // Keep the first five and the original quantized batches intact. Score
   // the next ten separately, then normalize both wide lists together.
-  const extra=rows.slice(CONTEXT_DEPTH,DEEP_CONTEXT_DEPTH);
-  const later=await scorePassages(query,extra.map(row=>excerpt(row,extended)));
+  const later=grouped ? grouped.at(-1) : await scorePassages(query,tail);
   checkScores(later,extra.length);
   const values=contributions([...wideScores,...later],head.length+extra.length,0.8);
   const fixed=ranked.slice(0,5).map(hit=>hit.row);

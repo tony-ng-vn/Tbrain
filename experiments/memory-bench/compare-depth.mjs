@@ -161,17 +161,17 @@ export function scoreDepth(replays=[],repeated=false) {
     histories:breakdown(control,current,"index"),categories:breakdown(control,current,"category")};
 }
 
-export function depthTimes(samples=load("depth-times"),repeated=false) {
+export function depthTimes(samples=load("depth-times"),repeated=false,identical=false) {
   const {control,current}=rankedRows("locomo",null,repeated);
   assert.equal(samples.length,Math.ceil(control.length/9));
   const cases=samples.map(({index,q,ids,ms},i)=>{
     const row=control[i*9];
     assert.deepEqual([index,q],[row.index,row.q]);
-    assert.deepEqual(ids,[row,current[i*9]].map(r=>r.order.slice(0,10).map(k=>r.wide[k])));
+    assert.deepEqual(ids,[identical?current[i*9]:row,current[i*9]].map(r=>r.order.slice(0,10).map(k=>r.wide[k])));
     assert.ok(ms.length===2 && ms.every(t=>Number.isFinite(t) && t>0));
     return {ms,hits:ids.map(list=>list.some(id=>row.gold.includes(id)))};
   }).slice(4);
-  return (repeated?["deep","repeated"]:["combined","deep"]).map((reader,j)=>{
+  return (identical?["separate","shared"]:repeated?["deep","repeated"]:["combined","deep"]).map((reader,j)=>{
     const times=cases.map(r=>r.ms[j]).sort((a,b)=>a-b);
     const quantile=p=>+times[Math.ceil(times.length*p)-1].toFixed(2);
     const hits=cases.filter(r=>r.hits[j]);
