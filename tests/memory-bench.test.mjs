@@ -1570,3 +1570,20 @@ test("wide reply coverage uses each reader's own later candidates and preserves 
     [i,q,order,extra,chars,ids.with(1,ids[0])],
   ]) assert.throws(()=>widePassages(rows.with(0,bad),probes,true));
 });
+
+test("wide continuations keep the entire first page and permute the same twenty citations",async()=>{
+  const {followups}=await import("../experiments/memory-bench/compare-wide-passages.mjs");
+  const rows=load("followups"),probes=load("followup-probes");
+  const {summary,costs}=followups(rows,probes);
+  assert.deepEqual(summary.filter(r=>r.group==="all").map(r=>[r.limit,r.before,r.after,r.gains,r.losses]),[
+    [1,834,834,0,0],[2,783,783,0,0],[5,975,985,13,3],
+    ["page",950,950,0,0],[10,1068,1082,16,2],[20,1126,1126,0,0],
+  ]);
+  assert.equal(costs.find(r=>r.name==="brief").all,62);
+  const [index,q,order]=rows[0];
+  const count=load("brief-support")[0][2];
+  const swapped=order.with(count-1,order[count]).with(count,order[count-1]);
+  for (const bad of [[index,q+1,order],[index,q,swapped],[index,q,order.with(19,order[18])]]) {
+    assert.throws(()=>followups(rows.with(0,bad),probes));
+  }
+});

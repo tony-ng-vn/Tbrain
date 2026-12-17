@@ -210,7 +210,21 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide
     const more=await score(extra,extra.map(row=>match(row)?.join(" ")),3);
     const priority=hit=>hit.score+(companion(hit)?5:0);
     const rest=ranked.slice(2).concat(more).sort((a,b)=>priority(b)-priority(a));
+    // Freeze the natural first page, even on a short request. For later
+    // hits relax the second batch penalty by one and favor nearby spans
+    // on either side of the leader, including replies by another speaker.
+    const continuation=hit=>{
+      const a=first.row,b=hit.row;
+      const distance=Math.max(a.start_offset-b.end_offset,b.start_offset-a.end_offset);
+      const nearby=a.episode_id && a.episode_id===b.episode_id &&
+        [a.start_offset,a.end_offset,b.start_offset,b.end_offset].every(Number.isSafeInteger) &&
+        distance>=0 && distance<=300;
+      return priority(hit)+Number(more.includes(hit))+(nearby?4:0);
+    };
     ranked=[...ranked.slice(0,2),...rest];
+    const tail=ranked.slice(size).map(hit=>({hit,value:continuation(hit)}));
+    tail.sort((a,b)=>b.value-a.value);
+    ranked.splice(size,tail.length,...tail.map(t=>t.hit));
   }
   return {rows:[...ranked.map(hit=>hit.row),...rows.slice(ranked.length)],
     firstPageSize:size<head.length ? size : null,...(partial && {partial:true})};

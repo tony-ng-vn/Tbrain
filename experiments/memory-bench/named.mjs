@@ -12,12 +12,17 @@ import { load } from "./score.mjs";
 import { seed } from "./locomo-fixture.mjs";
 import { format } from "./probe-bench.mjs";
 
-const [file,control]=process.argv.slice(2);
-assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank, --wide or --resume");
+const [file,control,checkout]=process.argv.slice(2);
+assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank, --wide, --resume or --followups <e780792 checkout>");
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
-const resume=control==="--resume";
+const followups=control==="--followups";
+if (followups) assert.ok(checkout,"Supply the e780792 checkout for a paired replay");
+const resume=followups || control==="--resume";
+const replies=followups ? load("reply-orders") : null;
+const previous=followups ? (await import(pathToFileURL(resolve(checkout,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
+if (followups) assert.notEqual(previous,searchArchive);
 const wide=resume || control==="--wide";
 const depth=wide?20:10;
 const rerank=wide || control==="--rerank";
@@ -41,7 +46,7 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
       const cache=resume ? new Map() : null;
       const search=(reader,brief,offset=0,score=false,widen=false)=>reader(client,"brain_dev",{
         mode:"passages",query,brief,rerank:score,wide:widen,limit:brief && !offset ? 10 : depth-offset,offset,
-      },{embedQuery:async()=>vector,cache:widen ? cache : null});
+      },{embedQuery:async()=>vector,cache:widen && reader===searchArchive ? cache : null});
       const {hits}=await search(searchArchive,false);
       assert.equal(hits.length,depth);
       const identify=hit=>{
@@ -54,9 +59,9 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
       };
       const ids=hits.map(identify);
       assert.equal(new Set(ids).size,depth);
-      async function order(reader,score=false,widen=false) {
+      async function readPages(reader,score,widen) {
         const first=await search(reader,true,0,score,widen);
-        if (widen && resume) {
+        if (widen && resume && reader===searchArchive) {
           assert.deepEqual(await search(reader,true,0,score,widen),first);
           assert.equal(cache.size,1);
         }
@@ -66,6 +71,10 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
           assert.equal(first.next_offset,count);
           full.push(...(await search(reader,true,count,score,widen)).hits);
         }
+        return [count,full];
+      }
+      async function order(reader,score=false,widen=false) {
+        const [count,full]=await readPages(reader,score,widen);
         if (widen) {
           // The second batch may contain new citations. Number them
           // after the original ten in order of appearance in the result.
@@ -80,7 +89,8 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
         assert.deepEqual(full,positions.map(i=>hits[i]));
         return [count,positions];
       }
-      const old=await order(before,wide),current=await order(searchArchive,rerank,wide);
+      const old=await order(before,wide);
+      const current=await order(previous??searchArchive,rerank,wide);
       // An unresolved reference cannot earn complete coverage.
       const gold=category===5 ? [] : [...new Set(evidence.flatMap(s=>s.trim().split(/[;\s]+/)))];
       const matches=ids.flatMap((id,i)=>gold.includes(id)?[i]:[]);
@@ -95,8 +105,19 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
           assert.deepEqual(current[1].slice(0,2),positions.slice(0,2));
           assert.deepEqual({...row,chars:row.chars.slice(0,10),matches:matches.filter(j=>j<10)},
             {index:ref.index,q:ref.q,category:ref.category,required:ref.required,matches:ref.matches,chars:ref.chars});
-          console.log(JSON.stringify([index,q,current[1],matches.filter(j=>j>=10),row.chars.slice(10),
-            ...(index===0?[ids.slice(10)]:[])]));
+          const record=[index,q,current[1],matches.filter(j=>j>=10),row.chars.slice(10),
+            ...(index===0?[ids.slice(10)]:[])];
+          if (followups) {
+            assert.deepEqual(record,replies[cursor-1]);
+            const [count,full]=await readPages(searchArchive,true,true);
+            const original=current[1].map(j=>hits[j]);
+            assert.equal(count,size);
+            assert.deepEqual(full.slice(0,size),original.slice(0,size));
+            const permutation=full.map(h=>original.findIndex(candidate=>candidate.id===h.id));
+            assert.deepEqual(permutation.toSorted((a,b)=>a-b),original.map((_,j)=>j));
+            assert.deepEqual(full,permutation.map(j=>original[j]));
+            console.log(JSON.stringify([index,q,permutation]));
+          } else console.log(JSON.stringify(record));
           continue;
         }
         assert.deepEqual({...row,current:old,old:ref.old},ref);

@@ -482,6 +482,12 @@ This applies when all keyword candidates have embeddings and no candidate carrie
 The change can affect later pages even if no visible speaker name matches and the local model skips reranking.
 See [short reply coverage](../experiments/memory-bench/short-replies.md) for gains and losses.
 
+After the natural first page, wide reranking favors messages within 300 characters of the leading passage in the same episode.
+It also reduces the penalty for matches from the second batch.
+A nearby message can be unrelated, so check the source before relying on it.
+Changing the requested limit does not change the order.
+See [continuation coverage](../experiments/memory-bench/followups.md) for the paired results.
+
 The same citation filters apply.
 Keep all three options and follow `next_offset` to see the full set of twenty when available.
 See the [wide passage comparison](../experiments/memory-bench/wide-passages.md) for coverage and timing.

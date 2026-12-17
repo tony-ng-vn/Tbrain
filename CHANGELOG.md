@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.118.0
+
+2026-12-17
+
+**API**
+
+- Prioritize nearby replies after the first page of local wide passage search.
+- Keep that page and the full set of twenty citations unchanged.
+
+**Docs**
+
+- Compare continuation results across ten timestamped histories and a separate per-turn import.
+
+---
+
 ## v0.117.0
 
 2026-12-17

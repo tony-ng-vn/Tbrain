@@ -59,6 +59,7 @@ The comparison does not measure answer generation or adversarial refusal.
 
 ## Reproduction
 
+Use commit `e780792` for the recorded reader.
 Use the [probe setup](probes.md#reproduce) with the pinned public files and a disposable loopback database.
 The ten-history replay uses exact vector search, verifies repeated first pages and joins continuations through twenty.
 The stored run reused precomputed document vectors during setup.
