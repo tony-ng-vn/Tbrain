@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.61.3
+
+2026-12-16
+
+**Tools**
+
+- Preserve literal title matches ahead of tied lexical candidates.
+
 ## v0.61.2
 
 2026-12-16
