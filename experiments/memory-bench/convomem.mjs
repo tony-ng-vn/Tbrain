@@ -8,7 +8,7 @@ import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs"
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 
 const [dir,sample]=process.argv.slice(2);
-const part=["published","second","third","fourth","fifth"].indexOf(sample);
+const part=["published","second","third","fourth","fifth","sixth"].indexOf(sample);
 assert.ok(dir && part>=0);
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 function verified(file,expected) {
@@ -41,8 +41,8 @@ for (const [category,digest] of Object.entries(files.samples[part].files)) {
     cases.push({index,category,question,conversations,gold,reported,size:ids.length});
   }
 }
-assert.equal(cases.length,[525,522,515,514,517][part]);
-assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395][part]);
+assert.equal(cases.length,[525,522,515,514,517,522][part]);
+assert.equal(cases.filter(c=>c.gold.length).length,[387,378,414,390,395,394][part]);
 
 function uuid(label) {
   const h=hash(label);

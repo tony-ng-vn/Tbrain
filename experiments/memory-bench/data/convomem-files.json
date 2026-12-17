@@ -55,6 +55,17 @@
         "user": "463feef771048570e50426e293a9a3f7f7340f610d25c8b27d8db163f72e59df"
       },
       "file": "13c67407-8805-4283-8f1e-9707c0ae289c_Technical_Account_Manager_TAM.json"
+    },
+    {
+      "files": {
+        "abstention": "6c570847eb56cd2d271f6e9d15dd7582ceb7c6e7236931959f935f4b04147d4c",
+        "assistant_facts": "c6d40779a4b0d50b987143fa93f947b9eb73e47e6dce7b4db6fb7791e618dd9b",
+        "changing": "c841cffa1e50f73c9488fcd68fe2a09acc41bbea79523c70c912fff90b3e3eaa",
+        "implicit_connection": "dfa8986bcbecb893a9f7c382ba3843d24b0fa3e9ec5fafe55024692cd2ebf514",
+        "preference": "723c5293afb65b187d2cb1e90053bdb302461941ba944a5ce5839ef49436db9d",
+        "user": "ca55f0d485838aeafe3148453e7caeca545daba9eb19f4a9f2c98b8c83f9e0d8"
+      },
+      "file": "13f89975-b741-47b1-885c-f6e811ff91c5_Regional_Sales_Director.json"
     }
   ],
   "reportRevision": "a2e30a68004fa5746297387bbee82e3f1966f558",

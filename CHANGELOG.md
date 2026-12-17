@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.128.0
+
+2026-12-17
+
+**API**
+
+- Message search favors replies with more distinct terms among the first five matches.
+  The same five citations remain available, but their order and the neighbors shown with a shared context limit can change.
+
 ## v0.127.0
 
 2026-12-17

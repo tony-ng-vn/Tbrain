@@ -83,12 +83,19 @@ export function episodePage(t, eligible, {mode,per_episode}) {
       from matches m join weights w using(episode_id,term)
       group by m.episode_id,m.id,m.size
     )`;
-  // Message search compares individual turns directly. A detailed reply
-  // can fill several lines without being less relevant than a short one.
-  if (messages) return `${shared}, page as materialized (
-      select p.id,${citationScore} as score
+  // Only reorder the first five dialogue matches. A reply with more
+  // distinct indexed words can beat a short echo, but repeated words
+  // add no detail. Compute the same order before every LIMIT/OFFSET.
+  if (messages) return `${shared}, scored as (
+      select p.id,${citationScore} as relevance,e.speaker,e.fts
       from passages p join ${t.evidence} e on e.id=p.id
-      order by score desc,p.id limit $4 offset $5
+    ), page as materialized (
+      select id,relevance * case
+        when row_number() over (order by relevance desc,id)<=5
+          and speaker in ('user','tony','assistant')
+        then least(24,greatest(12,length(fts)))
+        else 12 end as score
+      from scored order by score desc,id limit $4 offset $5
     )`;
   return `${shared}, totals as (
       select episode_id,sum(importance * mentions / (2+mentions)) as score
