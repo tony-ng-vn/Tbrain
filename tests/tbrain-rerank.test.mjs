@@ -182,3 +182,27 @@ test("personal questions about events ago prefer recent action reports below the
     assert.deepEqual(await rerankArchive(rows,query,intent,tied,count),rows);
   }
 });
+
+test("personal counts favor related conversations inside the existing top ten",async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    speaker:i<8?"user":"assistant", quote:i<8?"I went yesterday "+i:"Reply "+i,
+    opening:"Subject "+i, opening_similarity:i<8?0.5:0.58,
+  }));
+  const query="How many doctors did I visit?";
+  const tied=async(_,texts)=>texts.map(()=>0);
+  const timeline=await rerankArchive(rows,"When did I visit?","personal",tied);
+  assert.deepEqual(timeline,rows);
+  for (const question of [query,"What was my total number of visits?"]) {
+    const ranked=await rerankArchive(rows,question,"personal",tied);
+    assert.deepEqual(ranked,[...rows.slice(0,3),rows[8],rows[9],...rows.slice(3,8),...rows.slice(10)]);
+  }
+  for (const [question,intent,cap] of [
+    ["How many days ago did I visit?","personal",1],[query,"personal",2],[query,"neutral",1],
+  ]) {
+    assert.deepEqual(await rerankArchive(rows,question,intent,tied,cap),
+      await rerankArchive(rows,"When did I visit?",intent,tied,cap));
+  }
+  const missing=rows.map(row=>({...row,opening_similarity:null})).reverse();
+  assert.deepEqual(await rerankArchive(missing,query,"personal",tied),
+    await rerankArchive(missing,"When did I visit?","personal",tied));
+});

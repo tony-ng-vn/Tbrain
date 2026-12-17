@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.89.0
+
+2026-12-17
+
+**API**
+
+- Favor conversations about the same topic within the first ten results for personal counts in local wide reranking.
+- Preserve the first hit and the selected ten conversations.
+
+**Tools**
+
+- Compare count ranking with v0.88.0 and check that all results after ten stay in order.
+
+**Docs**
+
+- Report top-five coverage, changes on reserved histories and remaining retrieval gaps.
+
 ## v0.88.0
 
 2026-12-17
