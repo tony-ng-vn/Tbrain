@@ -224,16 +224,23 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
   const t=tables(schema);
   const key = `${schema}:${id.toLowerCase()}`;
   const cached = cache?.get(key);
-  const row=(await client.query(`select source_locator, kind, label, coverage, media_type, redactions, origin,
+  // Extract the large export once and hash the current text once, even on cache hits.
+  const row=(await client.query(`with source as materialized (
+      select e.source_locator, s.kind, s.label, b.coverage,
+        b.original->>'media_type' as media_type, a.receipt->'redactions' as redactions,
+        case when b.original is not null then 'provided_source_export'
+          when a.id is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
+        coalesce(b.original->>'text', e.raw) as source_text
+      from ${t.episodes} e join ${t.sources} s on s.id=e.source_id
+      left join ${t.records} a on a.episode_id=e.id
+      left join lateral jsonb_to_record(a.bundle) b(original jsonb, coverage jsonb) on true
+      where e.id=$1 or e.id=(select episode_id from ${t.records} where id=$1)
+    ), hashed as materialized (
+      select *, encode(sha256(convert_to(source_text,'UTF8')),'hex') as fingerprint from source
+    )
+    select source_locator, kind, label, coverage, media_type, redactions, origin,
       fingerprint, case when fingerprint=$2 then null else source_text end as source_text
-    from (select e.source_locator, s.kind, s.label, a.bundle->'coverage' as coverage,
-      a.bundle->'original'->>'media_type' as media_type, a.receipt->'redactions' as redactions,
-      case when a.bundle->'original' is not null then 'provided_source_export'
-        when a.bundle is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
-      coalesce(a.bundle->'original'->>'text',e.raw) as source_text,
-      encode(sha256(convert_to(coalesce(a.bundle->'original'->>'text',e.raw),'UTF8')),'hex') as fingerprint
-      from ${t.episodes} e join ${t.sources} s on s.id=e.source_id left join ${t.records} a on a.episode_id=e.id
-      where e.id=$1 or e.id=(select episode_id from ${t.records} where id=$1)) source`,[id,cached?.fingerprint ?? null])).rows[0];
+    from hashed`,[id,cached?.fingerprint ?? null])).rows[0];
   if(!row) throw archiveError("not_found");
   const text = row.source_text ?? cached?.text;
   if (typeof text !== "string") throw archiveError("unavailable");
