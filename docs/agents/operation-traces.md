@@ -69,6 +69,7 @@ Continue using the original memory request ID or archive identity when verifying
 
 When the host supports MCP request metadata, generate one UUID for the workflow and pass it as `_meta["tbrain/workflow_id"]` on its calls.
 Tbrain carries that identifier into controlled child commands.
+MCP memory writes use the same transactions as the CLI and record the request ID and receipt on the tool trace itself.
 Each child trace also names the parent operation.
 
 Hosts that cannot send request metadata can still connect later feedback to an operation with `report_outcome`.

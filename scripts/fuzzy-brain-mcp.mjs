@@ -2,11 +2,7 @@
 // Stdout belongs exclusively to MCP JSON-RPC. Operational failures are
 // returned as tool errors; startup diagnostics, if any, go to stderr.
 //
-// Reads answer in-process. Spawning a fresh Node per question meant loading
-// the nomic embedding model from scratch every time -- about 1.9 seconds of
-// fixed cost against roughly 600 ms of real searching, and the query
-// embedding cache never survived long enough to hit. Writes still shell out
-// to brain.mjs: they are rare, and the CLI stays the one ratified write path.
+// MCP uses the same approved write transactions as the CLI on the resident pool.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -23,12 +19,10 @@ import { evidenceReadShape, readEvidence } from "./lib/tbrain-store.mjs";
 import { getNode, listReminders, makePool, schemaTables } from "./brain.mjs";
 import { loadEnvLocal, recall } from "./recall.mjs";
 import { disposeEmbeddingModel, startEmbeddingIdleRelease, stopEmbeddingIdleRelease } from "./lib/embeddings.mjs";
-import { runJson } from "./lib/run-json.mjs";
-import { readWriteReceipt } from "./lib/memory-writes.mjs";
+import { addMemoryNode, completeMemoryNodes, readWriteReceipt } from "./lib/memory-writes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
-const brainScript = join(here, "brain.mjs");
 
 // Room for a couple of overlapping tool calls. One connection would be worse
 // than it looks: connectionTimeoutMillis doubles as the wait for a free
@@ -121,17 +115,13 @@ function logFailure(event, error) {
 export function productionServices({
   logError = (error) => logFailure("fuzzy_brain.connection_failed", error),
   pool = residentPool({ logError }),
-  run = runJson,
 } = {}) {
   // Read per call, not once: BRAIN_SCHEMA is how a session points the server
   // at the sandbox instead of the real brain.
   const schema = () => process.env.BRAIN_SCHEMA || "public";
   const tables = () => schemaTables(schema());
-  const write = async (command, input) => {
-    const result = await run(brainScript, [command, "--json-errors"], input);
-    if (result?.error) throw Object.assign(new Error("Memory write failed."), { code: result.error.code });
-    return result;
-  };
+  const write = (operation, input) =>
+    pool.withClient(client => operation(client, schema(), input), { write: true });
   return {
     indexStatus: input => pool.withClient(client => indexStatus(client, schema(), input)),
     recall: (question, filters = {}) => {
@@ -143,7 +133,7 @@ export function productionServices({
     readEvidence: (input) => pool.withClient((client) => readEvidence(client, schema(), input)),
     readWriteReceipt: (id) => pool.withClient((client) => readWriteReceipt(client, schema(), id)),
     remember: async ({ type, raw, requestId }) => {
-      return write("add-node", {
+      return write(addMemoryNode, {
         request_id: requestId,
         type: explicitTypeFromRaw(type, raw),
         title: titleFromRaw(raw),
@@ -151,7 +141,7 @@ export function productionServices({
         body: raw,
       });
     },
-    markComplete: ({ nodeIds, raw, requestId }) => write("mark-complete", {
+    markComplete: ({ nodeIds, raw, requestId }) => write(completeMemoryNodes, {
       request_id: requestId,
       node_ids: nodeIds,
       raw,
@@ -201,7 +191,7 @@ function toolError(error) {
     invalid: "The request is invalid. Check the tool schema and preserve the user's exact words.",
     unavailable: "Tbrain operation failed. Retry a keyed write with the same request_id, or verify existing state before repeating an unkeyed write.",
   };
-  const code = Object.hasOwn(messages, error?.code) ? error.code : "unavailable";
+  const code = error instanceof z.ZodError ? "invalid" : Object.hasOwn(messages, error?.code) ? error.code : "unavailable";
   return {
     ...toolResult({ error: { code, message: messages[code] } }),
     isError: true,

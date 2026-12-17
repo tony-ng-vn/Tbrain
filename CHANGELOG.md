@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.66.1
+
+2026-12-16
+
+**Tools**
+
+- Reuse the MCP connection pool for approved memory saves and completions, with one trace per request.
+
 ## v0.66.0
 
 2026-12-16
