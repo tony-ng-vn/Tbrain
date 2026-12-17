@@ -107,6 +107,9 @@ test("only local MCP opts into hybrid archive search", async t => {
   const request = {mode:"hybrid",query:"a paraphrase"};
   assert.equal((await local.call("search_archive",request)).mode,"hybrid");
   assert.equal((await local.call("search_archive",{...request,rerank:true})).rerank,true);
+  assert.equal((await local.call("search_archive",{...request,wide:true})).wide,true);
+  await local.call("search_archive",{query:"x",mode:"episodes",wide:true},true);
+  await local.call("search_archive",{...request,wide:true,per_episode:2},true);
   await local.call("search_archive",{query:"x",mode:"episodes",rerank:true},true);
   await remote.call("search_archive",{...request,rerank:true},true);
   await remote.call("search_archive",request,true);

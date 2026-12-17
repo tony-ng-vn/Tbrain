@@ -335,7 +335,7 @@ export const archiveSearchShape = {
 
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
-  ...archiveSearchShape, rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
+  ...archiveSearchShape, wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid"]).default("literal"),
 };
 
 // The snapshot is captured and compared inside the statements reading the data.
@@ -351,10 +351,11 @@ function rankingStamp(t) {
 }
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages } = {}) {
-  const { query, from, until, limit, offset, source_id, role, mode, per_episode, rerank } = z.object(localArchiveSearchShape).parse(input);
+  const { query, from, until, limit, offset, source_id, role, mode, per_episode, rerank, wide = false } = z.object(localArchiveSearchShape).parse(input);
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
   if (rerank && mode!=="hybrid") throw archiveError("invalid");
   const multiple = per_episode>1;
+  if (wide && (mode!=="hybrid" || multiple)) throw archiveError("invalid");
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
   const eligibleRole = alias => `($7::text is null or $7=(
@@ -393,12 +394,12 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   if (multiple) params.push(per_episode);
   // pg reports I only when idle. Under an existing transaction the caller
   // owns the settings. In autocommit the local change expires after this SQL.
-  const widen = hybrid && client.getTransactionStatus?.() === "I";
+  const setSearchBreadth = hybrid && client.getTransactionStatus?.() === "I";
   // Reranked reads start at zero. The first ten are independent of the
   // personal tail, so a deeper ranking can serve a shallower request.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,widen,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   const stamp = cache && rankingStamp(t);
@@ -417,7 +418,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select r.id,r.score from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, widen, multiple)
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -463,15 +464,15 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (reorder) rows = rows.slice(offset);
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:rerank
+    coverage:(wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
-      ? "Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to 20 results per method. Verify each citation. Missing evidence is unknown."
+      ? `Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to ${wide ? 40 : 20} results per method. Verify each citation. Missing evidence is unknown.`
       : terms
         ? "One cited passage per episode from up to 512 matching passages. Words may match separately. Missing evidence is unknown."
-        : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",
+        : "Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen."),
     next_offset:rows.length>limit?offset+limit:null,
     hits:rows.slice(0,limit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
