@@ -256,11 +256,30 @@ A committed source can still be waiting for semantic indexing.
 Both memory connections expose `index_status` for the whole brain, one source, or one receipt.
 See [Checking search indexing](agents/search-indexing.md) for exact-source fallbacks and bounded local repairs.
 
+## Finding conversations
+
+By default, `search_archive` and the portable `search` command use PostgreSQL web-search syntax.
+For a question with clues spread across messages, pass `mode: "episodes"` or use the CLI.
+
+```sh
+node scripts/tbrain.mjs search "Which clay did I use with the blue glaze?" --mode episodes --limit 5
+```
+
+This mode takes up to 24 distinct words after filtering common English words and words over 64 characters.
+It treats terms as alternatives and ignores Boolean, exclusion and phrase syntax.
+Use literal mode when those operators matter.
+It filters by source, time and role before rescoring up to 512 matching passages.
+It favors rare terms, user messages and clues that occur together.
+It returns one original passage per episode and the usual `read_evidence` instructions.
+Read the surrounding messages to confirm an answer.
+Two episodes may represent different revisions or parts of the same conversation.
+A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
+
 ## Search continuation
 
-`search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches.
+`search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.
 Each response still returns at most 20 hits.
-Keep the same query and filters on later pages.
+Keep the same mode, query and filters on later pages.
 Concurrent captures can change search order, so pagination is not a fixed snapshot of the archive.
 
 ## One Tbrain connection
