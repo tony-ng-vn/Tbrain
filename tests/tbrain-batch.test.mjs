@@ -413,6 +413,22 @@ test("source search still reaches the last page beyond either small-source bound
   }
 });
 
+test("personal questions prefer concrete user citations across candidate scopes",async t=>{
+  const {db,packet,options}=await setup(t,4);
+  packet.messages[0].text="quartz";
+  packet.messages[2].text="quartz today";
+  const saved=await importTransfer(db.client,"brain_dev",packet,options);
+  for (const scope of [{},{source_id:packet.source_id},{episode_id:saved.episode_id},
+    {episode_ids:[saved.episode_id,randomUUID()]}]) {
+    for (const mode of [{mode:"messages"},{mode:"episodes"},{mode:"episodes",per_episode:5}]) {
+      const {hits}=await searchArchive(db.client,"brain_dev",{...scope,...mode,query:"my quartz"});
+      assert.equal(hits[0].id,saved.evidence_ids[2]);
+      assert.equal(hits[0].role,"user");
+      assert.equal(hits[0].text,packet.messages[2].text);
+    }
+  }
+});
+
 test("discussion citations follow matching text, personal decisions and explicit speaker filters", async t => {
   const {db,packet,options}=await setup(t,4);
   packet.messages[0].text="quartz";

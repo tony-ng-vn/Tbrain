@@ -38,13 +38,13 @@ export function keywordScope(t,ranked) {
 }
 
 // Read small source scopes once. An overflowing scope uses the full index.
-export function archiveScope(t,sourceId) {
+export function archiveScope(t,sourceId,personal) {
   const source = `and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;
   if (!sourceId) return { prefix:"", scan:read=>read(t.evidence,source) };
   const prefix = `source_episodes as materialized (
       select id from ${t.episodes} where source_id=$6::uuid limit 33
     ), source_passages as materialized (
-      select id,episode_id,fts,speaker,occurred_at,sender_deleted_at,redaction_reason
+      select id,episode_id,fts,speaker,occurred_at,sender_deleted_at,redaction_reason${personal?",quote":""}
       from ${t.evidence}
       where (select count(*) from source_episodes)<=32
         and episode_id=any(array(select id from source_episodes))
@@ -74,22 +74,9 @@ const weightedTerms = `terms as materialized (
 // rarity once per term and reuse it across episodes. Reward coverage,
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
-// checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, terms, {mode,per_episode,single}, includePriority=false) {
+// checks. Only the selected page needs full attribution.
+export function episodePage(eligible, terms, {mode,per_episode=1,single}, includePriority=false) {
   const messages=mode==="messages";
-  // By default choose citations after paging. Nine times the assistant score
-  // reverses the 3:1 user preference for a question about prior advice.
-  // For personal questions, prefer a concrete detail when two scores are close.
-  // Message candidates already carry speaker and indexed words. Only
-  // personal questions about a user's turn need the original quotation.
-  const quote = messages ? `(select quote from ${t.evidence} where id=e.id)` : "e.quote";
-  const citationScore = `${messages ? "e" : "p"}.score * case
-        when $10='assistant' and e.speaker='assistant' then 9
-        when $10='discussion' and e.speaker='assistant' then 3
-        when $10='personal' and e.speaker in ('tony','user')
-          and left(${quote},2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
-          then 1.5
-        else 1 end`;
   // Importance is constant for a term across all episodes. Only the
   // episode totals need the count of mentions within each episode.
   // Within one episode all terms have identical episode frequency. For
@@ -99,40 +86,55 @@ export function episodePage(t, eligible, terms, {mode,per_episode,single}, inclu
   const unit=identifier ? "id" : "episode_id";
   // A full shortlist can concentrate on common terms. Give a rarer
   // match more weight there, leaving short result sets unchanged.
-  const importance=messages && terms.length>1
-    ? "w.importance * case when (select count(*) from candidates)=512 then sqrt(w.importance) else 1 end"
-    : "w.importance";
+  // Compute that multiplier once per term, never once per occurrence.
+  const weight=messages && terms.length>1
+    ? "importance * case when (select count(*) from candidates)=512 then sqrt(importance) else 1 end"
+    : "importance";
+  // Speaker preference only changes citation order. With one citation per
+  // episode, inspect wording after paging. Otherwise score each candidate
+  // once, before expanding it into matching terms.
+  const afterPaging=!messages && per_episode===1;
+  const factor=afterPaging ? "" : ",preference";
+  const preference=`case
+      when $10='assistant' and e.speaker='assistant' then 9
+      when $10='discussion' and e.speaker='assistant' then 3
+      when $10='personal' and e.speaker in ('tony','user')
+        and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
+        then 1.5
+      else 1 end`;
   const shared=`candidates as materialized (
-      ${eligible}
-    ), ${weightedTerms}, matches as materialized (
-      select e.id,e.episode_id,t.term,t.weight,${messages ? 'e.speaker,' : ''}
+      select e.id,e.episode_id,e.fts,
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
-        least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency,
-        length(e.fts) as size
+        ${messages ? `case when e.speaker in ('user','tony','assistant')
+          then least(24,greatest(12,length(e.fts))) else 12 end` : "length(e.fts)"} as size,
+        ${afterPaging ? "e.speaker,e.quote" : preference+" as preference"}
+      from (${eligible}) e
+    ), ${weightedTerms}, matches as materialized (
+      select e.id,e.episode_id,e.strength,e.size,t.term,t.weight${factor},
+        least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency
       from candidates e
       cross join terms t where e.fts @@ t.term
     ), counts as (
       select episode_id,term,sum(strength) as mentions,max(weight) as weight
       from matches group by episode_id,term
-    ), rarity as materialized (
+    ), frequencies as (
       select term,max(weight) * ln(1 +
         (select count(distinct ${unit}) from matches)::numeric / count(*)) as importance
       from ${identifier ? "matches" : "counts"} group by term
+    ), rarity as materialized (
+      select term,${weight} as importance from frequencies
     ), passages as (
-      select m.episode_id,m.id,${messages ? 'm.speaker,m.size,' : ''}sum(${importance} * m.strength * m.frequency /
+      select m.episode_id,m.id,m.size${factor},sum(w.importance * m.strength * m.frequency /
         (2+m.frequency))${messages ? "" : " / (1+m.size/200.0)"} as score
       from matches m join rarity w using(term)
-      group by m.episode_id,m.id,m.size${messages ? ',m.speaker' : ''}
+      group by m.episode_id,m.id,m.size${factor}
     )`;
   // Equivalent weighted sums can differ in their last decimal places.
   // Break ties on bounded vocabulary before the five-reply cutoff. Only
   // those five can receive a boost over a stronger lexical match.
-  // Materialize once to avoid repeating personal quote lookups.
   if (messages) return `${shared}, scored as materialized (
-      select e.id,round(${citationScore},12) as relevance,
-        case when e.speaker in ('user','tony','assistant')
-          then least(24,greatest(12,e.size)) else 12 end as detail
-      from passages e
+      select id,round(score*preference,12) as relevance,size as detail
+      from passages
     ), boosted as (
       select id,detail,relevance * case
         when row_number() over (order by relevance desc,detail desc,id)<=5
@@ -151,15 +153,15 @@ export function episodePage(t, eligible, terms, {mode,per_episode,single}, inclu
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${per_episode>1 ? groupedPage(t, citationScore) : `selected as materialized (
+    ), ${per_episode>1 ? groupedPage() : `selected as materialized (
       select id,episode_id,score from lexical
       order by score desc,id limit $4 offset $5
     ), citations as (
       select distinct on (s.episode_id) s.episode_id,p.id
       from selected s join passages p on p.episode_id=s.episode_id
-      join ${t.evidence} e on e.id=p.id
+      join candidates e on e.id=p.id
       where $10::text <> 'neutral'
-      order by s.episode_id, ${citationScore} desc,p.id
+      order by s.episode_id, p.score*${preference} desc,p.id
     ), page as materialized (
       select coalesce(c.id,s.id) as id,
         -row_number() over (order by s.score desc,s.id) as score
@@ -167,14 +169,12 @@ export function episodePage(t, eligible, terms, {mode,per_episode,single}, inclu
     )`}`;
 }
 
-function groupedPage(t, citationScore) {
+function groupedPage() {
   return `ordered as (
-      select id,episode_id,
-        row_number() over (order by score desc,id) as pos from lexical
+      select episode_id,row_number() over (order by score desc,id) as pos from lexical
     ), choices as (
-      select o.pos,coalesce(p.id,o.id) as id,coalesce(${citationScore},1) as quality
-      from ordered o left join passages p on p.episode_id=o.episode_id
-      left join ${t.evidence} e on e.id=p.id
+      select o.pos,p.id,p.score*p.preference as quality
+      from ordered o join passages p on p.episode_id=o.episode_id
     ), numbered as (
       select *,row_number() over w as slot,first_value(quality) over w as strongest
       from choices window w as (partition by pos order by quality desc,id)

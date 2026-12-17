@@ -9,7 +9,7 @@ import {format,inputs} from "./probe-bench.mjs";
 import {load} from "./score.mjs";
 import {seed} from "./locomo-fixture.mjs";
 
-const [base,corpus,log,host,port]=process.argv.slice(2);
+const [base,corpus,log,host,port,extra]=process.argv.slice(2);
 const control=await import(pathToFileURL(base+"/scripts/lib/tbrain-store.mjs"));
 const logged=inputs(corpus,log);
 assert.deepEqual(logged.records,load("agent-probes"));
@@ -31,7 +31,7 @@ async function compare(db,group,request,check,reverse=false) {
   const {hits}=pair[1].page;
   let checked=0;
   for (const h of hits) {
-    for (const item of [...h.before,h,...h.after]) {
+    for (const item of request.context || request.focus ? [...h.before,h,...h.after] : [h]) {
       check(item,h);
       checked++;
     }
@@ -71,6 +71,11 @@ for (const [index,{conversation,qa}] of JSON.parse(readFileSync(corpus)).entries
       await compare(client,"one",{...req,limit:1,context:1},check);
       await compare(client,"focus",{...req,limit:5,focus:5,context_limit:5},check);
       await compare(client,"wide",{...req,limit:10,context:12},check);
+      if (extra==="candidates") {
+        for (const mode of ["episodes","messages"]) {
+          await compare(client,mode,{mode,query,limit:10,view:"compact"},check);
+        }
+      }
     }
     await client.query("commit");
   } finally {await close();}
