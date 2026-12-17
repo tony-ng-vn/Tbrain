@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.61.2
+
+2026-12-16
+
+**Tools**
+
+- Verify committed edits and permissions through persistent recall after storage failure and restart.
+
 ## v0.61.1
 
 2026-12-16
