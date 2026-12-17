@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { installLauncher } from "../scripts/lib/agent-launcher.mjs";
+import { tempDirectory } from "./helpers/temp-directory.mjs";
+import { offline, sandbox } from "./helpers/transport.mjs";
+
+// A fresh process measures the actual module graph, independent of test order.
+const guard = `import { registerHooks } from 'node:module';
+  registerHooks({ resolve(id, context, next) {
+    if (id === "chrono-node" || id === "@huggingface/transformers" || id.endsWith("/recall.mjs")) {
+      throw new Error("unexpected startup dependency " + id);
+    }
+    return next(id, context);
+  }});`;
+
+test("portable and ingest help skip recall, inference and unused date locales", t => {
+  const home = tempDirectory(t);
+  const { brainRunPath } = installLauncher({ repoRoot: process.cwd(), homeDir: home, nodePath: process.execPath });
+  const env = { PATH: process.env.PATH, HOME: home, DATABASE_URL: offline, DATABASE_URL_DEV: offline, BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "0",
+    NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard) };
+  for (const args of [["tbrain.mjs", "--help"], ["tbrain.mjs", "index-status", "--help"], ["ingest-sessions.mjs", "--help"]]) {
+    const result = execFileSync(brainRunPath, args, { env, encoding: "utf8", timeout: 10000, stdio: "pipe" });
+    assert.equal(JSON.parse(result).state, "help");
+  }
+});
+
+test("the launcher supports piped writes and reads without the recall runtime", async t => {
+  const { env, portable } = await sandbox(t);
+  const home = tempDirectory(t);
+  const { brainRunPath } = installLauncher({ repoRoot: process.cwd(), homeDir: home, nodePath: process.execPath });
+  env.HOME = home;
+  env.NODE_OPTIONS = "--import=data:text/javascript," + encodeURIComponent(guard);
+  const invoke = (args, input) => JSON.parse(execFileSync(brainRunPath, ["brain.mjs", ...args, "--json-errors"],
+    { env, input: JSON.stringify(input), encoding: "utf8", timeout: 10000, stdio: "pipe" }));
+  const raw = "  Remember this goal due August 5 2097.\n";
+  const { id, due_at } = invoke(["add-node"], { title: "Goal", raw });
+  assert.equal(due_at, "2097-08-06T06:59:59.999Z");
+  assert.equal(invoke(["get-node", id]).raw, raw);
+  assert.equal(invoke(["get-node", id]).due_at, due_at);
+  assert.equal(invoke(["add-node"], { raw: "" }).error.code, "invalid");
+  assert.equal(portable(["status"]).storage, "ready");
+});

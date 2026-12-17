@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.4
+
+2026-12-16
+
+**Tools**
+
+- Skip inference and unused date parser imports on ordinary command startup.
+
 ## v0.65.3
 
 2026-12-16

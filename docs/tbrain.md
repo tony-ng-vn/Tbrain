@@ -135,7 +135,11 @@ Use the full transfer format for source exports and explicit omissions.
 The write tool is correctly declared as a write.
 It cannot create approved memories, semantic edges or commitments.
 The old `scripts/fuzzy-brain-mcp.mjs`, package name, installed identities and `~/.fuzzy-brain` launchers remain compatible.
-Those launchers use a pinned runtime; a new checkout alone does not update an already installed client.
+Those launchers use a pinned runtime.
+A new checkout alone does not update an already installed client.
+To roll back CLI startup changes, revert the startup commit through the regular release process and refresh the pinned runtime from the restored main branch.
+The same launcher and command arguments work on both releases.
+Check offline help, then read a known disposable receipt before resuming writes.
 Do not point an existing production launcher at an unfinished development branch.
 After a release reaches `main`, run `npm run agents:install` once.
 The installer refreshes the pinned runtime and registers `tbrain` with each detected local MCP client.

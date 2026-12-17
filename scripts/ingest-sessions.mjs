@@ -20,13 +20,12 @@ import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { parseClaudeSessionTurns, parseCodexSessionTurns, renderEpisode, SESSION_PARSER_VERSION } from "./lib/session-parser.mjs";
 import { cli } from "./lib/brain-cli.mjs";
-import { makeClient, schemaTables } from "./brain.mjs";
+import { loadEnvLocal, makeClient, schemaTables } from "./brain.mjs";
 import { listSessionCheckpoints } from "./lib/session-sync.mjs";
 import { acquireProcessLock } from "./lib/process-lock.mjs";
 import { createCaptureCursor } from "./lib/session-capture-cursor.mjs";
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
 import { safeErrorCode } from "./lib/operation-metadata.mjs";
-import { loadEnvLocal } from "./recall.mjs";
 
 // Share one writer process and connection across small sessions. Each session
 // still commits independently. Flush large transcripts early to bound memory.

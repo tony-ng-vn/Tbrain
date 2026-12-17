@@ -1,18 +1,16 @@
 // Portable file entry point. All capture writes still pass through brain.mjs.
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
 import { operationContext } from "./lib/operation-context.mjs";
-import { indexStatus, parseIndexArgs } from "./lib/index-status.mjs";
 import { readFileSync, statSync } from "node:fs";
 import { inspectTransfer, MAX_TRANSFER_BYTES, digest } from "./lib/tbrain-transfer.mjs";
 import { z } from "zod";
-import { makeClient, schemaTables, importArchive } from "./brain.mjs";
-import { loadEnvLocal } from "./recall.mjs";
+import { loadEnvLocal, makeClient, schemaTables, importArchive } from "./brain.mjs";
 import { archiveError, errorCode, readArchive, readReceipt, readSource, searchArchive, archiveStatus, readEvidence, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { portableHelp } from "./lib/tbrain-help.mjs";
 
 function parseArgs(args) {
   const [command, value, ...rest] = args;
-  if (command === "index-status") return { command, options: parseIndexArgs(args.slice(1)) };
+  if (command === "index-status") return { command, options: index.parseIndexArgs(args.slice(1)) };
   const commands = new Set(["validate", "import", "status", "receipt", "verify", "export", "search", "read", "source", "evidence"]);
   if (!commands.has(command) || (command !== "status" && !value) || (command === "status" && value !== undefined)) throw archiveError("invalid");
   const flagNames = {
@@ -119,7 +117,6 @@ async function main() {
     return traceCommand(process.argv.slice(2), operationContext.getStore().journal);
   }
   const { command, value, options } = parseArgs(process.argv.slice(2));
-  loadEnvLocal();
   if (["validate", "import"].includes(command)) {
     let input;
     try {
@@ -143,7 +140,7 @@ async function main() {
   await client.connect();
   try {
     if(command==="status") return await archiveStatus(client,schema);
-    if(command==="index-status") return await indexStatus(client,schema,options);
+    if(command==="index-status") return await index.indexStatus(client,schema,options);
     if(command==="read") return await readArchive(client,schema,{id:value,...options});
     if(command==="receipt") return await readReceipt(client,schema,value);
     if(command==="source") return await readSource(client,schema,{id:value,...options});
@@ -163,9 +160,12 @@ async function main() {
   } finally {await client.end();}
 }
 
-loadEnvLocal();
 const args = process.argv.slice(2);
 const operation = !args.length || args[0] === "help" || args.some(arg => ["--help", "-h"].includes(arg)) ? "help" : args[0];
+// Index configuration depends on the embedding runtime. Preserve its environment
+// precedence, but keep unrelated commands and offline help independent of it.
+const index = operation === "index-status" ? await import("./lib/index-status.mjs") : null;
+loadEnvLocal();
 runTracedCli("tbrain_cli", operation, args, main).then(result=>console.log(JSON.stringify(result,null,2))).catch(error=>{
   const code = errorCode(error);
   console.error(JSON.stringify({state:"failed",saved:false,...(error.validation??{}),error:{code,
