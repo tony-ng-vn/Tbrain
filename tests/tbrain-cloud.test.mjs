@@ -33,7 +33,7 @@ test("GitHub return is bound to browser, verifier and numeric owner", async () =
   };
   assert.equal((await auth.finish(request("/?code=x&state=x",{cookie}),mocked(123))).status,403);
   assert.equal((await auth.finish(callback,mocked(456))).status,403);
-  const ok = await auth.finish(callback,mocked(123));
+  const ok = await auth.finish(callback,mocked(123),{query:async()=>({rowCount:1})});
   assert.equal(ok.status,303);
   assert.match(ok.headers.get("set-cookie"),/HttpOnly.*Secure/);
 });
@@ -137,4 +137,25 @@ test("only a dedicated agent key can enable explicitly approved writes", async (
     for (const name of ["remember","mark_complete"]) assert.equal(names.includes(name),enabled);
     assert.ok(!names.includes("archive_day"));
   }
+});
+
+test("a signed cookie also needs a live session, and logout revokes its copy", async t => {
+  const { isolatedDatabase } = await import("./helpers/tbrain-database.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const { client } = await isolatedDatabase(t);
+  await client.query("create schema tbrain_access");
+  const sql = await readFile("scripts/cloud-sessions.sql","utf8");
+  await client.query(sql.split("grant select")[0]+"commit;");
+  const auth = cloudAuth(env);
+  const req = request("/api/graph",{cookie:auth.session()});
+  assert.equal((await auth.authorize(req,client)).status,401);
+  const start = auth.start();
+  const state = new URL(start.headers.get("location")).searchParams.get("state");
+  const callback = request("/api/auth/callback?code=x&state="+state,{cookie:start.headers.get("set-cookie").split(";")[0]});
+  const ok = await auth.finish(callback,async url=>Response.json(url.includes("access_token")?{access_token:"t"}:{id:123}),client);
+  const cookie = ok.headers.get("set-cookie").split(";")[0];
+  const read = request("/api/graph",{cookie});
+  assert.equal(await auth.authorize(read,client),null);
+  await auth.logout(request("/api/auth/logout",{cookie,origin:env.TBRAIN_ORIGIN},"POST"),client);
+  assert.equal((await auth.authorize(read,client)).status,401);
 });

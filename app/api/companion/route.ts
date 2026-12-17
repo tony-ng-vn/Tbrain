@@ -38,7 +38,7 @@ async function loadStyleGuide(): Promise<string> {
 // preflight that a page on another origin cannot pass, so no site open in
 // another tab can drive this.
 export async function POST(request: Request) {
-  const denied = cloudAuth().deny(request);
+  const denied = await cloudAuth().authorize(request, pool);
   if (denied) return denied;
   const started = process.env.TBRAIN_TIMING === "1" ? performance.now() : null;
   if (request.headers.get("x-fuzzy-brain-companion") !== "1") {

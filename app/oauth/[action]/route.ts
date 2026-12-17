@@ -3,11 +3,11 @@ import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import { privateHeaders } from "@/lib/cloud-mcp.mjs";
 import { approve, exchange, invalid, registration, validRequest } from "@/lib/cloud-oauth.mjs";
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
   const origin = process.env.TBRAIN_ORIGIN;
   const url = new URL(request.url);
   if (!origin || url.pathname !== "/oauth/authorize" || !validRequest(url.searchParams, origin)) return invalid();
-  if (cloudAuth().deny(request)) {
+  if (await cloudAuth().authorize(request, pool)) {
     const response = cloudAuth().start();
     // Keep the original query in a host-only cookie and return to consent after sign-in.
     if (url.search.length > 3000) return invalid();
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   if (!origin) return invalid();
   const url = new URL(request.url);
   if (url.pathname === "/oauth/authorize") {
-    return cloudAuth().deny(request) ?? approve(pool, url.searchParams, origin);
+    return await cloudAuth().authorize(request, pool) ?? approve(pool, url.searchParams, origin);
   }
   if (url.pathname === "/oauth/register") return registration(await request.json().catch(() => null));
   if (url.pathname === "/oauth/token") return exchange(pool, new URLSearchParams(await request.text()), origin);

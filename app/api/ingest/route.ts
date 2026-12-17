@@ -14,7 +14,7 @@ import { runIngest } from "@/lib/ingest";
 // in another tab silently trigger a sync. A required custom header forces
 // a preflight, which a page on another origin cannot pass.
 export async function POST(request: Request) {
-  const denied = cloudAuth().deny(request);
+  const denied = await cloudAuth().authorize(request, pool);
   if (denied) return denied;
   if (request.headers.get("x-fuzzy-brain-sync") !== "1") {
     return NextResponse.json({ error: "missing required sync header" }, { status: 403 });

@@ -8,7 +8,7 @@ const sql = readFileSync(join(process.cwd(), "lib/save-story.sql"), "utf8");
 
 // Validation and approval stay at the single POST /api/nodes boundary.
 export async function POST(request: Request) {
-  const denied = cloudAuth().deny(request);
+  const denied = await cloudAuth().authorize(request, pool);
   if (denied) return denied;
   const start = performance.now();
   let payload: unknown;
