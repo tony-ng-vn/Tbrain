@@ -1,3 +1,5 @@
+import { pool } from "@/lib/db";
+import { importPacket } from "@/lib/cloud-import.mjs";
 import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { NextResponse } from "next/server";
 import { runIngest } from "@/lib/ingest";
@@ -14,11 +16,14 @@ import { runIngest } from "@/lib/ingest";
 export async function POST(request: Request) {
   const denied = cloudAuth().deny(request);
   if (denied) return denied;
-  if (cloudAuth().hosted) return Response.json({ error: "Local feature only" }, { status: 403 });
   if (request.headers.get("x-fuzzy-brain-sync") !== "1") {
     return NextResponse.json({ error: "missing required sync header" }, { status: 403 });
   }
 
+  if (cloudAuth().hosted) {
+    const packet = await request.json().catch(() => null);
+    return importPacket(pool, packet);
+  }
   const result = await runIngest();
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.alreadyRunning ? 409 : 500 });

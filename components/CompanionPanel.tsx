@@ -24,10 +24,12 @@ type DraftState = {
 // every save is a click here, going through the same POST /api/nodes the
 // add-node form uses -- one write path, one set of gates.
 export default function CompanionPanel({
+  hosted = false,
   nodes,
   onClose,
   onSaved,
 }: {
+  hosted?: boolean;
   nodes: BrainNode[];
   onClose: () => void;
   onSaved: (saved: SavedNode) => void;
@@ -112,7 +114,7 @@ export default function CompanionPanel({
   return (
     <aside style={styles.panel}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={styles.heading}>Talk</span>
+        <span style={styles.heading}>{hosted ? "Search + draft" : "Talk"}</span>
         <button style={styles.ghostButton} onClick={onClose}>
           close
         </button>
@@ -121,8 +123,8 @@ export default function CompanionPanel({
       <div ref={scrollRef} style={styles.scroll}>
         {turns.length === 0 && !thinking && (
           <p style={{ fontSize: 13, opacity: 0.45, lineHeight: 1.6 }}>
-            Say what is on your mind. The companion sees a selection of saved stories and connections.
-            You choose what to save.
+            {hosted ? "Search your saved stories by keyword. Choose keep this whole message to review a verbatim note before saving."
+              : "Say what is on your mind. The companion sees a selection of saved stories and connections. You choose what to save."}
           </p>
         )}
         {turns.map((turn, i) => (
@@ -178,7 +180,7 @@ export default function CompanionPanel({
             ))}
           </div>
         ))}
-        {thinking && <p style={{ fontSize: 12, opacity: 0.45 }}>thinking...</p>}
+        {thinking && <p style={{ fontSize: 12, opacity: 0.45 }}>{hosted ? "searching..." : "thinking..."}</p>}
         {error && <p style={styles.errorText}>{error}</p>}
       </div>
 
@@ -197,7 +199,7 @@ export default function CompanionPanel({
           rows={3}
         />
         <button style={styles.saveButton} onClick={send} disabled={thinking || !input.trim()}>
-          {thinking ? "..." : "send"}
+          {thinking ? "..." : hosted ? "search" : "send"}
         </button>
       </div>
     </aside>
