@@ -61,7 +61,7 @@ The experiment measures retrieval and leaves answer accuracy, latency and approx
 ## Reproduce
 
 Use commit `b5f10e9` for the live reader commands below.
-Use [the event comparison](durations.md#reproduce) to verify the current order.
+Use [the recommendation comparison](preferences.md#reproduce) to verify the current order.
 
 Use the [pinned input and loopback database](README.md#how-to-run-it).
 Run the first command for the offline comparison.

@@ -5,14 +5,19 @@ import { checked, interval, summarizePairs } from "./compare-indexing.mjs";
 import { load, metrics } from "./score.mjs";
 
 // Each change stores two zero-based positions in the previous ranking.
-export function selectMessages(before,slots) {
+export function promoteMessages(before,slots,window) {
   assert.ok(Array.isArray(slots) && slots.length===2 && slots.every(Number.isInteger));
-  assert.ok(slots[0]>=3 && slots[0]<slots[1] && slots[1]<Math.min(10,before.length));
+  assert.ok(slots[0]>=3 && slots[0]<slots[1] && slots[1]<Math.min(window,before.length));
   assert.notDeepEqual(slots,[3,4]);
   const first=[...before.slice(0,3),...slots.map(i=>before[i])];
-  const represented=new Set(first.map(([s])=>s));
-  assert.ok(before.slice(0,5).every(([s])=>represented.has(s)));
   return first.concat(before.filter((_,i)=>i>=3 && !slots.includes(i)));
+}
+
+export function selectMessages(before,slots) {
+  const selected=promoteMessages(before,slots,10);
+  const represented=new Set(selected.slice(0,5).map(([s])=>s));
+  assert.ok(before.slice(0,5).every(([s])=>represented.has(s)));
+  return selected;
 }
 
 export function compareCountMessages(changes,opening,expanded) {
@@ -24,7 +29,9 @@ export function compareCountMessages(changes,opening,expanded) {
   return compareMessagePairs(controls,5,changes,opening,expanded);
 }
 
-export function compareMessagePairs(controls,cap,changes,opening,expanded) {
+export function compareMessagePairs(controls,cap,changes,opening,expanded,{
+  select=selectMessages,depths=[3,5,10,20,50],
+}={}) {
   const updates=new Map(changes.map(r=>[r.index+"/"+r.id,r.slots]));
   assert.equal(updates.size,changes.length);
   const pairs=[],coverage=[];
@@ -33,7 +40,7 @@ export function compareMessagePairs(controls,cap,changes,opening,expanded) {
     const expected=[],counts={index,changed:0,sessionsBefore:0,sessionsAfter:0,ndcgBefore:0,ndcgAfter:0};
     for (const [id,row] of before) {
       const key=index+"/"+id;
-      const citations=updates.has(key) ? selectMessages(row.citations,updates.get(key)) : row.citations;
+      const citations=updates.has(key) ? select(row.citations,updates.get(key)) : row.citations;
       if (updates.delete(key)) counts.changed++;
       expected.push({...row,citations});
       const sessions=new Set(row.supporting.map(([s])=>s));
@@ -50,7 +57,7 @@ export function compareMessagePairs(controls,cap,changes,opening,expanded) {
       ndcgAfter:+(counts.ndcgAfter/before.size).toFixed(5)});
   }
   assert.equal(updates.size,0,"Unknown index or question");
-  return {scores:summarizePairs(pairs,[3,5,10,20,50]),coverage,
+  return {scores:summarizePairs(pairs,depths),coverage,
     rankings:new Map(pairs.map(([index,,rows])=>[index,rows]))};
 }
 

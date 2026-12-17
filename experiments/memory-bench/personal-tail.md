@@ -73,7 +73,7 @@ They do not predict end-to-end latency or demonstrate retrieval gains.
 ## Reproduce
 
 Use commit `ca410a1` for these live reader commands.
-Use [the event comparison](durations.md#reproduce) to verify the current order.
+Use [the recommendation comparison](preferences.md#reproduce) to verify the current order.
 
 Use the [pinned input and loopback database](README.md#how-to-run-it) and the [same local embedding and reranking setup](deep-messages.md#method-and-limitations).
 The first command reads the stored results offline.

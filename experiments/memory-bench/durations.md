@@ -90,7 +90,8 @@ It measures only the ranking function and excludes model inference and database 
 
 Use the [pinned input and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 The first command checks stored results offline.
-The remaining commands run all four configurations and compare each field against the reconstructed rankings.
+Run the remaining commands at commit `1c097cc` to compare all four configurations against the reconstructed rankings.
+Use [the recommendation comparison](preferences.md#reproduce) to verify the current order.
 
 ```sh
 node experiments/memory-bench/compare-durations.mjs

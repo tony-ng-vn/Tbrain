@@ -801,3 +801,38 @@ test("duration comparisons preserve the first three and all ten across both caps
   assert.throws(()=>compareDurations([{...changes[0],cap:1}]));
   assert.throws(()=>compareDurations(changes,[]));
 });
+
+test("preference promotions may replace a session but cannot reach past forty",async()=>{
+  const {promoteMessages,selectMessages}=await import("../experiments/memory-bench/compare-count-messages.mjs");
+  const before=Array.from({length:45},(_,i)=>[i,0]);
+  const after=promoteMessages(before,[3,39],40);
+  assert.deepEqual(after,[...before.slice(0,4),before[39],...before.slice(4,39),...before.slice(40)]);
+  assert.throws(()=>selectMessages(before,[3,6]));
+  for (const slots of [[3,40],[4,3],[2,7],[3,4],[6,6],[4,6.2],[3]]) {
+    assert.throws(()=>promoteMessages(before,slots,40));
+  }
+  assert.throws(()=>promoteMessages(before.slice(0,8),[4,8],40));
+});
+
+test("preference replays verify both caps, every citation and promotion depth",async()=>{
+  const {comparePreferences}=await import("../experiments/memory-bench/compare-preferences.mjs");
+  const changes=load("preferences");
+  const results=comparePreferences(changes);
+  assert.deepEqual(results.map(r=>r.cap),[5,12]);
+  for (const {scores,promotions,coverage} of results) {
+    const totals=scores.filter(r=>r.group==="overall");
+    assert.deepEqual(totals.filter(r=>r.k===5).map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+      [[470,384,386,2,0],[470,382,385,3,0]]);
+    assert.ok(totals.filter(r=>r.k===3 || r.k>=40).every(r=>r.gains+r.losses===0 && r.anyBefore===r.anyAfter));
+    assert.deepEqual(promotions.map(r=>r.originalRanks),[[7,21],[6,7,8,11,14]]);
+    assert.deepEqual(coverage.map(r=>r.changed),[2,3]);
+    assert.ok(promotions.every(r=>r.sessionLosses===0));
+  }
+  const replays=results.flatMap(r=>[...r.rankings.values()].map(rows=>[...rows.values()]));
+  const bad=structuredClone(replays);
+  bad[3][0].citations.reverse();
+  assert.throws(()=>comparePreferences(changes,...bad));
+  assert.throws(()=>comparePreferences([...changes,changes[0]]));
+  assert.throws(()=>comparePreferences([{...changes[0],cap:3}]));
+  assert.throws(()=>comparePreferences(changes,[]));
+});
