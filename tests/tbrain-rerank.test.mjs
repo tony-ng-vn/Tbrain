@@ -129,3 +129,34 @@ test("opening scores stay within the citation window and fail closed on malforme
       texts[0]==="Topic 0" ? invalid : texts.map(()=>0)),/Invalid ranking scores/);
   }
 });
+
+test("wide personal events reserve the first fifteen and score five more by topic within forty", async()=>{
+  const rows=Array.from({length:45},(_,i)=>({quote:"Reply "+i,opening:"Topic "+i,
+    speaker:"assistant",opening_similarity:i>=35?0.9:0.5}));
+  const calls=[];
+  const score=async(_,texts)=>{
+    calls.push(texts);
+    return texts.map(()=>0);
+  };
+  const input="When did I buy the tickets?";
+  const ranked=await rerankArchive(rows,input,"personal",score);
+  const selected=[...rows.slice(0,15),...rows.slice(35,40)];
+  assert.deepEqual(calls,[selected.map(r=>r.quote),selected.map(r=>r.opening)]);
+  assert.equal(ranked[0],rows[0]);
+  assert.deepEqual(ranked.slice(1,6),rows.slice(35,40));
+  assert.deepEqual(ranked.slice(40),rows.slice(40));
+  assert.equal(new Set(ranked).size,45);
+  assert.deepEqual(new Set(ranked),new Set(rows));
+  calls.length=0;
+  await rerankArchive(rows,"How many tickets were left?","neutral",score);
+  assert.deepEqual(calls[0],rows.slice(0,20).map(r=>r.quote));
+});
+
+test("a first-person opening can break a close tie only for personal events",async()=>{
+  const rows=["Topic","Several journeys","I went by train"].map(opening=>({quote:"Details",speaker:"assistant",opening}));
+  const score=async(_,texts)=>texts.map(()=>0);
+  assert.deepEqual(await rerankArchive(rows,"When did I travel?","personal",score),[rows[0],rows[2],rows[1]]);
+  assert.deepEqual(await rerankArchive(rows,"When was the trip?","neutral",score),rows);
+  assert.deepEqual(await rerankArchive(rows,"Where did I travel?","personal",score),rows);
+  assert.deepEqual(await rerankArchive(rows,"When did I travel?","personal",score,5),rows);
+});

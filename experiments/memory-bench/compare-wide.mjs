@@ -16,7 +16,7 @@ function checkPairs(pairs,max) {
   assert.equal(new Set(pairs.map(([i])=>i)).size,pairs.length);
 }
 
-function checkedCases(index,rows) {
+function checkedCases(index,rows,pool=false) {
   assert.ok(["opening","expanded"].includes(index));
   const base=index==="opening" ? openings : users;
   const sessions=keyed(load(index+"-sessions"));
@@ -35,7 +35,10 @@ function checkedCases(index,rows) {
     for (const pair of standard) assert.deepEqual(wide[positions.get(pair[0])],pair,id);
     assert.deepEqual([...order].sort((a,b)=>a-b),wide.map((_,i)=>i));
     assert.equal(order[0],0);
-    assert.ok(order.slice(0,10).every(i=>i<20));
+    if (pool) {
+      // Only the last five model slots can come from beyond the first fifteen.
+      assert.ok(order.slice(0,10).filter(i=>i>=15).length<=5);
+    } else assert.ok(order.slice(0,10).every(i=>i<20));
     assert.ok(order.slice(0,40).every(i=>i<40));
     assert.ok(order.slice(40).every((i,j)=>i===j+40));
     // The reranker must retain the original first hit, even if irrelevant.
@@ -86,7 +89,11 @@ export function compareSimilarity(index,orders,replay) {
   return compareOrders(index,load("openings-"+index),orders,replay);
 }
 
-function compareOrders(index,control,orders,replay) {
+export function comparePool(index,orders,replay) {
+  return compareOrders(index,load("similarity-"+index),orders,replay,true);
+}
+
+function compareOrders(index,control,orders,replay,pool=false) {
   const baseline=load("wide-"+index);
   assert.deepEqual(control.map(r=>r.id),baseline.map(r=>r.id));
   assert.deepEqual(orders.map(r=>r.id),baseline.map(r=>r.id));
@@ -95,7 +102,7 @@ function compareOrders(index,control,orders,replay) {
     assert.equal(replay.length,rows.length);
     for (const [i,row] of rows.entries()) assert.deepEqual(replay[i],row,row.id);
   }
-  const {cases}=checkedCases(index,rows);
+  const {cases}=checkedCases(index,rows,pool);
   let changed=0;
   for (const [i,{wide,order}] of rows.entries()) {
     const before=control[i].order;
@@ -115,6 +122,11 @@ export function openingTimes(rows) {
 export function similarityTimes(rows) {
   const {n,median,wideMedian,p95,wideP95}=checkTimings(rows,"openings","similarity");
   return {n,median,similarityMedian:wideMedian,p95,similarityP95:wideP95};
+}
+
+export function poolTimes(rows) {
+  const {n,median,wideMedian,p95,wideP95}=checkTimings(rows,"similarity","pool");
+  return {n,median,poolMedian:wideMedian,p95,poolP95:wideP95};
 }
 
 function checkTimings(rows,control,updated) {
@@ -159,6 +171,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   console.table(scaleTimes(load("wide-scale")));
   console.table([openingTimes(load("openings-times"))]);
   console.table([similarityTimes(load("similarity-times"))]);
+  console.table([poolTimes(load("pool-times"))]);
   const files=process.argv.slice(2);
   assert.ok(files.length===0 || files.length===2,"Supply opening and expanded replays together");
   for (const [i,index] of ["opening","expanded"].entries()) {
@@ -171,7 +184,8 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
       .map(r=>r.k===20 && r.group==="overall" ? {...r,paired95:interval(r).join(" to ")} : r));
     for (const [name,update] of [
       ["openings",compareOpenings(index,load("openings-"+index))],
-      ["similarity",compareSimilarity(index,load("similarity-"+index),replay)],
+      ["similarity",compareSimilarity(index,load("similarity-"+index))],
+      ["pool",comparePool(index,load("pool-"+index),replay)],
     ]) {
       console.log({index,name,changedOrders:update.changed});
       console.table(update.scores.filter(r=>r.group==="overall" || r.unit==="session")

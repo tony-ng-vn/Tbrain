@@ -429,3 +429,24 @@ test("topic similarity measures gains and losses against the previous opening or
   timings[2].hits[1][0][1]++;
   assert.throws(()=>similarityTimes(timings));
 });
+
+test("the wider event pool admits at most one batch of later candidates in the first ten",async()=>{
+  const {comparePool,poolTimes}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const index of ["opening","expanded"]) {
+    const rows=load("pool-"+index);
+    const {scores}=comparePool(index,rows);
+    const sessions=scores.filter(r=>r.unit==="session" && r.group==="overall");
+    const counts=sessions.map(r=>r.after);
+    assert.deepEqual(counts,index==="expanded"?[447,465,468,470]:[446,459,468,468]);
+    assert.ok(sessions.every(r=>r.losses===0));
+    assert.ok(rows.some(r=>r.order.slice(0,10).some(j=>j>=20)));
+    const sample=rows.find(r=>r.order.length>=25);
+    const late=[15,16,17,18,19,20];
+    sample.order=[0,...late,...sample.order.filter(i=>i!==0 && !late.includes(i))];
+    assert.throws(()=>comparePool(index,rows));
+  }
+  const times=load("pool-times");
+  assert.equal(poolTimes(times).n,32);
+  times[1].hits[0][1][1]++;
+  assert.throws(()=>poolTimes(times));
+});

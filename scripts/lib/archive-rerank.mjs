@@ -10,9 +10,10 @@ const PRESERVE = 10;
 const EXTENDED_DEPTH = 40;
 const pastEvent = /\b(i (just|recently|already|actually|had|got|went|was|bought|took|started|have|\w+ed)|ago|last|recently|yesterday|today)\b/i;
 
-// Pages contained in the first ten need only the original model candidates.
-export function candidateDepth(intent,offset,limit) {
-  return intent==="personal" && offset+limit>PRESERVE ? EXTENDED_DEPTH : RERANK_DEPTH;
+// A wide personal event search chooses the last scoring batch from up to
+// forty candidates even when the caller only asks for the first page.
+export function candidateDepth(intent,offset,limit,withOpenings=false) {
+  return intent==="personal" && (withOpenings || offset+limit>PRESERVE) ? EXTENDED_DEPTH : RERANK_DEPTH;
 }
 const model = "Xenova/ms-marco-MiniLM-L-6-v2";
 const revision = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
@@ -124,14 +125,33 @@ export function eventQuestion(query,intent) {
 const conversationWeights = {speaker:0.5,similarity:6,event:0.5};
 const messageWeights = {speaker:2,similarity:12,event:0.75};
 
+function topicBonus(row) {
+  return Number.isFinite(row.opening_similarity) ? 12*Math.max(0,row.opening_similarity-0.5) : 0;
+}
+
+// Keep three five-passage batches intact. Fill the fourth by topic and
+// original rank, then restore input order for deterministic batch scoring.
+function scoringPositions(rows,personalEvent) {
+  const positions=rows.slice(0,RERANK_DEPTH).map((_,i)=>i);
+  if (!personalEvent || rows.length<=RERANK_DEPTH) return positions;
+  const start=RERANK_DEPTH-5;
+  const contenders=rows.slice(start,EXTENDED_DEPTH).map((row,i)=>({
+    index:start+i,score:topicBonus(row)-Math.log(start+i+1),
+  }));
+  contenders.sort((a,b)=>b.score-a.score);
+  return [...positions.slice(0,start),...contenders.slice(0,5).map(c=>c.index).sort((a,b)=>a-b)];
+}
+
 export async function rerankArchive(rows,query,intent,scorePassages=local,perEpisode=1) {
   if (rows.length<3) return rows;
-  const head = rows.slice(0,RERANK_DEPTH);
+  const events = eventQuestion(query,intent);
+  const personalEvent = events && intent==="personal" && perEpisode===1;
+  const positions = scoringPositions(rows,personalEvent);
+  const head = positions.map(i=>rows[i]);
   const logits = await scorePassages(query,head.map(r=>r.quote.slice(0,700)));
   checkScores(logits,head.length);
   // Keep the original first hit. Blend question/passage relevance with the
   // original reciprocal rank and a preference for the requested speaker.
-  const events = eventQuestion(query,intent);
   // Score the conversation topic separately so a long opening never
   // displaces the cited message. Preserve batch positions on missing text.
   let openings;
@@ -144,11 +164,12 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     if (i===0) return {row,score:Infinity};
     const user = row.speaker==="tony" || row.speaker==="user";
     const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
-    let score = logits[i]/4 - Math.log(i+1) + (preferred ? weights.speaker : 0);
+    let score = logits[i]/4 - Math.log(positions[i]+1) + (preferred ? weights.speaker : 0);
     if (events) {
       if (openings) score += 0.33*openings[i];
       // Conversations about the same event may use different words.
-      if (Number.isFinite(row.opening_similarity)) score += 12*Math.max(0,row.opening_similarity-0.5);
+      score += topicBonus(row);
+      if (personalEvent && row.opening && /\b(i|me|my|we|our|mine|us)\b/i.test(row.opening)) score += 1;
       // Reward similarity above the hybrid cutoff. Missing and zero vectors
       // have no usable distance and must never receive a perfect score.
       if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);
@@ -157,7 +178,9 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     return {row,score};
   });
   ranked.sort((a,b)=>b.score-a.score);
-  const ordered = [...ranked.map(entry=>entry.row),...rows.slice(RERANK_DEPTH)];
+  // Preserve every unscored candidate in its original relative order.
+  const selected = new Set(positions);
+  const ordered = [...ranked.map(entry=>entry.row),...rows.filter((_,i)=>!selected.has(i))];
   if (intent!=="personal" || ordered.length<=PRESERVE) return ordered;
   // Leave the first ten unchanged. Reorder only positions 11-40, so a
   // promising later personal account can surface without more model calls
