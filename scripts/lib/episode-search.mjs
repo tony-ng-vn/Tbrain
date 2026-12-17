@@ -1,4 +1,4 @@
-import { evidenceRoleSql } from "./evidence-provenance.mjs";
+import { archiveEvidenceRole, evidenceRoleSql } from "./evidence-provenance.mjs";
 import { STOPWORDS } from "./retrieval/text.mjs";
 
 // Natural-language questions use positive terms only. Pass plain words to
@@ -278,24 +278,41 @@ export const BRIEF_DEPTH = 10;
 
 const reply = /^(?:yeah|yes|right|okay|ok|sure|absolutely|definitely|exactly|it|that|no|true|totally|of course|well)\b/i;
 const update = /\b(?:instead|now|actually|update|no longer|change\w*|just|cancel\w*|moved|switch\w*|different|going to|reschedul\w*|new|recent\w*)\b/i;
-const specific = /\b(?:which|where|when|who|what time|what was|what is|what's the (?:name|number)|how many|total|current|now)\b/i;
 
 // A score gap can reflect missing vectors. Only shorten a page when
 // every keyword candidate has one. Never displace hits past the prefix.
-export function briefPassages(rows,query) {
+export function briefPassages(rows,query,intent) {
   if (rows.length<2 || rows[0].gap!==0) return {rows,firstPageSize:null};
   const head=rows.slice(0,BRIEF_DEPTH).map(row=>{
     const text=row.quote.slice(0,700).replace(/^(?:User|Assistant):\s*/i,"");
     const score=row.passage_score + 0.003*Math.min(40,row.vocabulary)
-      - (reply.test(text)?0.05:0) + (update.test(text)?0.03:0);
+      + 0.04*Math.min(text.length/300,1) - (text.includes("?")?0.03:0)
+      - (reply.test(text)?0.10:0) + (update.test(text)?0.03:0);
     return {row,score};
   }).sort((a,b)=>b.score-a.score);
-  // Allow a wider spread for specific questions. Compare later hits
-  // with the runner-up so one strong hit cannot bury a cluster of peers.
-  const narrow=specific.test(query);
-  const cutoff=head[0].score-head[1].score>(narrow?0.20:0.14) ? 1
-    : head.findIndex(hit=>head[1].score-hit.score>(narrow?0.11:0.08));
-  return {rows:[...head.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],firstPageSize:cutoff<0?null:cutoff};
+  const [first,second]=head;
+  const close=first.score-second.score<=(intent==="neutral"?0.13:0.07);
+  // A correction can be in another conversation. Keep its close peers
+  // too, but never let additional conversations expand the search window.
+  const other=head.find(hit=>hit.row.episode_id!==first.row.episode_id);
+  const alternate=other && first.score-other.score<=0.35 ? other : null;
+  // A question addressed to "you" can need both sides of the exchange.
+  // Only use attributed user and assistant roles for this preference.
+  let counterpart;
+  if (/\byou\b/i.test(query)) {
+    const role=archiveEvidenceRole(first.row);
+    const opposite=role==="user"?"assistant":role==="assistant"?"user":null;
+    if (opposite) counterpart=head.find(hit=>archiveEvidenceRole(hit.row)===opposite);
+  }
+  const selected=[],deferred=[];
+  for (const hit of head) {
+    const keep=hit===first || (close && second.score-hit.score<=0.075)
+      || (alternate && hit.row.episode_id===alternate.row.episode_id && alternate.score-hit.score<=0.11)
+      || (hit===counterpart && first.score-hit.score<=0.25);
+    (keep?selected:deferred).push(hit.row);
+  }
+  return {rows:[...selected,...deferred,...rows.slice(BRIEF_DEPTH)],
+    firstPageSize:deferred.length?selected.length:null};
 }
 
 // Individual passages compete directly. Normalize term coverage by the

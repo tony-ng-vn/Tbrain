@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.105.0
+
+2026-12-17
+
+**API**
+
+- Include close matches from a second conversation in brief local passage results and retain a reply from the other speaker for direct questions.
+
+**Tools**
+
+- Compare brief first pages and continued results on five ConvoMem personas, including changes to earlier facts.
+
+**Docs**
+
+- Describe how brief search selects conversations and why a correction can still appear on a later page.
+
+---
+
 ## v0.104.0
 
 2026-12-17

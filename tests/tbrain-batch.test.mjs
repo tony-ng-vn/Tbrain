@@ -1335,3 +1335,56 @@ test("brief passages shorten only the first page and preserve every eligible cit
   await client.query("update brain_dev.evidence set embedding=null where id=$1",[ids[4]]);
   assert.deepEqual(ranks(await run()),ranks(await run({brief:false})));
 });
+
+test("brief pages include a second conversation and keep other hits in stable order",async()=>{
+  const {briefPassages}=await import("../scripts/lib/episode-search.mjs");
+  const rows=[1,.83,.80,.76,.71,.62,.57,.55,.53,.50,.48].map((passage_score,id)=>({
+    id,passage_score,quote:"meeting",gap:0,vocabulary:1,episode_id:"aaabcbbaaaa"[id],
+    message:{role:id===2?"assistant":"user"},
+  }));
+  const run=(query="my meeting",input=rows)=>briefPassages(input,query,"personal");
+  const ids=result=>result.rows.map(r=>r.id);
+  const page=run();
+  assert.equal(page.firstPageSize,2);
+  assert.deepEqual(ids(page),[0,3,1,2,4,5,6,7,8,9,10]);
+  const reply=run("what did you tell me about my meeting?");
+  assert.equal(reply.firstPageSize,3);
+  assert.deepEqual(ids(reply),[0,2,3,1,4,5,6,7,8,9,10]);
+  const unverified=rows.with(2,{...rows[2],message:{role:"unknown"}});
+  assert.deepEqual(ids(run("did you mention my meeting?",unverified)),ids(page));
+  const peer=rows.with(5,{...rows[5],passage_score:.67});
+  assert.deepEqual(ids(run("my meeting",peer)),[0,3,5,1,2,4,6,7,8,9,10]);
+  assert.deepEqual(run("my meeting",rows.map(r=>({...r,gap:1}))).firstPageSize,null);
+});
+
+test("brief search brings a later conversation forward before paging and rechecks visibility",async t=>{
+  const {db,packet,options}=await setup(t,4);
+  const {client}=db;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  for (const m of packet.messages) m.text="quartz sample";
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  const next={...packet,source_key:"synthetic-day-2",messages:[{...packet.messages[0],text:"quartz update"}]};
+  const {evidence_ids:[change]}=await importTransfer(client,"brain_dev",next,options);
+  for (const [i,id] of [...ids,change].entries()) {
+    const y=[0,1.5,.72,2,1][i];
+    await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),id]);
+  }
+  const cache=new Map();
+  const run=async(extra={})=>searchArchive(client,"brain_dev",{
+    query:"quartz",mode:"passages",source_id:packet.source_id,brief:true,...extra,
+  },{cache,embedQuery:async()=>vector(0)});
+  const ranked=result=>result.hits.map(h=>h.id);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const ordinary=ranked(await run({brief:false}));
+    assert.deepEqual(ordinary.slice(0,3),[ids[0],ids[2],change]);
+    const first=await run();
+    assert.deepEqual(ranked(first),[ids[0],change]);
+    assert.deepEqual(await run(),first);
+    assert.deepEqual(ranked(await run({offset:first.next_offset})),ordinary.filter(id=>!ranked(first).includes(id)));
+    assert.deepEqual(ranked(await run({offset:1,limit:2})),[change,ids[2]]);
+    assert.ok(!ranked(await run({role:"assistant"})).includes(change));
+  } finally { await client.query("rollback"); }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[change]);
+  assert.deepEqual(ranked(await run()),[ids[0]]);
+});

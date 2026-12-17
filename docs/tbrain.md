@@ -383,7 +383,10 @@ Use the returned offset even when the first page contains only one message.
 Switching modes between pages can skip a citation or show it twice.
 
 Brief search can reorder the first ten matches without another model call.
-It gives extra weight to distinct terms and English phrases that can signal a change, and less to openings that sound like acknowledgments.
+It gives extra weight to detail and English phrases that can signal a change, and less to questions and openings that sound like acknowledgments.
+A close match from a second conversation can bring a later correction or an earlier plan onto the first page.
+For questions containing "you", the reader can also keep a nearby reply from the other side of a user and assistant exchange.
+These preferences depend on relevance scores and do not establish which message came last.
 A short confirmation can still be the best evidence.
 The rule leaves the usual order and page size alone when any keyword candidate lacks an embedding.
 Otherwise the same candidates remain available through pagination while the underlying records and search conditions stay the same.
