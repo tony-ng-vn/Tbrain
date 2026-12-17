@@ -47,9 +47,9 @@ export function tbrainRuntimeConfig(env = process.env) {
 }
 
 export function productionTbrainServices(config = tbrainRuntimeConfig(), {
-  pool = residentPool(),
+  pool = residentPool(), embedQuery,
 } = {}) {
-  const reads = productionServices({ pool, logError() {} });
+  const reads = productionServices({ pool, embedQuery, logError() {} });
   const sourceCache = new SourceTextCache();
   const schema = () => process.env.BRAIN_SCHEMA || "public";
   // Lazy import keeps startup and authorization rejection independent of storage.
