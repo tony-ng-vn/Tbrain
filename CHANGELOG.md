@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.5
+
+2026-12-16
+
+**API**
+
+- Fetch endpoint titles only for the eight selected companion reasons.
+
 ## v0.65.4
 
 2026-12-16
