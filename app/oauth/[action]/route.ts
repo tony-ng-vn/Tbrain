@@ -1,0 +1,37 @@
+import { pool } from "@/lib/db";
+import { cloudAuth } from "@/lib/cloud-auth.mjs";
+import { privateHeaders } from "@/lib/cloud-mcp.mjs";
+import { approve, exchange, invalid, registration, validRequest } from "@/lib/cloud-oauth.mjs";
+
+export function GET(request: Request) {
+  const origin = process.env.TBRAIN_ORIGIN;
+  const url = new URL(request.url);
+  if (!origin || url.pathname !== "/oauth/authorize" || !validRequest(url.searchParams, origin)) return invalid();
+  if (cloudAuth().deny(request)) {
+    const response = cloudAuth().start();
+    // Keep the original query in a host-only cookie and return to consent after sign-in.
+    if (url.search.length > 3000) return invalid();
+    response.headers.append("Set-Cookie", "__Host-tbrain-return=" + encodeURIComponent(url.search) +
+      "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
+    return response;
+  }
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <title>Connect ChatGPT to Tbrain</title><main style="max-width:34rem;margin:15vh auto;font:18px/1.5 system-ui;padding:1rem">
+    <h1>Connect ChatGPT?</h1><p>ChatGPT will be able to read your private stories, reminders and archive.
+    It cannot save or edit them. You can revoke access under Agents.</p>
+    <form method="post"><button style="padding:12px">Allow read access</button> <a href="/">Cancel</a></form></main></html>`,
+  { headers: { ...privateHeaders, "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" } });
+}
+
+export async function POST(request: Request) {
+  const origin = process.env.TBRAIN_ORIGIN;
+  if (!origin) return invalid();
+  const url = new URL(request.url);
+  if (url.pathname === "/oauth/authorize") {
+    return cloudAuth().deny(request) ?? approve(pool, url.searchParams, origin);
+  }
+  if (url.pathname === "/oauth/register") return registration(await request.json().catch(() => null));
+  if (url.pathname === "/oauth/token") return exchange(pool, new URLSearchParams(await request.text()), origin);
+  return invalid();
+}
