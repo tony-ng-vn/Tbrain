@@ -365,6 +365,35 @@ For up to ten reads, choose a per-passage `text_limit` of 1 to 8000 units, defau
 The product of read count, passages per window including the anchor and text limit cannot exceed 64000.
 Use the single-search tool for automatic context selection or full hit metadata.
 
+### Open ranked originals immediately
+
+Use `view: "cited"` when you already know how many results you want to verify.
+For example, open the top result and up to one neighbor on either side for two independent clues.
+
+```sh
+node scripts/tbrain.mjs explore - <<'JSON'
+{"view":"cited","searches":[{"query":"GL-49","mode":"exact","limit":1},{"query":"blue glaze","limit":1}],"context":1}
+JSON
+```
+
+Read `pages[0].matches[0]` as a zero-based index into `passages`.
+Follow that passage's `episode` index into `episodes` for the episode ID, source, coverage and revision.
+The source details describe that specific attribution.
+A shared episode is not independent corroboration.
+The optional `reads` array in the reply contains passage indexes in request order, with null for unavailable IDs.
+The `before` and `after` arrays on each opened passage index its neighbors in source order when context was requested.
+A passage can serve several matches or windows.
+Do not follow neighbor links recursively to interpret a window.
+
+Cite the evidence `id` and `text_offset`.
+A long search match opens at a query-centered offset, while an explicit read starts at the requested offset.
+Partial passages carry `text_length`.
+Use `next_text_offset` when present to continue or read from zero for earlier text.
+An absent ordinal is unknown.
+The 64000-unit limit counts all requested search hits and explicit reads, multiplied by the window size and `text_limit`, before deduplication.
+Omit `preview_chars` in this view and omit role and date filters when requesting neighbors.
+Use previews instead when you want to inspect a shortlist before deciding which sources warrant a read.
+
 ### Find exact wording and follow its source
 
 Start with `search_archive` when a person supplies an identifier, quotation or a few distinctive words.
