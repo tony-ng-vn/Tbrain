@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
@@ -339,17 +339,19 @@ export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
   focus:z.number().int().min(1).max(24).optional().describe("Blend only. Select this many neighbors in total from up to twelve on each side. Gaps are possible. Omit context and role or date filters."),
   context:z.number().int().min(0).max(12).optional().describe("Blend only, without role or date filters. Include up to this many visible neighboring messages per side."),
+  deep:z.boolean().optional().describe("Blend only. Use combined scoring and consider up to twenty sessions after fixing the first five."),
   contextual:z.boolean().optional(), brief:z.boolean().optional(), wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
 // opening a database connection or calling the embedding model.
-export function archiveSearchOptions({mode,brief,contextual,context,focus,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
+export function archiveSearchOptions({mode,brief,deep,contextual,context,focus,role,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
   const hybrid = mode==="hybrid" || blend || mode==="passages";
   if (focus && context!==undefined) throw archiveError("invalid");
   if ((context || focus) && (!blend || role || from || until)) throw archiveError("invalid");
+  if (deep && (!blend || contextual===false || rerank===false)) throw archiveError("invalid");
   if (contextual && !blend) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
   if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
@@ -375,13 +377,13 @@ function rankingStamp(t, freshRead=false) {
 
 // A withdrawal ends the visible sequence. Do not filter withdrawn rows
 // before applying the limit or a farther message could take their place.
-function contextText(t,before,extended) {
+function contextText(t,before,extended,depth) {
   const direction=before?"desc":"asc";
   const cap=before ? (extended?300:240) : 700;
   const candidates=`select v.id,v.start_offset,
       v.sender_deleted_at is not null or v.redaction_reason is not null as withdrawn,
       ${before?"right":"left"}(v.quote,${cap}) as excerpt
-    from ${t.evidence} v where p.score>=-${CONTEXT_DEPTH} and v.episode_id=e.episode_id
+    from ${t.evidence} v where p.score>=-${depth} and v.episode_id=e.episode_id
       and (v.start_offset,v.id)${before?"<":">"}(e.start_offset,e.id)
     order by v.start_offset ${direction},v.id ${direction} limit ${extended?2:1}`;
   if (!extended) return `(select case when not withdrawn then excerpt end from (${candidates}) v)`;
@@ -491,7 +493,7 @@ function citationContext(row,query,focus) {
 
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
-  const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank,brief=false,contextual=false,focus}=options;
+  const {query,from,until,limit,offset,source_id,role,mode,per_episode,deep=false,rerank=deep,brief=false,contextual=deep,focus}=options;
   const context=focus ? 12 : options.context??0;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
   const t=tables(schema);
@@ -518,7 +520,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const withOpenings = wide && events && !role && !from && !until;
   const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
   const quantity = rerank && quantityQuestion(query,ranking[2],per_episode);
-  const depth = contextual ? CONTEXT_DEPTH : brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
+  // A short page inside the fixed prefix can reuse combined scoring.
+  const expand = deep && offset+limit>5;
+  const depth = expand ? DEEP_CONTEXT_DEPTH : contextual ? CONTEXT_DEPTH : brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
   const useContext = contextual && reorder && !role && !from && !until;
   const extended = useContext && !!rerank;
@@ -553,7 +557,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,contextual,extended,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,contextual,extended,expand,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -600,7 +604,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${context ? "around.neighbors," : ""}
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${contextual && reorder && !warm ? "p.blend_score," : ""}
-      ${useContext && !warm ? contextText(t,true,extended)+" as preceding,"+contextText(t,false,extended)+" as following," : ""}
+      ${useContext && !warm ? contextText(t,true,extended,depth)+" as preceding,"+contextText(t,false,extended,depth)+" as following," : ""}
       ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       ${needOpeningFlag && !warm ? "e.start_offset=0 as is_opening," : ""}
@@ -635,7 +639,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       ({rows,firstPageSize}=briefPassages(rows,query,ranking[2]));
     } else if (reorder) {
       try {
-        if (contextual) ({rows,partial}=await contextPage(rows,query,scorePassages,{extended,firstOnly:offset===0 && limit===1}));
+        if (contextual) ({rows,partial}=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1}));
         else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
@@ -650,7 +654,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const pageLimit = brief && offset===0 && firstPageSize ? Math.min(firstPageSize,limit) : limit;
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(focus ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
-      (contextual ? "Contextual blend can reorder the first ten conversations, including the first hit. " +
+      (contextual ? (deep ? "Deep blend keeps the first five combined results and can reorder the rest through rank twenty. " : "Contextual blend can reorder the first ten conversations, including the first hit. ") +
       (role || from || until ? "Filters restrict scoring to the citation. " : rerank ? "Scoring can combine one and two visible neighbors per side. " : "Scoring can include one visible message on each side. ") +
       "Read each citation in context. Missing evidence is unknown."
       : brief ? "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
