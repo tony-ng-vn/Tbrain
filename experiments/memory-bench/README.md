@@ -9,6 +9,8 @@ It cannot count every product, private run or unpublished metric.
 See [episode retrieval](episodes.md) for the keyword reader with one passage per turn.
 See [hybrid retrieval](hybrid.md) for local vector search, the partial-index comparison and the cost of a wider search.
 
+See [citation selection](turns.md) for supporting messages within those same ranked sessions.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

@@ -275,6 +275,15 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+## Choosing the cited message
+
+Episode and hybrid search choose an original passage after ranking conversations.
+For example, "Which clay did you suggest?" favors a matching assistant reply, while "Which clay did I suggest?" favors the user.
+For personal questions, a number or time reference can help distinguish similar matches.
+These English cues can be ambiguous.
+Use the role filter when the speaker is essential.
+The original attribution stays attached and matches found only by vector similarity keep their matching passage.
+
 ## Finding paraphrases locally
 
 Use `mode: "hybrid"` in the local MCP or run the following command.

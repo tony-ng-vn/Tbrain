@@ -13,6 +13,9 @@ export function episodeTerms(query) {
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
 export function episodePage(t, eligible, vectorFilters = null, widen = false) {
+  // Choose citations only after paging. Nine times the assistant score
+  // reverses the 3:1 user preference for a question about prior advice.
+  // For personal questions, prefer a concrete detail when two scores are close.
   return `candidates as materialized (
       ${eligible} order by r.score desc,r.id limit 512
     ), terms as materialized (
@@ -49,18 +52,44 @@ export function episodePage(t, eligible, vectorFilters = null, widen = false) {
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
     ), ${vectorFilters ? hybridRanks(t,vectorFilters,widen) : ""}
-    page as materialized (
-      select id,score from ${vectorFilters ? "fused" : "lexical"}
+    selected as materialized (
+      select id,episode_id,score from ${vectorFilters ? "fused" : "lexical"}
       order by score desc,id limit $4 offset $5
+    ), citations as (
+      select distinct on (s.episode_id) s.episode_id,p.id
+      from selected s join passages p on p.episode_id=s.episode_id
+      join ${t.evidence} e on e.id=p.id
+      where $10::text <> 'neutral'
+      order by s.episode_id, p.score * case
+        when $10='assistant' and e.speaker='assistant' then 9
+        when $10='personal' and e.speaker in ('tony','user')
+          and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
+          then 1.5
+        else 1 end desc,p.id
+    ), page as materialized (
+      select coalesce(c.id,s.id) as id,
+        -row_number() over (order by s.score desc,s.id) as score
+      from selected s left join citations c using(episode_id)
     )`;
 }
 
-export function episodeParams(terms) {
-  return [terms,terms.filter(w=>general.has(w))];
+// Keep speaker intent in the cache key even when stop-word removal makes
+// two questions identical. This is a preference, never an attribution.
+const advice = [
+  /\byou (?:previously |originally |once |had )?(?:suggested|told|shared|gave|wrote|said|listed|provided|mentioned|recommended|explained|called|sent|showed|described|advised|offered|proposed|created|generated|used|discussed)\b/i,
+  /\bdid you (?:suggest|tell|share|give|write|say|list|provide|mention|recommend|explain|call|send|show|describe|advise|offer|propose|create|generate|use|discuss)\b/i,
+  /\byour (?:response|answer|advice|suggestions?|recommendations?|list|reply)\b/i,
+];
+
+export function episodeParams(terms,query) {
+  const intent = advice.some(pattern=>pattern.test(query)) ? "assistant"
+    : /\b(i|my|me|mine|we|our|us)\b/i.test(query) ? "personal" : "neutral";
+  return [terms,terms.filter(w=>general.has(w)),intent];
 }
 
 // Keep the nearest-neighbor ORDER BY indexable. Collapse duplicate episodes
-// before assigning ranks. A shared hit keeps its original lexical citation.
+// before assigning ranks. Semantic-only hits keep their exact neighbor.
+// Only keywords supply an episode_id for choosing among lexical passages.
 // Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
 // This keeps the first eligible keyword result stable even if unindexed.
 function hybridRanks(t, filters, widen) {
@@ -69,10 +98,10 @@ function hybridRanks(t, filters, widen) {
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
   return `
     neighbors as materialized (
-      select e.id,e.episode_id,e.embedding <=> $10::vector as distance
+      select e.id,e.episode_id,e.embedding <=> $11::vector as distance
       from ${t.evidence} e
       where e.embedding is not null ${breadth} ${filters}
-      order by e.embedding <=> $10::vector limit 64
+      order by e.embedding <=> $11::vector limit 64
     ), closest as (
       select distinct on (episode_id) episode_id,id,distance
       from neighbors where distance <= 0.55
@@ -84,7 +113,7 @@ function hybridRanks(t, filters, widen) {
       select episode_id,id,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 20
     ), fused as (
-      select coalesce(k.id,s.id) as id,
+      select coalesce(k.id,s.id) as id,k.episode_id,
         coalesce(1.0/k.pos,0) + coalesce(0.49/s.pos,0) as score
       from keywords k full join semantic s using (episode_id)
     ),`;
