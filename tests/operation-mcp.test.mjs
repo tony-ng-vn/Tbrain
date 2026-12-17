@@ -69,7 +69,7 @@ for (const script of ["fuzzy-brain-mcp.mjs", "tbrain-mcp.mjs"]) {
   });
 }
 
-test("a memory save links the server request to its controlled child command", async t => {
+test("a pooled memory save links its approval and receipt in a single trace", async t => {
   const { createTbrainTestDatabase } = await import("./helpers/tbrain-database.mjs");
   const { createOperationJournal } = await import("../scripts/lib/operation-journal.mjs");
   const database = await createTbrainTestDatabase();
@@ -86,15 +86,12 @@ test("a memory save links the server request to its controlled child command", a
   const journal = createOperationJournal({ directory });
   const traces = (await journal.list()).traces;
   const parent = traces.find(t => t.id === saved.trace.id);
-  const child = traces.find(t => t.start.parent_id === parent.id);
-  assert.ok(child);
   assert.equal(parent.start.workflow_id, workflow);
-  assert.equal(child.start.workflow_id, workflow);
-  assert.equal(child.start.entry_point, "brain_cli");
-  assert.equal(child.start.operation, "add-node");
-  assert.equal(child.finish.output.references.id, saved.id);
-  assert.equal(child.input.input.references.request_id, request);
+  assert.equal(parent.start.operation, "remember");
+  assert.equal(parent.start.input.references.request_id, request);
+  assert.equal(parent.finish.output.references.id, saved.id);
+  assert.equal(parent.finish.output.references.request_id, request);
   assert.doesNotMatch(JSON.stringify(traces), /PRIVATE SYNTHETIC TRACE MEMORY/);
-  const linked = parse(await client.callTool({ name: "list_traces", arguments: { parent_id: parent.id, workflow_id: workflow } }));
-  assert.deepEqual(linked.traces.map(item => item.id), [child.id]);
+  const linked = parse(await client.callTool({ name: "list_traces", arguments: { workflow_id: workflow } }));
+  assert.deepEqual(linked.traces.map(item => item.id), [parent.id]);
 });
