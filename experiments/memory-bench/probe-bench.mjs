@@ -74,7 +74,7 @@ export function inputs(corpus,log) {
   return {lengths,conversation,queries:rows.slice(1,121).map(r=>r.question),questions,records};
 }
 
-function format(conversation,t,k) {
+export function format(conversation,t,k) {
   return "["+conversation[k+"_date_time"]+"] "+t.speaker+": "+t.text.trim();
 }
 

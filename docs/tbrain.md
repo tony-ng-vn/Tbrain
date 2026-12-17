@@ -388,6 +388,15 @@ A close match from a second conversation can bring a later correction or an earl
 For questions containing "you", the reader can also keep a nearby reply from the other side of a user and assistant exchange.
 These preferences depend on relevance scores and do not establish which message came last.
 A short confirmation can still be the best evidence.
+
+When a neutral question names a speaker shown on one of the first ten citations, brief search uses a different order.
+It matches the full speaker label as consecutive words, ignoring case and punctuation.
+A name mentioned only inside a quote cannot activate this preference.
+The reader reduces the usual bonus for long, varied text and favors first-person language, matching speakers and distinctive question terms.
+English cues for lists, comparisons and hypothetical questions allow a wider first page.
+A name match cannot establish who did something, and a short page can omit a correction.
+See the [paired speaker results](../experiments/memory-bench/named.md) for coverage after continuing.
+
 The rule leaves the usual order and page size alone when any keyword candidate lacks an embedding.
 Otherwise the same candidates remain available through pagination while the underlying records and search conditions stay the same.
 

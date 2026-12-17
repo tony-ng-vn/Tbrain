@@ -22,6 +22,9 @@ The [source map](sources.md#agent-memory-bench-on-conv-26) links to the underlyi
 
 ## Local retrieval replay
 
+These stored results use v0.111.1.
+For the updated brief ranking and a command to check fresh runs, see [named speakers](named.md).
+
 Passage search found the most complete supporting sets but used nearly six times the target median context.
 The local latency measurements fall below both numeric thresholds for three modes.
 Hardware, hosting, extraction, warmup and transport vary across systems.
