@@ -345,6 +345,28 @@ Remote hybrid searches keep the single statement to avoid extra network round tr
 Existing transactions retain their own settings.
 The [paired measurements](../experiments/memory-bench/scans.md) describe the cost on selective searches and the benefit on common terms.
 
+## Ranking individual messages
+
+When you need several statements from one long conversation, try `mode: "passages"` locally.
+
+```sh
+node scripts/tbrain.mjs search "How have my travel plans changed?" --mode passages --limit 10
+```
+
+Each message competes for a slot on its own.
+One conversation can fill the page.
+Use hybrid search with a per-episode cap when you need a range of conversations.
+Passages mode rejects `per_episode`, `wide=true` and `rerank=true`.
+
+The reader combines up to 512 eligible keyword matches and up to 200 eligible indexed neighbors with cosine similarity of at least 0.4.
+A keyword match outside those neighbors gets a baseline of 0.4, including when its message has no embedding.
+Matching a larger share of the question adds up to 0.1.
+The reader gives a 0.12 bonus to user messages for personal questions or to assistant messages for questions about prior advice.
+For other questions it gives user messages a smaller 0.06 bonus.
+A speaker label can be misleading.
+Check attribution, later corrections and the surrounding messages before relying on a result.
+The same role, source and date filters apply.
+
 ## Searching more conversations
 
 If the first page misses part of a timeline or comparison, try `wide: true` in local hybrid search.

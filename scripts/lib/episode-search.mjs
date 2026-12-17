@@ -41,6 +41,12 @@ export function archiveScope(t,sourceId,hybrid) {
   return {prefix,scan};
 }
 
+const weightedTerms = `terms as materialized (
+      select plainto_tsquery('english',word) as term,
+        max(case when word=any($9::text[]) then 0.2 else 1 end) as weight
+      from unnest($8::text[]) words(word) group by 1
+    )`;
+
 // Each row in counts represents one episode and normalized term. Compute
 // rarity once per term and reuse it across episodes. Reward coverage,
 // then add half the strongest passage score to favor a useful citation.
@@ -60,11 +66,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
         else 1 end`;
   return `candidates as materialized (
       ${eligible}
-    ), terms as materialized (
-      select plainto_tsquery('english',word) as term,
-        max(case when word=any($9::text[]) then 0.2 else 1 end) as weight
-      from unnest($8::text[]) words(word) group by 1
-    ), matches as materialized (
+    ), ${weightedTerms}, matches as materialized (
       select e.id,e.episode_id,t.term,t.weight,
         ${adjacent ? "e.start_offset,e.end_offset," : ""}
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
@@ -272,22 +274,52 @@ export function episodeParams(terms,query) {
 export const searchBreadthSql = `set_config('hnsw.ef_search',
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)`;
 
-// Keep the nearest-neighbor ORDER BY indexable. Collapse duplicate episodes
-// before assigning ranks. Semantic-only hits keep their exact neighbor.
-// Only keywords supply an episode_id for choosing among lexical passages.
-// Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
-// This keeps the first eligible keyword result stable even if unindexed.
-function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
+// Individual passages compete directly. Normalize term coverage by the
+// question length, so a long query cannot overwhelm cosine similarity.
+// Restrict all scoring to the same eligible rows as hybrid search.
+export function passagePage(scan,eligible,filters,setSearchBreadth) {
+  return `${weightedTerms}, lexical as (
+      select e.id,e.speaker,sum(t.weight)/(select sum(weight) from terms) as coverage
+      from (${eligible}) e join terms t on e.fts @@ t.term
+      group by e.id,e.speaker
+    ), distances as materialized (
+      ${neighborScan(scan,filters,setSearchBreadth,true)}
+    ), nearby as (
+      select id,speaker,1-distance as similarity from distances where distance<=0.6
+      order by distance,id limit 200
+    ), page as materialized (
+      select id,coalesce(similarity,0.4)+0.1*coalesce(coverage,0)
+        + case
+          when $10='assistant' and coalesce(l.speaker,n.speaker)='assistant' then 0.12
+          when $10='personal' and coalesce(l.speaker,n.speaker) in ('tony','user') then 0.12
+          when $10 in ('neutral','discussion') and coalesce(l.speaker,n.speaker) in ('tony','user') then 0.06
+          else 0 end as score
+      from lexical l full join nearby n using(id)
+      order by score desc,id limit $4 offset $5
+    )`;
+}
+
+// Keep the nearest-neighbor ORDER BY indexable.
+function neighborScan(scan,filters,setSearchBreadth,withSpeaker=false) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
   const breadth = setSearchBreadth ? `and (select ${searchBreadthSql}) is not null` : "";
   // One long conversation can occupy every nearest slot. Consume up to
   // the search breadth on indexed reads. The small source is already
   // bounded, so let every eligible passage compete before deduplication.
-  const neighbors = scan((table,condition,exact)=>`
-      select e.id,e.episode_id,e.embedding <=> $11::vector as distance
+  return scan((table,condition,exact)=>`
+      select e.id,e.episode_id,${withSpeaker ? "e.speaker," : ""}e.embedding <=> $11::vector as distance
       from ${table} e
       where e.embedding is not null ${exact ? "" : breadth} ${filters} ${condition}
       ${exact ? "" : "order by e.embedding <=> $11::vector limit 200"}`);
+}
+
+// Collapse duplicate episodes before assigning ranks. Semantic-only hits
+// keep their exact neighbor.
+// Only keywords supply an episode_id for choosing among lexical passages.
+// Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
+// This keeps the first eligible keyword result stable even if unindexed.
+function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
+  const neighbors = neighborScan(scan,filters,setSearchBreadth);
   return `
     distances as materialized (
       ${neighbors}

@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { archiveScope, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
+import { archiveScope, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -336,7 +336,7 @@ export const archiveSearchShape = {
 // Only readers with a local embedding model advertise hybrid search.
 export const localArchiveSearchShape = {
   ...archiveSearchShape, per_episode:z.number().int().min(1).max(12).optional(),
-  wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend"]).default("literal"),
+  wide:z.boolean().optional(), rerank:z.boolean().optional(), mode:z.enum(["literal","episodes","hybrid","blend","passages"]).default("literal"),
 };
 
 // Validate combinations after shape parsing at each entry point, before
@@ -344,7 +344,8 @@ export const localArchiveSearchShape = {
 export function archiveSearchOptions({mode,wide:requestedWide=false,rerank,per_episode,from,until}) {
   const blend = mode==="blend";
   const wide = requestedWide || blend;
-  const hybrid = mode==="hybrid" || blend;
+  const hybrid = mode==="hybrid" || blend || mode==="passages";
+  if (mode==="passages" && (rerank || wide || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
   if (rerank && !hybrid) throw archiveError("invalid");
@@ -468,7 +469,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,history,reorder ? query : null])).digest("hex");
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
@@ -494,7 +495,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
+  const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth)
+    : terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
       deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
@@ -546,7 +548,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (reorder) rows = rows.slice(offset);
   }
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
-    coverage:(blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
+    coverage:mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
+      : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank
       ? `Local hybrid search scores up to ${RERANK_DEPTH} passages${useOpening ? " and their available user openings" : ""} and orders up to ${depth}, keeping the first hit. Up to ${per_episode ?? 1} per episode. Verify each citation. Missing evidence is unknown.`
       : multiple
       ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`

@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.102.0
+
+2026-12-17
+
+**API**
+
+- Add local `passages` search to rank individual messages by similarity, keyword coverage and speaker preference.
+- Keep the existing search defaults, visibility checks and hosted modes.
+
+**Tools**
+
+- Compare returned citations with the published ConvoMem message rankings and replay a separate person's histories.
+
+**Docs**
+
+- Explain when to search by passage and report retrieval quality and first-page cost.
+
 ## v0.101.0
 
 2026-12-17

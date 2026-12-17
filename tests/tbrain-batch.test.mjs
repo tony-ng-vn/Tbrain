@@ -1202,3 +1202,48 @@ test("a timeline can add one eligible dated report after forty without crowding 
     assert.ok(!(await pages(timeline,20,extra)).some(id=>expected.includes(id)));
   }
 });
+
+test("passage search ranks individual messages and excludes withdrawn or ineligible neighbors",async t=>{
+  const {db,packet,options}=await setup(t,6);
+  const {client}=db;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  const texts=["quartz quartz","rare mineral","quartz","quartz","quartzy","rock sample"];
+  packet.messages.forEach((m,i)=>m.text=texts[i]);
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  for (const [i,y] of [null,0.2,0,0,0.4,3].entries()) {
+    if (y!==null) await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),ids[i]]);
+  }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[3]]);
+  const cache=new Map();
+  const run=async (extra={})=>searchArchive(client,"brain_dev",{
+    mode:"passages",query:"quartz",source_id:packet.source_id,...extra,
+  },{cache,embedQuery:async()=>vector(0)});
+  const ranked=page=>page.hits.map(h=>h.id);
+  const masked="[REDACTED:sensitive]";
+  const {rows:[{id:episode}]}=await client.query(
+    "insert into brain_dev.episodes(source_id,raw) values($1,$2) returning id",[packet.source_id,masked]);
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,redaction_reason,embedding)
+    values ($1,$2,'tony',0,$3,'sensitive',$4)`,[episode,masked,masked.length,JSON.stringify(vector(0))]);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const hybrid=await run({mode:"hybrid"});
+    const result=await run();
+    assert.equal(result.hits[0].id,ids[2]);
+    assert.deepEqual(new Set(ranked(result)),new Set([ids[0],ids[1],ids[2],ids[4]]));
+    assert.deepEqual(await run({mode:"hybrid"}),hybrid);
+    assert.equal(hybrid.hits.length,1);
+    const first=await run({limit:2});
+    assert.equal(first.next_offset,2);
+    assert.deepEqual([...first.hits,...(await run({offset:2})).hits],result.hits);
+    assert.deepEqual(ranked(await run({role:"assistant"})),[ids[1]]);
+    assert.deepEqual(ranked(await run({from:"2026-09-23T00:00:00Z"})),[ids[0]]);
+    assert.deepEqual(ranked(await run({source_id:randomUUID()})),[]);
+    assert.deepEqual(ranked(await run({query:"redacted sensitive"})),[ids[2],ids[4],ids[1]]);
+    // A slight user preference can put a less similar user message second.
+    assert.deepEqual(ranked(await run({query:"gemstone",source_id:undefined})),[ids[2],ids[4],ids[1]]);
+    assert.deepEqual(ranked(await run({query:"What did you suggest about gemstones?"})),[ids[1],ids[2],ids[4]]);
+    for (const extra of [{wide:true},{per_episode:1},{rerank:true}]) await assert.rejects(run(extra),{code:"invalid"});
+  } finally { await client.query("rollback"); }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[2]]);
+  assert.deepEqual(new Set(ranked(await run())),new Set([ids[0],ids[1],ids[4]]));
+});

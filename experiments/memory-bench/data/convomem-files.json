@@ -1,0 +1,29 @@
+{
+  "revision": "e3e9b39115b02346824c70d349350de738f8be41",
+  "samples": [
+    {
+      "files": {
+        "abstention": "c411644287287c749c5dda0cb675e9d2b360af430e19d2c54d625515594d7377",
+        "assistant_facts": "1807c8d15377131efc03961890e2876e829d356fd0e003da1fc7369b26b9522b",
+        "changing": "d477c45ab67365e2eb5c810be4ed4b6822a25c06449b75ef6f2dd920c1208f6b",
+        "implicit_connection": "2efe52f431bb1b8c71b0235d1d4370268aa512c75989f42218b814720f0e7c48",
+        "preference": "d1cc1965065d69ea85dac687f6595e0d62d37e96eb2fbdfaed96f7067dc7fe62",
+        "user": "3149c825c62e510b25e3acf966886808e1e99aa534882170a7bdc54b46c58ae1"
+      },
+      "file": "0050e213-5032-42a0-8041-b5eef2f8ab91_Telemarketer.json"
+    },
+    {
+      "files": {
+        "abstention": "d6d7a902bb6ffd0e1dec175ecc4c01314e3ae59b972b089b414d0f1b542f19d9",
+        "assistant_facts": "90e2556f3d42966786ec1cd88724d29a6854e03e398e19ccb9e657add48fc619",
+        "changing": "6d92e944265cf49e5066d63764343da3d58eb4451eddb620f3433707ab67ef0f",
+        "implicit_connection": "5d49529715cb0ec1e860d423965d964e91f52c602e926bba6403cf7c86a997f1",
+        "preference": "f70dbb42d6eb2a95c1cca21259fcd2db88e6eb538d2ad3bb203861b9fb374d17",
+        "user": "647f4a7c6f3040a07706dd76bfa515d5da253706f5f495a07b523c945d5a93b7"
+      },
+      "file": "03d6ce14-747d-43cb-8b31-d9c73391f58c_Technical_Support_Engineer_Tier_1.json"
+    }
+  ],
+  "reportRevision": "a2e30a68004fa5746297387bbee82e3f1966f558",
+  "report": "4f9074b10545ccdd7a0d44b1eeae5e3df000500569d3798b4773b20666563552"
+}
