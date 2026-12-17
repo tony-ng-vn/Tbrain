@@ -1,8 +1,8 @@
 # Memory benchmark ledger
 
-Snapshot taken on 2026-12-16, with CueMap added on 2026-12-17.
+Snapshot taken on 2026-12-16, with CueMap and Grove added on 2026-12-17.
 The goal is to beat the strongest system on each comparable measure, with no regressions in evidence fidelity, private access or user control.
-There are 506 external result rows, including variants and controls, with 8,883 scored values across 203 target groups.
+There are 510 external result rows, including variants and controls, with 8,889 scored values across 204 target groups.
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
@@ -46,6 +46,7 @@ Those questions still matter for a separate abstention test.
 | GBrain 0.48.4.0 without reranker, reported | 439 | 464 | - | - |
 | GBrain 0.48.4.0 default, reported | 449 | 469 | - | - |
 | GBrain wave B0 default, reported | 451 | 467 | 464 | - |
+| Grove hybrid, reported | 452 | 467 | - | - |
 | Target from strongest published score | 462 | 470 | 467 | - |
 
 [GBrain's report](https://github.com/garrytan/gbrain/blob/master/docs/eval-bench.md) identifies the same file hash and cutoff.
@@ -55,7 +56,9 @@ No external result here was independently reproduced.
 The [wave B comparison](https://github.com/garrytan/gbrain-evals/blob/main/docs/benchmarks/2026-10-21-external-ideas-wave-b-results.md) uses Voyage embeddings and a hosted reranker.
 The [Attemory report](https://github.com/AttemorySystem/attemory/blob/main/benchmarks/LongMemEval.md) gives a stronger 96.38% session result with Qwen3.5 9B.
 Halving its reported error rate requires 98.19%, or at least 462 complete hits out of 470.
-The earlier run still has the strongest any-hit result.
+[Grove](https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022) reports 452 strict hits at five and 99.79% with at least one hit at ten.
+The latter corresponds to 469 questions, making 470 the half-error target for any hit at ten.
+GBrain 0.48.4.0 still has the strongest any-hit result at five.
 Three questions each require six sessions, so 467 is the strict top-five ceiling.
 All-five and any-five use different denominators of success on the same 470 questions.
 The two scores must be reported separately.

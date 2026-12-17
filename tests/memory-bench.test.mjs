@@ -75,7 +75,8 @@ test("episode results preserve paired labels, ranking order and strict coverage"
 test("the strongest cleaned retrieval targets count complete and partial hits separately", () => {
   const rows = goals().filter(g=>g.group==="LongMemEval-S cleaned retrieval");
   const targetCount = key => Math.ceil(rows.find(r=>r.metric===key).goal*470/100-1e-7);
-  assert.deepEqual(["all5","any5","all10"].map(targetCount),[462,470,467]);
+  assert.deepEqual(["all5","any5","all10","any10"].map(targetCount),[462,470,467,470]);
+  assert.deepEqual(rows.find(r=>r.metric==="any10").names,["Grove hybrid"]);
   assert.equal(rows.find(r=>r.metric==="all5").names[0],"Attemory large Qwen3.5 9B");
   assert.equal(rows.find(r=>r.metric==="turnAll50").goal,99.575);
   assert.equal(rows.find(r=>r.metric==="ndcg10").goal,98.47);

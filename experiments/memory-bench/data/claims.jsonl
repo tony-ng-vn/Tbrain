@@ -18,3 +18,7 @@
 {"name":"MemoryHub","group":"MEME","scores":{"score":74.8},"url":"https://memoryhub.ai/benchmark/"}
 {"name":"AgentOS standalone","group":"LongMemEval-S QA","scores":{"accuracy":85.6,"usdPerCorrect":0.009,"p50s":3.6},"n":500,"url":"https://docs.agentos.sh/benchmarks/memory"}
 {"name":"AgentOS standalone","group":"LongMemEval-M QA","scores":{"accuracy":70.2,"usdPerCorrect":0.0078},"n":500,"url":"https://docs.agentos.sh/benchmarks/memory"}
+{"name":"Grove hybrid","group":"LongMemEval-S cleaned retrieval","scores":{"all5":452,"any5":467,"any10":469},"n":470,"url":"https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022"}
+{"name":"Grove dense small","group":"LongMemEval-S cleaned retrieval","scores":{"any5":452},"n":470,"url":"https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022"}
+{"name":"Grove dense large","group":"LongMemEval-S cleaned retrieval","scores":{"any5":456},"n":470,"url":"https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022"}
+{"name":"Grove hybrid GPT-4o mini","group":"LongMemEval-S cleaned retrieval","scores":{"any5":465},"n":470,"url":"https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022"}
