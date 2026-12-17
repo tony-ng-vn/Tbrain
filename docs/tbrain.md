@@ -301,3 +301,27 @@ The added search compares eligible windows directly, so latency and storage grow
 The strongest window must clear the normal semantic threshold and outrank its own head to replace the usual preview.
 A matching excerpt includes `body_offset` in UTF-16 units, measured from the beginning of the readable body.
 Use `get_node` to inspect the full story before relying on a match.
+
+## Optional read projections
+
+Install the core, recall and archive schemas first.
+Run `BRAIN_SCHEMA=brain_dev npm run scale:migrate` to rehearse on a sandbox.
+With explicit production approval, `BRAIN_SCHEMA=public npm run scale:migrate -- --authorize-production` rehearses in `brain_dev` before applying to `public`.
+The migration briefly blocks writes while it initializes derived data.
+It leaves source records and original exports untouched.
+A lock timeout rolls back the affected schema.
+The same command reconciles counts and fills missing archive metadata after a restore.
+Readers without these tables or read privileges use the original queries.
+
+An unchanged graph checks a single version that changes in the same transaction as a graph edit.
+The first or changed snapshot still reads the graph.
+The version row and count rows can serialize concurrent writes.
+Global status uses counts grouped by embedding configuration.
+Source, receipt and optional story passage checks retain their exact filters.
+
+Session discovery still scans configured directories.
+On a changed file, the scanner verifies the prior byte prefix before parsing the suffix and rechecks the local allowlist.
+The checkpoint records the hash, byte boundary, pending tool count and number of reconciled turns.
+An incomplete last line is read again on the next append.
+Exclusions, a different prefix, missing state or a conflicting writer force full reconciliation.
+The commit receipt is the only authority for advancing the parser.

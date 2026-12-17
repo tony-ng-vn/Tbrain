@@ -4,6 +4,25 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.70.1
+
+2026-12-16
+
+**Data**
+
+- Maintain a graph version, exact indexing counts and archive metadata in the same transactions as the source writes.
+  Existing installations can rehearse the separate migration with `BRAIN_SCHEMA=brain_dev npm run scale:migrate`.
+
+**API**
+
+- Return an unchanged graph response without serializing nodes and edges.
+- Read archive pages and message attribution without expanding the full source export.
+
+**Tools**
+
+- Check only submitted inbox keys and reuse exact totals for new search terms.
+- Parse verified Claude and Codex appends from the last committed checkpoint, with full reconciliation for rewrites and exclusions.
+
 ## v0.70.0
 
 2026-12-16
