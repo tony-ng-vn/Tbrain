@@ -1464,3 +1464,27 @@ test("brief support comparisons preserve first hits, continuation and the indepe
   const first=probes[0];
   assert.throws(()=>supportSummary(rows,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
 });
+
+test("wide passage comparisons require the same first pair, complete twenty and independent probe order",async()=>{
+  const {widePassages}=await import("../experiments/memory-bench/compare-wide-passages.mjs");
+  const rows=load("wide-passages"),probes=load("wide-passage-probes");
+  const {summary,costs}=widePassages(rows,probes);
+  const all=summary.filter(r=>r.group==="all");
+  for (const r of all.filter(r=>[1,2,20].includes(r.limit))) {
+    assert.equal(r.gains+r.losses,0);
+  }
+  const ten=all.find(r=>r.limit===10);
+  assert.equal(ten.before,987);
+  assert.ok(ten.after>ten.before && ten.losses>0);
+  assert.ok(costs.find(r=>r.name==="brief").all>57);
+  const [i,q,order,matches,chars,ids]=rows[0];
+  for (const bad of [
+    [i,q,order.toReversed(),matches,chars,ids],
+    [i,q,order.with(19,order[0]),matches,chars,ids],
+    [i,q,order,[9],chars,ids],
+    [i,q,order,matches,chars.slice(1),ids],
+    [i,q,order,matches,chars,Array(10).fill(ids[0])],
+  ]) assert.throws(()=>widePassages(rows.with(0,bad),probes));
+  const first=probes[0];
+  assert.throws(()=>widePassages(rows,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
+});

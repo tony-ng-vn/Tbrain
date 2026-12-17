@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const RERANK_DEPTH = 20;
+export const WIDE_BRIEF_DEPTH = 2*BRIEF_DEPTH;
 const PRESERVE = 10;
 const EXTENDED_DEPTH = 40;
 export const QUANTITY_DEPTH = 50;
@@ -159,7 +160,7 @@ const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,tex
 
 // Keep the same ten candidates and batch order at every offset. A
 // partial embedding index does not support the brief page cutoff.
-export async function rerankBrief(page,query,scorePassages=contextualLocal) {
+export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide=false,offset=0,limit=20}={}) {
   const {rows,firstPageSize}=page;
   if (rows.length<2 || rows[0].gap!==0) return page;
   const head=rows.slice(0,BRIEF_DEPTH);
@@ -168,10 +169,12 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
   // later corrections. Require a name on an eligible citation.
   const names=head.map(row=>match(row)?.join(" "));
   if (!names.some(Boolean)) return page;
-  const logits=await scorePassages(query,head.map(row=>row.quote.slice(0,500)));
-  checkScores(logits,head.length);
-  let ranked=head.map((row,i)=>({row,name:names[i],score:logits[i]+(names[i]?2:0)}))
-    .sort((a,b)=>b.score-a.score);
+  async function score(batch,labels,penalty) {
+    const logits=await scorePassages(query,batch.map(row=>row.quote.slice(0,500)));
+    checkScores(logits,batch.length);
+    return batch.map((row,i)=>({row,name:labels[i],score:logits[i]+(labels[i]?2:0)-penalty}));
+  }
+  let ranked=(await score(head,names,0)).sort((a,b)=>b.score-a.score);
 
   // Decide the lead before promoting any supporting turns. A follow-up
   // should never replace the first hit or make its lead look smaller.
@@ -179,8 +182,9 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
   const broad=broadQuestion.test(query);
   const clear=!broad && first.score-ranked[1].score>=1.5;
   let size=clear ? 2 : Math.min(head.length,Math.max(3,firstPageSize??head.length));
+  const companion=hit=>first.name && first.row.episode_id &&
+    hit.name===first.name && hit.row.episode_id===first.row.episode_id;
   if (first.name && first.row.episode_id) {
-    const companion=hit=>hit.name===first.name && hit.row.episode_id===first.row.episode_id;
     if (!broad) {
       const priority=hit=>hit.score+Number(companion(hit));
       // Keep both plausible leads on ambiguous questions. Otherwise
@@ -194,8 +198,22 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal) {
     const cutoff=first.score-(broad?10:5);
     while (size>3 && ranked[size-1].score<cutoff && !companion(ranked[size-1])) size--;
   }
-  return {rows:[...ranked.map(hit=>hit.row),...rows.slice(BRIEF_DEPTH)],
-    firstPageSize:size<head.length ? size : null};
+  // Preserve the ordinary batch, both leading results and the page boundary.
+  // Require stronger evidence from the next ten, but let a related turn
+  // overcome that penalty. Later offsets must see the same permutation.
+  const extend=wide && rows.length>BRIEF_DEPTH;
+  // A request ending inside the protected pair cannot see a promotion.
+  // Do not cache the partially ordered IDs for a later page.
+  const partial=extend && (offset+limit<=2 || (offset===0 && size===2));
+  if (extend && !partial) {
+    const extra=rows.slice(BRIEF_DEPTH,WIDE_BRIEF_DEPTH);
+    const more=await score(extra,extra.map(row=>match(row)?.join(" ")),3);
+    const priority=hit=>hit.score+(companion(hit)?5:0);
+    const rest=ranked.slice(2).concat(more).sort((a,b)=>priority(b)-priority(a));
+    ranked=[...ranked.slice(0,2),...rest];
+  }
+  return {rows:[...ranked.map(hit=>hit.row),...rows.slice(ranked.length)],
+    firstPageSize:size<head.length ? size : null,...(partial && {partial:true})};
 }
 
 // Counts and timelines often need several indirect mentions of one event.

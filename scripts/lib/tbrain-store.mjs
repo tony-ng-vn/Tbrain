@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive, rerankBrief } from "./archive-rerank.mjs";
+import { candidateDepth, CONTEXT_DEPTH, DEEP_CONTEXT_DEPTH, contextPage, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, WIDE_BRIEF_DEPTH, rerankArchive, rerankBrief } from "./archive-rerank.mjs";
 import { archiveScope, BRIEF_DEPTH, briefPassages, passagePage, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { focusNeighbors } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
@@ -354,7 +354,7 @@ export function archiveSearchOptions({mode,brief,deep,contextual,context,focus,r
   if (deep && (!blend || contextual===false || rerank===false)) throw archiveError("invalid");
   if (contextual && !blend) throw archiveError("invalid");
   if (brief && mode!=="passages") throw archiveError("invalid");
-  if (mode==="passages" && ((rerank && !brief) || wide || per_episode!==undefined)) throw archiveError("invalid");
+  if (mode==="passages" && ((rerank && !brief) || (wide && !rerank) || per_episode!==undefined)) throw archiveError("invalid");
   const multiple = per_episode>1;
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
   if (rerank && !hybrid) throw archiveError("invalid");
@@ -543,7 +543,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const quantity = rerank && !brief && quantityQuestion(query,ranking[2],per_episode);
   // A short page inside the fixed prefix can reuse combined scoring.
   const expand = deep && offset+limit>5;
-  const depth = expand ? DEEP_CONTEXT_DEPTH : contextual ? CONTEXT_DEPTH : brief ? BRIEF_DEPTH : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
+  const briefDepth = wide ? WIDE_BRIEF_DEPTH : BRIEF_DEPTH;
+  const depth = expand ? DEEP_CONTEXT_DEPTH : contextual ? CONTEXT_DEPTH : brief ? briefDepth : quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
   const useContext = contextual && reorder && !role && !from && !until;
   const extended = useContext && !!rerank;
@@ -666,7 +667,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (brief && reorder) {
       const result=briefPassages(rows,query,ranking[2]);
       try {
-        ({rows,firstPageSize}=rerank && ranking[2]==="neutral" ? await rerankBrief(result,query,scorePassages) : result);
+        ({rows,firstPageSize,partial=false}=rerank && ranking[2]==="neutral"
+          ? await rerankBrief(result,query,scorePassages,{wide,offset,limit}) : result);
       } catch { throw archiveError("unavailable"); }
     } else if (reorder) {
       try {
@@ -688,7 +690,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       (contextual ? (deep ? "Deep blend keeps the first five combined results and can reorder the rest through rank twenty. " : "Contextual blend can reorder the first ten conversations, including the first hit. ") +
       (role || from || until ? "Filters restrict scoring to the citation. " : rerank ? "Scoring can combine one and two visible neighbors per side. " : "Scoring can include one visible message on each side. ") +
       "Read each citation in context. Missing evidence is unknown."
-      : brief ? (rerank ? "Local scoring can reorder the first ten passages for named speakers. Keep rerank enabled when continuing. " : "") +
+      : brief ? (wide ? "Local scoring can reorder results three through twenty after ranking the first ten. Keep rerank and wide enabled when continuing. " : rerank ? "Local scoring can reorder the first ten passages for named speakers. Keep rerank enabled when continuing. " : "") +
         "Brief search can shorten the first page. Follow next_offset with brief enabled for more evidence and possible corrections. Missing evidence is unknown."
       : mode==="passages" ? "Individual keyword and vector matches can come from the same episode. Verify each citation. Missing evidence is unknown."
       : (blend ? "Blend ranks wide candidates by keyword strength and similarity. " : wide ? "Wide search includes weaker indexed matches. " : "") + (rerank

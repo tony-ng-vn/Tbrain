@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { load } from "./score.mjs";
+import { namedSummary, namedProbes } from "./compare-named.mjs";
+
+// The regular reader leaves positions 11 through 20 in database order.
+// Its first-page length, leading pair and first ten labels are pinned.
+export function widePassages(changes=load("wide-passages"),probes=load("wide-passage-probes")) {
+  const baseline=load("named");
+  const before=load("brief-support");
+  const [lengths]=load("probe-lengths");
+  const tail=Array.from({length:10},(_,i)=>10+i);
+  assert.equal(changes.length,baseline.length);
+  assert.equal(before.length,baseline.length);
+  const rows=changes.map(([index,q,order,extra,chars,additionalIds],i)=>{
+    const ref=baseline[i];
+    const [history,question,count,prior]=before[i];
+    assert.deepEqual([index,q],[ref.index,ref.q]);
+    assert.deepEqual([index,q],[history,question]);
+    assert.deepEqual(order.slice(0,2),prior.slice(0,2));
+    assert.deepEqual(extra,tail.filter(j=>extra.includes(j)));
+    assert.equal(chars.length,10);
+    if (index===0) {
+      assert.equal(new Set(additionalIds).size,10);
+      assert.deepEqual(additionalIds.map(id=>lengths[id]),chars);
+    } else assert.equal(additionalIds,undefined);
+    return {...ref,chars:ref.chars.concat(chars),matches:ref.matches.concat(extra),additionalIds,
+      old:[count,prior.concat(tail)],current:[count,order]};
+  });
+  const summary=namedSummary(rows,[
+    ["first",r=>r.index===0],["development",r=>r.index>0 && r.index<6],["last four",r=>r.index>=6],
+  ],20);
+  const costs=namedProbes(rows,probes,load("brief-support-probes"));
+  return {summary,costs};
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const files=process.argv.slice(2);
+  assert.ok(!files.length || files.length===2);
+  const {summary,costs}=widePassages(...files.map(f=>readFileSync(f,"utf8").trim().split("\n").map(JSON.parse)));
+  console.table(summary);
+  console.table(costs);
+}

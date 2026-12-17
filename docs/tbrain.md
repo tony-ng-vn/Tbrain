@@ -356,7 +356,8 @@ node scripts/tbrain.mjs search "How have my travel plans changed?" --mode passag
 Each message competes for a slot on its own.
 One conversation can fill the page.
 Use hybrid search with a per-episode cap when you need a range of conversations.
-Passages mode rejects `per_episode` and `wide=true`.
+Passages mode rejects `per_episode`.
+It accepts `wide=true` only with both `brief=true` and `rerank=true`.
 It accepts `rerank=true` only with `brief=true`.
 
 The reader combines up to 512 eligible keyword matches and up to 200 eligible indexed neighbors with cosine similarity of at least 0.4.
@@ -426,7 +427,7 @@ The requested limit still applies.
 See the [supporting evidence comparison](../experiments/memory-bench/support.md) for gains and losses.
 
 Keep both options and use `next_offset` to check for further evidence.
-The top ten retain the same set of citations when the search conditions and underlying records stay fixed.
+Without the wide option, the top ten retain the same set of citations when the search conditions and underlying records stay fixed.
 If the model fails, restart at offset zero without `--rerank`.
 The [paired comparison](../experiments/memory-bench/brief-rerank.md) measures the extra latency, first hits and context size.
 
@@ -435,6 +436,23 @@ The [local replay](../experiments/memory-bench/spin.md) used short questions on 
 The thread setting also affects document indexing.
 Keep the default two embedding threads for bulk work unless you measure an improvement on your own data.
 A one-off CLI search also pays model startup costs.
+
+### Looking for supporting messages beyond the first ten
+
+If an answer needs a follow-up message that ordinary brief search missed, try adding `--wide`.
+In local MCP, set `wide: true` alongside `mode: "passages"`, `brief: true` and `rerank: true`.
+
+```sh
+node scripts/tbrain.mjs search "What did Kai build?" --mode passages --brief --rerank --wide --limit 10
+```
+
+The first two results and the first page length stay the same as with ordinary brief reranking.
+For eligible questions the reader can score up to ten more messages, giving extra weight to the leading speaker in the same conversation.
+That can move a useful follow-up into the first page or displace a relevant message.
+The extra scoring takes time and waits until a request needs results past the first two.
+The same citation filters apply.
+Keep all three options and follow `next_offset` to see the full set of twenty when available.
+See the [wide passage comparison](../experiments/memory-bench/wide-passages.md) for coverage and timing.
 
 ## Searching more conversations
 

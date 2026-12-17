@@ -116,7 +116,7 @@ export function probeSummary(rows=load("probe-results")) {
   });
 }
 
-async function replay({conversation,queries,questions},rerank) {
+async function replay({conversation,queries,questions},rerank,wide) {
   const {createTbrainTestDatabase}=await import("../../tests/helpers/tbrain-database.mjs");
   const {searchArchive}=await import("../../scripts/lib/tbrain-store.mjs");
   const {embedQuery,WEIGHTS_DTYPE}=await import("../../scripts/lib/embeddings.mjs");
@@ -133,6 +133,7 @@ async function replay({conversation,queries,questions},rerank) {
     const deps={embedQuery,scorePassages:(q,passages)=>scoreBatches(model,q,passages,true)};
     const search=(query,opts)=>searchArchive(client,"brain_dev",{query,limit:10,...opts},deps);
     if (rerank) modes.brief.rerank=true;
+    if (wide) modes.brief.wide=true;
     const names=Object.keys(modes);
     for (const opts of Object.values(modes)) await search("What books were discussed?",opts);
     for (const [i,query] of queries.entries()) {
@@ -165,12 +166,12 @@ async function replay({conversation,queries,questions},rerank) {
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (process.argv[2]) {
-    assert.ok(process.argv.length===4 || (process.argv.length===5 && process.argv[4]==="--rerank"),
-      "Supply locomo10.json and probes.jsonl with optional --rerank");
+    assert.ok(process.argv.length===4 || (process.argv.length===5 && ["--rerank","--wide"].includes(process.argv[4])),
+      "Supply locomo10.json and probes.jsonl with optional --rerank or --wide");
     const data=inputs(process.argv[2],process.argv[3]);
     assert.deepEqual(data.records,load("agent-probes"));
     assert.deepEqual(data.questions,load("probe-questions"));
     assert.deepEqual([data.lengths],load("probe-lengths"));
-    await replay(data,process.argv[4]==="--rerank");
+    await replay(data,process.argv.length===5,process.argv[4]==="--wide");
   } else console.table(probeSummary());
 }
