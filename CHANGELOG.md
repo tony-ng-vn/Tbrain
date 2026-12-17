@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.135.0
+
+2026-12-17
+
+**API**
+
+- Skip up to 40 previously explored episodes before ranking with `exclude_episode_ids` in archive searches.
+  This can reveal matches beyond the 512-passage candidate limit.
+
+**Tools**
+
+- Pass a comma-separated list to `search --exclude-episode-ids` or set the array per search in `explore`.
+
 ## v0.134.0
 
 2026-12-17

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
+import { refine } from "./refine.mjs";
 import { episodeTerms } from "../../scripts/lib/episode-search.mjs";
 
 // Keep synthetic IDs stable across runs and valid for the read_evidence API.
@@ -17,14 +18,16 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
+const retry=process.argv[3]==="--retry";
+const refinement=retry || process.argv[3]==="--refine";
 // Replay a follow-up using only the first unassisted result, never a gold session.
 const follow=process.argv[3]==="--follow";
 const first=follow && new Map(readFileSync(new URL("./data/episodes.jsonl",import.meta.url),"utf8").trim().split("\n")
   .map(line=>{const r=JSON.parse(line);return [r.id,r.episodes[0]];}));
-const agent=process.argv[3]==="--agent-hints";
+const agent=retry || process.argv[3]==="--agent-hints";
 const expanded=agent || process.argv[3]==="--hints";
 const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
-assert.equal(process.argv.length,expanded || follow ? 4 : 3);
+assert.equal(process.argv.length,expanded || follow || refinement ? 4 : 3);
 // This frozen vocabulary is a stand-in for agent input, never a product default.
 const vocabulary=expanded ? Object.entries(JSON.parse(readFileSync(new URL("./data/episode-hints.json",import.meta.url))))
   .map(([pattern,words])=>[new RegExp("\\b("+pattern+")\\b","i"),words]) : [];
@@ -65,6 +68,13 @@ try {
       const result = {};
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
+      const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
+      if (refinement) {
+        const ranks=await refine(client,byId,row.question,retry ? {hints} : null);
+        const gold=row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
+        console.log(JSON.stringify({id,split,gold,...ranks}));
+        continue;
+      }
       if (follow) {
         result.id=id;
         for (const mode of ["messages","episodes"]) {
@@ -85,7 +95,6 @@ try {
         console.log(JSON.stringify(result));
         continue;
       }
-      const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
       const arms=expanded ? ["episodes",...(hints ? ["appended","hinted"] : [])] : ["literal","episodes"];
       for (const arm of arms) {
         const mode = arm==="literal" ? "literal" : "episodes";
