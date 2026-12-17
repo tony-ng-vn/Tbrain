@@ -4,6 +4,14 @@ Changes to Tbrain.
 
 ---
 
+## v0.129.1
+
+2026-12-17
+
+**Data**
+
+- Reuse verbatim evidence for legacy conversations. On a restored copy, 2,322 of 2,335 episodes compacted from 109.8 MB to 1.34 MB total, with 2,335 exact text matches.
+
 ## v0.129.0
 
 2026-12-17

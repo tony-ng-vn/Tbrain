@@ -19,6 +19,7 @@ test("brain table names are explicitly schema-qualified", async () => {
     temporalState: '"brain_dev".node_temporal_state',
     sources: '"brain_dev".sources',
     episodes: '"brain_dev".episodes',
+    episodeText: '"brain_dev".episode_text',
     readCounts: '"brain_dev".read_counts',
     evidence: '"brain_dev".evidence',
   });

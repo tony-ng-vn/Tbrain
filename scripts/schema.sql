@@ -259,3 +259,58 @@ create index if not exists evidence_quote_trgm_idx
   on evidence using gin (left(quote, 2000) gin_trgm_ops);
 create index if not exists nodes_text_trgm_idx
   on nodes using gin (left(title || ' ' || body, 4000) gin_trgm_ops);
+
+-- Keep canonical text accessible through episode_text even when its quotes
+-- are stored only in evidence. Existing inserts still supply the whole text.
+alter table episodes add column if not exists raw_gaps text[];
+alter table episodes alter column raw drop not null;
+do $$ begin
+  if not exists (select from pg_constraint where conrelid='episodes'::regclass and conname='episode_representation') then
+    alter table episodes add constraint episode_representation check (
+      (raw is not null and raw_gaps is null) or
+      (raw is null and raw_gaps is not null and array_ndims(raw_gaps)=1
+       and array_lower(raw_gaps,1)=1 and cardinality(raw_gaps)>1 and array_position(raw_gaps,null) is null));
+  end if;
+end $$;
+
+-- Bind the evidence relation at definition time, including on sandbox installs.
+create or replace function episode_text(ep episodes) returns text language sql stable
+return coalesce(ep.raw, (
+  select string_agg(ep.raw_gaps[n] || quote, '' order by n) || ep.raw_gaps[cardinality(ep.raw_gaps)]
+  from (select quote, row_number() over (order by start_offset,end_offset)::int as n
+        from evidence where episode_id=ep.id) spans
+  having count(*)+1=cardinality(ep.raw_gaps)
+));
+
+create or replace function guard_episode_text() returns trigger language plpgsql as $$
+declare matches boolean;
+begin
+  if tg_table_name='episodes' then
+    if tg_op='INSERT' then
+      matches := new.raw is not null;
+    elsif old.raw is not null and new.raw is not null then
+      return new;
+    else
+      execute format('select convert_to(%1$I.episode_text($1),''UTF8'') = convert_to(%1$I.episode_text($2),''UTF8'')',tg_table_schema)
+        into matches using old,new;
+    end if;
+  elsif tg_op='INSERT' then
+    execute format('select not exists (select from %I.episodes e join added a on a.episode_id=e.id where e.raw is null)',tg_table_schema)
+      into matches;
+  else
+    execute format('select not exists (select from %I.episodes where id in ($1,$2) and raw is null)',tg_table_schema)
+      into matches using old.episode_id,new.episode_id;
+  end if;
+  if matches is not true then
+    raise check_violation using message='preserve the original episode text';
+  end if;
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end $$;
+
+create or replace trigger preserve_episode_text before insert or update of raw,raw_gaps on episodes
+  for each row execute function guard_episode_text();
+create or replace trigger preserve_episode_quotes before delete or update of episode_id,quote,start_offset,end_offset on evidence
+  for each row execute function guard_episode_text();
+create or replace trigger preserve_episode_inserts after insert on evidence
+  referencing new table as added for each statement execute function guard_episode_text();

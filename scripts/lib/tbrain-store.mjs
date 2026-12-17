@@ -260,7 +260,7 @@ async function sourcePage(client, t, id, offset, limit) {
         case when h.original_available then 'provided_source_export'
           when a.id is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
         first.media_type,first.total_units,parts.base,
-        case when h.original_available then coalesce(parts.content,'') else e.raw end as source_text
+        case when h.original_available then coalesce(parts.content,'') else ${t.episodeText}(e) end as source_text
       from ${t.episodes} e join ${t.sources} s on s.id=e.source_id
       left join ${t.records} a on a.episode_id=e.id
       left join ${t.headers} h on h.archive_id=a.id
@@ -304,7 +304,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
         b.original->>'media_type' as media_type, a.receipt->'redactions' as redactions,
         case when b.original is not null then 'provided_source_export'
           when a.id is not null then 'rendered_supplied_messages' else 'legacy_episode' end as origin,
-        coalesce(b.original->>'text', e.raw) as source_text
+        coalesce(b.original->>'text', ${t.episodeText}(e)) as source_text
       from ${t.episodes} e join ${t.sources} s on s.id=e.source_id
       left join ${t.records} a on a.episode_id=e.id
       left join lateral jsonb_to_record(a.bundle) b(original jsonb, coverage jsonb) on true
