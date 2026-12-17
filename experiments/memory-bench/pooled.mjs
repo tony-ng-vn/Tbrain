@@ -14,13 +14,13 @@ const {searchArchive,archiveRanking}=base
   ? await import(pathToFileURL(base+"/scripts/lib/tbrain-store.mjs"))
   : await import("../../scripts/lib/tbrain-store.mjs");
 const {messages,questions,conversations,transfer}=JSON.parse(readFileSync(file));
-if (transfer) assert.equal(trial,"audit");
+if (transfer) assert.ok(["audit","rounds"].includes(trial));
 assert.equal(messages.length,transfer?20264:21094);
 assert.equal(questions.length,360);
 assert.equal(questions.flatMap(q=>q[2]).length,transfer?422:431);
 assert.ok(["dev","reserved","all"].includes(split));
-assert.ok(["plain","user","updates","shortlist","browse","audit"].includes(trial));
-assert.equal(Boolean(conversations),["shortlist","browse"].includes(trial));
+assert.ok(["plain","user","updates","shortlist","browse","audit","rounds"].includes(trial));
+assert.equal(Boolean(conversations),["shortlist","browse","rounds"].includes(trial));
 if (conversations) assert.equal(conversations.length,messages.length);
 const changes="instead changed change switched updated actually decided anymore replaced finally recently cancelled revised moved currently now stopped started bought got different going ended new".split(" ").join(" OR ");
 const k=Number(depth);
@@ -52,12 +52,27 @@ try {
       x(id uuid,episode uuid,quote text,speaker text,pos int,n int)`,[JSON.stringify(passages)]);
   await client.query("analyze brain_dev.evidence; analyze brain_dev.episodes");
   const users=new Map();
-  if (trial==="browse") passages.forEach(({episode,speaker},i)=>{
+  if (trial==="browse" || trial==="rounds") passages.forEach(({episode,speaker},i)=>{
     if (speaker!=="tony") return;
     if (!users.has(episode)) users.set(episode,[]);
     users.get(episode).push(i);
   });
   const reopened=new Set();
+  async function reopen(i,args={id:passages[i].id}) {
+    if (reopened.has(i)) return;
+    let text="";
+    for (;;) {
+      const {evidence}=await readEvidence(client,"brain_dev",{...args,text_offset:text.length,context:0});
+      assert.equal(evidence.id,passages[i].id);
+      assert.equal(evidence.text_offset,text.length);
+      text+=evidence.text;
+      if (evidence.next_text_offset===null) break;
+      assert.ok(evidence.text.length);
+      assert.equal(evidence.next_text_offset,text.length);
+    }
+    assert.equal(text,passages[i].quote);
+    reopened.add(i);
+  }
   async function search(query,options,depth=k) {
     const ranks=[];
     while (ranks.length<depth) {
@@ -69,14 +84,11 @@ try {
         assert.equal(hit.episode_id,p.episode);
         if (options.episode_ids) assert.ok(options.episode_ids.includes(p.episode));
         assert.equal(hit.speaker,p.speaker);
-        assert.equal(hit.text,p.quote);
+        assert.equal(hit.text,p.quote.slice(0,4000));
+        assert.equal(hit.text_length,p.quote.length);
+        assert.equal(hit.text_truncated,p.quote.length>4000);
         assert.equal(hit.read.arguments.id,p.id);
-        if (!reopened.has(i)) {
-          const {evidence}=await readEvidence(client,"brain_dev",{...hit.read.arguments,context:0});
-          assert.equal(evidence.id,p.id);
-          assert.equal(evidence.text,p.quote);
-          reopened.add(i);
-        }
+        await reopen(i,hit.read.arguments);
         ranks.push(i);
       }
       if (page.next_offset===null) break;
@@ -133,12 +145,7 @@ try {
         return ids;
       });
       assert.ok(ranks.length<=40);
-      for (const i of items) if (!reopened.has(i)) {
-        const {evidence}=await readEvidence(client,"brain_dev",{id:passages[i].id,context:0});
-        assert.equal(evidence.id,passages[i].id);
-        assert.equal(evidence.text,passages[i].quote);
-        reopened.add(i);
-      }
+      for (const i of items) await reopen(i);
       result[name]={ranks,ms,bytes:Buffer.byteLength(JSON.stringify(page)),partial:page.passages.filter(p=>p.text_length!=null).length};
     }
     assert.deepEqual(result.mixed.ranks.slice(0,20),result.ranked.ranks.slice(0,20));
@@ -148,9 +155,67 @@ try {
     return result;
   }
 
+  // Time just the follow-up, using the same leads in both arms. Keep
+  // public text outside the repo and count tokens after all calls finish.
+  const previous=trial==="rounds" && (await import(pathToFileURL(base+"/scripts/lib/archive-explore.mjs"))).exploreArchive;
+  async function compareRounds(leads,width,index) {
+    const episode_ids=leads.slice(0,width).map(i=>passages[i].episode);
+    const groups=episode_ids.map(id=>users.get(id)??[]);
+    const per=40/width;
+    const slots=episode_ids.length*per;
+    const expected=Array.from({length:slots+1},(_,i)=>groups.map(g=>g[i]).filter(v=>v!=null)).flat();
+    const result={};
+    for (const shared of index%2 ? [true,false] : [false,true]) {
+      const requests=[];
+      const add=searches=>requests.push({view:"cited",text_limit:1600,searches});
+      if (shared) add([{mode:"browse",episode_ids,role:"user",limit:slots}]);
+      else for (let j=0;j<episode_ids.length;j+=8) {
+        add(episode_ids.slice(j,j+8).map(episode_id=>({mode:"browse",episode_id,role:"user",limit:per})));
+      }
+      const ranks=[],responses=[];
+      let ms=0,partial=0;
+      for (const request of requests) {
+        const start=performance.now();
+        const page=await (shared?exploreArchive:previous)(client,"brain_dev",request);
+        ms+=performance.now()-start;
+        responses.push(page);
+        for (const [j,part] of page.pages.entries()) {
+          const ids=part.matches.map(n=>{
+            const p=page.passages[n],i=positions.get(p.id),original=passages[i];
+            assert.equal(original.episode,page.episodes[p.episode].episode_id);
+            assert.equal(p.role,"user");
+            assert.equal(original.speaker,p.speaker);
+            assert.equal(original.quote.slice(p.text_offset,p.text_offset+1600),p.text);
+            if (p.text_length!=null) partial++;
+            return i;
+          });
+          const {episode_id,limit}=request.searches[j];
+          const all=shared ? expected : users.get(episode_id)??[];
+          assert.deepEqual(ids,all.slice(0,limit));
+          assert.equal(part.next_offset,all.length>limit?limit:null);
+          ranks.push(...ids);
+        }
+      }
+      result[shared?"shared":"fixed"]={ranks,ms,partial,requests,responses};
+    }
+    const seen=new Set(result.shared.ranks);
+    assert.ok(result.fixed.ranks.every(i=>seen.has(i)));
+    for (const i of seen) await reopen(i);
+    return result;
+  }
+
   for (const [index,[task,query,gold]] of questions.entries()) {
     if (split!=="all" && (split==="dev")!==(index%60<20)) continue;
     if (conversations) {
+      if (trial==="rounds") {
+        const leads=await search(query,{mode:"episodes"},40);
+        assert.ok(leads.length);
+        for (const width of [4,10,40]) {
+          const pages=await compareRounds(leads,width,index);
+          console.log(JSON.stringify({index,width,gold,leads,...pages}));
+        }
+        continue;
+      }
       const leads=await search(query,{mode:"episodes"},8);
       const episode_ids=leads.map(i=>passages[i].episode);
       assert.equal(new Set(episode_ids).size,leads.length);

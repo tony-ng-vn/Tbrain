@@ -562,3 +562,42 @@ test("browse follows visible episode order without requiring keywords and pages 
     await assert.rejects(search(invalid),{code:"invalid"});
   }
 });
+
+test("browse shares a page in caller order and skips exhausted conversations",async t=>{
+  const {client,ids,source_id,explore}=await setup(t);
+  const {evidence:{episode_id:a}}=await readEvidence(client,"brain_dev",{id:ids[0]});
+  const packet=fixture({source_id,source_key:"second",reflection:null,
+    messages:["first","hidden","last"].map((text,i)=>({
+      id:"item-"+i,text,role:"user",speaker:null,fidelity:"verbatim",at:null,
+    }))});
+  const b=await importTransfer(client,"brain_dev",packet,{authorized:true,allowedSourceIds:[source_id]});
+  const [first,hidden,last]=b.evidence_ids;
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[hidden]);
+  const episode_ids=[b.episode_id,randomUUID(),a,b.episode_id.toUpperCase()];
+  const request={mode:"browse",episode_ids,role:"user",limit:3};
+  const cache=new Map();
+  const search=extra=>searchArchive(client,"brain_dev",{...request,...extra},{cache});
+  const page=await search({});
+  assert.deepEqual(page.hits.map(h=>h.id),[first,ids[0],last]);
+  assert.equal(page.next_offset,3);
+  const next=await search({offset:page.next_offset,source_id});
+  assert.deepEqual(next.hits.map(h=>h.id),[ids[2],ids[4]]);
+  assert.equal(next.next_offset,null);
+  assert.deepEqual((await search({episode_ids:[a,b.episode_id]})).hits.map(h=>h.id),[ids[0],first,ids[2]]);
+  assert.deepEqual((await search({source_id:randomUUID()})).hits,[]);
+  assert.deepEqual((await search({until:"2020-01-01T00:00:00Z"})).hits,[]);
+  const cited=await explore({view:"cited",text_limit:500,searches:[
+    {...request,role:undefined,limit:4},{...request,offset:3},{query:"quartz",mode:"exact",limit:1},
+  ]});
+  const matches=cited.pages.map(p=>p.matches.map(i=>cited.passages[i].id));
+  assert.deepEqual(matches.slice(0,2),[[first,ids[0],last,ids[1]],[ids[2],ids[4]]]);
+  assert.equal(cited.pages[0].next_offset,4);
+  assert.equal(cited.pages[1].next_offset,null);
+  const around=await search({role:null,context:1,limit:2});
+  assert.deepEqual(around.hits[0].after,[]);
+  assert.deepEqual(around.hits[1].after.map(p=>p.id),[ids[1]]);
+  for (const extra of [{episode_ids:[]},{episode_ids:Array(41).fill(a)},{exclude_episode_ids:[a]},
+    {query:"quartz"},{focus:2},{role:"user",context:1}]) {
+    await assert.rejects(search(extra),{code:"invalid"});
+  }
+});

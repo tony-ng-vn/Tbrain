@@ -57,7 +57,8 @@ No agent chose when to stop and no answer judge ran.
 ## Reproduction and scale
 
 Use the [pinned data, builder and disposable setup](pooled.md#repeat) and the separate [ten-million-passage fixture](episode-scope.md).
-Run from this directory.
+Run from this directory at commit `dcc90f3` for the original single-episode benchmark.
+See [browsing several conversations](browse-rounds.md) for the paired replay.
 
 ```sh
 python pooled.py "$D" --conversations > "$D/grouped.json"
