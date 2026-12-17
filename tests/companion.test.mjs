@@ -346,3 +346,25 @@ test("a resumed turn gets fresh context and cannot quote it as Tony's message", 
   assert.equal(failed.unavailable, true);
   assert.equal(sent.length, 2, "do not ask the model to answer from stale data");
 });
+
+test("optional companion timing separates context and provider work without recording content", async () => {
+  for (const failure of ["none", "context", "provider"]) {
+    const timing = {};
+    const result = await runCompanionTurn({ message: "private turn" }, {
+      timing,
+      context: async () => {
+        if (failure === "context") throw new Error("private database");
+        return "private story";
+      },
+      execFn: async () => {
+        if (failure === "provider") throw new Error("private provider");
+        return { stdout: okPayload("ready", "timed-session") };
+      },
+    });
+    assert.equal(result.ok, failure === "none");
+    assert.deepEqual(Object.keys(timing), failure === "context" ? ["context"] : ["context", "provider"]);
+    for (const duration of Object.values(timing)) assert.ok(Number.isFinite(duration) && duration >= 0);
+    assert.equal("timing" in result, false);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+});
