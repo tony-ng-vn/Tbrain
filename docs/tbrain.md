@@ -425,6 +425,12 @@ The top ten retain the same set of citations when the search conditions and unde
 If the model fails, restart at offset zero without `--rerank`.
 The [paired comparison](../experiments/memory-bench/brief-rerank.md) measures the extra latency, first hits and context size.
 
+On a resident server already using q8 embeddings, try `EMBEDDING_THREADS=6` with `TBRAIN_RERANK_WORKERS=3` if you have CPU and memory to spare.
+The [local replay](../experiments/memory-bench/spin.md) used short questions on an M4 Pro.
+The thread setting also affects document indexing.
+Keep the default two embedding threads for bulk work unless you measure an improvement on your own data.
+A one-off CLI search also pays model startup costs.
+
 ## Searching more conversations
 
 If the first page misses part of a timeline or comparison, try `wide: true` in local hybrid search.
