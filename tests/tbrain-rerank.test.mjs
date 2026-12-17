@@ -160,3 +160,25 @@ test("a first-person opening can break a close tie only for personal events",asy
   assert.deepEqual(await rerankArchive(rows,"Where did I travel?","personal",score),rows);
   assert.deepEqual(await rerankArchive(rows,"When did I travel?","personal",score,5),rows);
 });
+
+test("personal questions about events ago prefer recent action reports below the first five",async()=>{
+  const rows=Array.from({length:22},(_,i)=>({quote:"Reply "+i,opening:"I just want advice",speaker:"assistant"}));
+  rows[5].quote="I just bought a bike";
+  rows[6].opening="My friend just bought a bike";
+  rows[7].opening="I just need help";
+  rows[11].opening="We just finished the ride";
+  rows[14].opening="I've just bought a bike";
+  rows[20].opening="I just went shopping";
+  const tied=async(_,texts)=>texts.map(()=>0);
+  const question="What did I buy two weeks ago?";
+  const ranked=await rerankArchive(rows,question,"personal",tied);
+  assert.deepEqual(ranked.slice(0,5),rows.slice(0,5));
+  assert.deepEqual(ranked.slice(5,10),[rows[11],rows[14],...rows.slice(5,8)]);
+  assert.deepEqual(new Set(ranked),new Set(rows));
+  for (const [query,intent,count] of [
+    [question,"personal",2],[question,"assistant",1],[question,"neutral",1],
+    ["When did I buy the bike?","personal",1],
+  ]) {
+    assert.deepEqual(await rerankArchive(rows,query,intent,tied,count),rows);
+  }
+});

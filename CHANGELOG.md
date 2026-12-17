@@ -4,6 +4,22 @@ Changes to Tbrain.
 
 ---
 
+## v0.88.0
+
+2026-12-17
+
+**API**
+
+- Favor user reports of recent actions below the first five results for personal questions containing "ago" in local wide reranking.
+
+**Tools**
+
+- Check that every top-five result stays fixed, compare retrieval through forty results with v0.87.0 and show session scores against published targets.
+
+**Docs**
+
+- Report the effect on conversation and message coverage and the limitations of inferring recency from wording.
+
 ## v0.87.0
 
 2026-12-17
