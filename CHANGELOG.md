@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.91.2
+
+2026-12-17
+
+**API**
+
+- Let PostgreSQL use parallel scans for broad keyword searches on fresh CLI and MCP reads.
+- Keep vector settings local to the search and validate the full database snapshot on every cache hit.
+
+**Tools**
+
+- Discard resident connections left in an open or failed transaction.
+- Compare broad and selective searches against v0.91.1 on ten million synthetic passages.
+
+**Docs**
+
+- Explain when search can use database workers and report latency and response checks.
+
 ## v0.91.1
 
 2026-12-17

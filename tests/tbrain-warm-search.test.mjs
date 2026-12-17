@@ -229,3 +229,102 @@ test("wide personal events share a 40-candidate window across pages without scor
   assert.deepEqual((await read(0,10,null,{role:"user"})).hits.map(h=>h.id),ids.slice(0,10));
   await client.query("rollback");
 });
+
+test("exclusive local ranking can use workers and restores vector settings before cache reuse",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`with source as (insert into brain_dev.sources(kind,label) values('codex_session','test') returning id),
+    conversation as (insert into brain_dev.episodes(source_id,raw) select id,'quartz' from source returning id)
+    insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset) select id,'quartz',0,6 from conversation`);
+  const setting=async()=>Number((await client.query("show hnsw.ef_search")).rows[0]["hnsw.ef_search"]);
+  const base=await setting();
+  const calls=[],observations=[];
+  let fail=null, reusedRows;
+  const observed={
+    host:client.host,getTransactionStatus:()=>client.getTransactionStatus(),
+    async query(sql,args){
+      calls.push(sql);
+      if (sql.includes("ts_rank_cd")) {
+        if (fail==="missing") {
+          fail=null;
+          return client.query("select * from brain_dev.missing_projection");
+        }
+        if (fail==="error") return client.query("select 1/0");
+        const readOnly=(await client.query("show transaction_read_only")).rows[0].transaction_read_only;
+        observations.push([client.getTransactionStatus(),readOnly,await setting()]);
+      }
+      const result=await client.query(sql,args);
+      if (sql.includes("unnest($1::uuid[])")) reusedRows=result.rows.length;
+      return result;
+    },
+  };
+  const input={mode:"blend",query:"quartz sample"};
+  const models={exclusive:true,embedQuery:async()=>[1,...Array(767).fill(0)]};
+  const cache=new Map();
+  const query=()=>searchArchive(observed,"brain_dev",input,{...models,cache});
+  const first=await query();
+  assert.equal(first.hits[0].text,"quartz");
+  assert.deepEqual(observations,[["T","on",Math.max(200,base)]]);
+  const rank=calls.find(sql=>sql.includes("ts_rank_cd"));
+  assert.doesNotMatch(rank,/set_config|pg_current_xact_id_if_assigned/);
+  assert.equal(client.getTransactionStatus(),"I");
+  assert.equal(await setting(),base);
+  calls.length=0;
+  assert.deepEqual(await query(),first);
+  // Concurrent writers in other test databases can advance the cluster
+  // snapshot. A failed stamp check must trigger a new protected ranking.
+  assert.match(calls[0],/pg_current_xact_id_if_assigned/);
+  assert.ok(reusedRows===0 || reusedRows===1);
+  assert.equal(calls.length,reusedRows===1 ? 1 : 4);
+  if (!reusedRows) {
+    assert.match(calls[1],/begin read only/i);
+    assert.equal(calls[2],rank);
+    assert.equal(calls[3],"rollback");
+  }
+  // Force a different snapshot even on a quiet server.
+  await client.query("update brain_dev.evidence set sender_deleted_at=now()");
+  calls.length=0;
+  assert.deepEqual((await query()).hits,[]);
+  assert.equal(reusedRows,0);
+  assert.equal(calls[2],rank);
+  assert.equal(calls[3],"rollback");
+  await client.query("update brain_dev.evidence set sender_deleted_at=null");
+  cache.clear();
+  fail="missing";
+  assert.deepEqual(await query(),first);
+  assert.equal(client.getTransactionStatus(),"I");
+  cache.clear();
+  fail="error";
+  await assert.rejects(query(),{code:"22012"});
+  assert.equal(client.getTransactionStatus(),"I");
+  assert.equal(await setting(),base);
+  fail=null;
+  await client.query("begin; set local hnsw.ef_search=64");
+  try {
+    await client.query("update brain_dev.evidence set sender_deleted_at=now()");
+    assert.deepEqual((await query()).hits,[]);
+    assert.equal(await setting(),64);
+    assert.equal(client.getTransactionStatus(),"T");
+  } finally { await client.query("rollback"); }
+  assert.deepEqual(await query(),first);
+});
+
+test("only idle exclusive connections can omit the transaction check while ranking",async()=>{
+  for (const [exclusive,status,host,mode,parallel,transaction] of [
+    [true,"I","localhost","episodes",true,false],
+    [true,"I","db.invalid","literal",true,false],
+    [true,"I","db.invalid","blend",false,false],
+    [false,"I","127.0.0.1","blend",false,false],
+    [true,"T","localhost","blend",false,false],
+    [true,null,"localhost","episodes",false,false],
+    [true,"I","/tmp/postgres","hybrid",true,true],
+  ]) {
+    const calls=[];
+    const db={host,getTransactionStatus:()=>status,query:async sql=>{calls.push(sql);return {rows:[]};}};
+    await searchArchive(db,"brain_dev",{mode,query:"rare term"},
+      {exclusive,cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)]});
+    assert.equal(calls.length,transaction?3:1);
+    const rank=calls.find(sql=>sql.includes("ts_rank_cd"));
+    assert.equal(!/set_config|pg_current_xact_id_if_assigned/.test(rank),parallel);
+  }
+});

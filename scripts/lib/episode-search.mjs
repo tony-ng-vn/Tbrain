@@ -183,6 +183,9 @@ export function episodeParams(terms,query) {
   return [terms,terms.filter(w=>general.has(w)),intent];
 }
 
+export const searchBreadthSql = `set_config('hnsw.ef_search',
+    greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)`;
+
 // Keep the nearest-neighbor ORDER BY indexable. Collapse duplicate episodes
 // before assigning ranks. Semantic-only hits keep their exact neighbor.
 // Only keywords supply an episode_id for choosing among lexical passages.
@@ -190,8 +193,7 @@ export function episodeParams(terms,query) {
 // This keeps the first eligible keyword result stable even if unindexed.
 function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
-  const breadth = setSearchBreadth ? `and (select set_config('hnsw.ef_search',
-    greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
+  const breadth = setSearchBreadth ? `and (select ${searchBreadthSql}) is not null` : "";
   // One long conversation can occupy every nearest slot. Consume up to
   // the search breadth on indexed reads. The small source is already
   // bounded, so let every eligible passage compete before deduplication.

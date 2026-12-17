@@ -332,6 +332,13 @@ Filters, repeated episodes and missing embeddings can reduce that count.
 A similarity score alone does not show that a statement is true or even relevant.
 Check the cited text and surrounding context, especially if no words matched.
 
+For a broad keyword search, PostgreSQL can choose parallel workers when the reader has an idle connection to itself.
+For hybrid and blend searches this optimization applies to a database on a Unix socket or loopback address and a query without a source restriction.
+The CLI and local MCP use a short read-only transaction to set vector search breadth for that ranking.
+Remote hybrid searches keep the single statement to avoid extra network round trips.
+Existing transactions retain their own settings.
+The [paired measurements](../experiments/memory-bench/scans.md) describe the cost on selective searches and the benefit on common terms.
+
 ## Searching more conversations
 
 If the first page misses part of a timeline or comparison, try `wide: true` in local hybrid search.

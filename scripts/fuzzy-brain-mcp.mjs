@@ -92,8 +92,8 @@ export function residentPool({ open = () => makePool(POOL_OPTIONS), logError = (
       } finally {
         clearTimeout(timer);
         client.off("error", logError);
-        // A failed write may include a lost rollback. Never lend that transaction again.
-        client.release(discard);
+        // Never lend a transaction left open by a failed write or read.
+        client.release(discard || ["T","E"].includes(client.getTransactionStatus?.()));
       }
     },
     async close() {

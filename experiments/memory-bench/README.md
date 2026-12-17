@@ -44,6 +44,8 @@ See [nearby search terms](adjacent.md) for the effect of matching distinct clues
 
 See [keyword ranking costs](reuse.md) for paired response checks and timing on LoCoMo and the ten-million-passage fixture.
 
+See [parallel keyword scans](scans.md) for broad search latency, execution order and transaction boundaries.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

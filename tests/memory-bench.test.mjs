@@ -586,3 +586,16 @@ test("search timings pair identical scale responses and every LoCoMo question in
   assert.throws(()=>conversationTimes(conversations));
   assert.throws(()=>conversationTimes(conversations.slice(1)));
 });
+
+test("parallel scan comparisons preserve response identity across execution orders",async()=>{
+  const {scanTimes}=await import("../experiments/memory-bench/compare-scans.mjs");
+  const {conversationTimes}=await import("../experiments/memory-bench/compare-reuse.mjs");
+  const original=load("scans"),reverse=load("scans-reversed");
+  assert.equal(conversationTimes(load("scans-locomo"))[0].n,1978);
+  assert.deepEqual(original.map(r=>r.digest),reverse.map(r=>r.digest));
+  assert.deepEqual(scanTimes(original).map(r=>r.n),Array(8).fill(28));
+  assert.equal(scanTimes(reverse,true).length,8);
+  assert.throws(()=>scanTimes(reverse));
+  original.at(-1).digest=original[0].digest;
+  assert.throws(()=>scanTimes(original));
+});

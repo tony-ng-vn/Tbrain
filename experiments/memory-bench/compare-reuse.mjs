@@ -14,7 +14,7 @@ function request(key,i) {
     ...(key==="wide"?{wide:true}:{}),...(key==="role"?{role:"user"}:{})};
 }
 
-function timingSummary(sample) {
+export function timingSummary(sample) {
   const percentile=(column,q)=>{
     const values=sample.map(r=>r.ms[column]).sort((a,b)=>a-b);
     return +values[Math.ceil(values.length*q)-1].toFixed(2);
@@ -60,12 +60,14 @@ export async function pairedSearch(control) {
   const previous=await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")));
   const current=await import("../../scripts/lib/tbrain-store.mjs");
   assert.notEqual(previous.searchArchive,current.searchArchive);
-  return async (db,input,vector,first)=>{
+  return async (db,input,vector,first,{exclusive=false,cache=false}={})=>{
     const pages=[],ms=[];
     for (const j of [first,1-first]) {
       const reader=j?current:previous;
       const start=performance.now();
-      pages[j]=await reader.searchArchive(db,"brain_dev",input,{embedQuery:async()=>vector});
+      pages[j]=await reader.searchArchive(db,"brain_dev",input,{
+        embedQuery:async()=>vector,exclusive,cache:cache?new Map():null,
+      });
       ms[j]=performance.now()-start;
     }
     assert.deepEqual(pages[1],pages[0]);

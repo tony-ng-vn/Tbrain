@@ -136,3 +136,11 @@ test("a failed or stalled write discards its connection exactly once", async t =
   assert.equal(client.listenerCount("error"), 0);
   await pool.close();
 });
+
+test("a read with an unclosed transaction discards the connection",async t=>{
+  const {pool,client,release}=setup(t);
+  t.after(()=>pool.close());
+  client.getTransactionStatus=()=>"E";
+  await assert.rejects(pool.withClient(async()=>{throw new Error("rollback failed");}),/rollback failed/);
+  assert.deepEqual(release.mock.calls[0].arguments,[true]);
+});
