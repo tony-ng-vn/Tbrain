@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.115.1
+
+2026-12-17
+
+**API**
+
+- Reuse candidate IDs for repeated wide brief searches and continuation when the archive snapshot still matches.
+- Read only the visible citations and one more message when repeating a shortened brief page.
+
+**Tools**
+
+- Compare fresh, repeated and continued wide searches against the previous release.
+
+**Docs**
+
+- Explain when a local reader can reuse the shortlist and when it runs the full search again.
+
+---
+
 ## v0.115.0
 
 2026-12-17

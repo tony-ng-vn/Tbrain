@@ -571,6 +571,13 @@ Use `next_offset` when you need more.
 The [timing comparison](../experiments/memory-bench/overlap.md) measures overlapping requests in a resident process.
 Separate CLI invocations cannot share these caches.
 
+A resident reader can also reuse the candidate IDs for a wide brief search that stopped after one or two hits.
+For a repeat of the short page it reads the requested citations and one more message to check for continuation.
+When you continue beyond the leading pair it rereads the original candidates and finishes scoring before returning more citations.
+The reader checks the database snapshot, permissions and attribution again.
+A changed snapshot, incomplete read or request beyond the saved range requires a fresh search.
+See the [repeat and continuation measurements](../experiments/memory-bench/resume.md).
+
 ### Returning the messages around a citation
 
 When a match is a short reply, ask local blend search to include the question and nearby replies.

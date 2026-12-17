@@ -13,11 +13,12 @@ import { seed } from "./locomo-fixture.mjs";
 import { format } from "./probe-bench.mjs";
 
 const [file,control]=process.argv.slice(2);
-assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank or --wide");
+assert.ok(file && control,"Supply locomo10.json and the 3a8b995 checkout, --rerank, --wide or --resume");
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
-const wide=control==="--wide";
+const resume=control==="--resume";
+const wide=resume || control==="--wide";
 const depth=wide?20:10;
 const rerank=wide || control==="--rerank";
 const prior=wide?load("brief-support"):null;
@@ -34,11 +35,13 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
       conversation[key]=conversation[key].filter(t=>t.text?.trim());
     }
     const known=await seed(client,index,conversation,(t,key)=>format(conversation,t,key));
+    if (resume) await client.query("begin isolation level repeatable read read only");
     for (const [q,{question:query,category,evidence}] of qa.entries()) {
       const vector=await embedQuery(query);
+      const cache=resume ? new Map() : null;
       const search=(reader,brief,offset=0,score=false,widen=false)=>reader(client,"brain_dev",{
         mode:"passages",query,brief,rerank:score,wide:widen,limit:brief && !offset ? 10 : depth-offset,offset,
-      },{embedQuery:async()=>vector});
+      },{embedQuery:async()=>vector,cache:widen ? cache : null});
       const {hits}=await search(searchArchive,false);
       assert.equal(hits.length,depth);
       const ids=hits.map(hit=>{
@@ -52,6 +55,10 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
       assert.equal(new Set(ids).size,depth);
       async function order(reader,score=false,widen=false) {
         const first=await search(reader,true,0,score,widen);
+        if (widen && resume) {
+          assert.deepEqual(await search(reader,true,0,score,widen),first);
+          assert.equal(cache.size,1);
+        }
         const count=first.hits.length;
         const full=[...first.hits];
         if (count<depth) {
@@ -86,6 +93,7 @@ for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
         console.log(JSON.stringify([index,q,...current]));
       } else console.log(JSON.stringify({...row,old,current}));
     }
+    if (resume) await client.query("rollback");
   } finally { await close(); }
 }
 if (rerank) assert.equal(cursor,references.length);

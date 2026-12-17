@@ -1488,3 +1488,18 @@ test("wide passage comparisons require the same first pair, complete twenty and 
   const first=probes[0];
   assert.throws(()=>widePassages(rows,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
 });
+
+test("repeat timing compares all pages against the pinned wide order and read sizes",async()=>{
+  const {resumeSummary}=await import("../experiments/memory-bench/compare-resume.mjs");
+  const a=load("resume"),b=load("resume-reversed");
+  const summary=resumeSummary(a,b);
+  assert.equal(summary.length,12);
+  assert.equal(summary.filter(r=>r.group==="all" && r.n===120).length,6);
+  const i=a.findIndex(r=>r.reads[1][0]==="rank");
+  const row=a[i];
+  for (const patch of [
+    {first:1-row.first},{ids:row.ids.toReversed()},{count:row.count+1},
+    {ms:row.ms.with(1,[1,NaN])},{reads:row.reads.with(2,["rank",3])},
+  ]) assert.throws(()=>resumeSummary(a.with(i,{...row,...patch}),b));
+  assert.throws(()=>resumeSummary(a,a));
+});
