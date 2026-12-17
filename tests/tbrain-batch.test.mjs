@@ -776,7 +776,7 @@ test("a shared context limit spends slots on unique visible neighbors in hit ord
     assert.deepEqual(new Set(all),new Set(control.hits.flatMap(h=>[h.id,...parts(h).map(n=>n.id)])));
     assert.deepEqual(await search(base),control);
   }
-  for (const extra of [{context:undefined},{context:0},{context:undefined,focus:2},{role:"user"},
+  for (const extra of [{context:undefined},{context:0},{context:4,focus:2},{role:"user"},
     {from:"2026-01-01T00:00:00Z"},{context_limit:0},{context_limit:1.5},{context_limit:101}]) {
     await assert.rejects(search({context_limit:1,...extra}),{code:"invalid"});
   }
@@ -871,4 +871,36 @@ test("compact search preserves visible citations, ranking, page boundaries and r
   assert.deepEqual(old.hits[0].coverage,{kind:"model_assembled",completeness:"partial"});
   await assert.rejects(search({view:"hidden"}),{code:"invalid"});
   await assert.rejects(search({view:"compact",context:2,role:"user"}),{code:"invalid"});
+});
+
+test("shared focus caps each hit, skips ranked and repeated IDs, and respects withdrawal boundaries",async t=>{
+  const {db,packet,options}=await setup(t,11);
+  for (const i of [2,3,7]) packet.messages[i].text="quartz";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  const cache=new Map();
+  const run=extra=>searchArchive(db.client,"brain_dev",{query:"quartz",mode:"exact",limit:3,...extra},{cache});
+  const plain=await run({});
+  const ranked=plain.hits.map(h=>h.id);
+  const focused=await run({focus:1,context_limit:3});
+  assert.deepEqual(focused.hits.map(h=>h.id),ranked);
+  assert.equal(focused.next_offset,plain.next_offset);
+  const seen=new Set(ranked);
+  for (const h of focused.hits) {
+    const chosen=[...h.before,...h.after];
+    assert.equal(chosen.length,1);
+    const [item]=chosen;
+    assert.ok(!seen.has(item.id));
+    assert.ok(ids.indexOf(item.id)>1);
+    assert.equal(item.relative_position,ids.indexOf(item.id)-ids.indexOf(h.id));
+    assert.equal(h.omitted_neighbors,7);
+    seen.add(item.id);
+  }
+  assert.deepEqual(await run({focus:2,context_limit:"remaining"}),plain);
+  const compact=await run({focus:4,context_limit:"remaining",limit:5,view:"compact"});
+  assert.equal(compact.hits.flatMap(h=>[...h.before,...h.after]).length,2);
+  assert.deepEqual(await run({focus:1,context_limit:3}),focused);
+  for (const args of [{role:"assistant"},{context:2},{until:"2026-01-01T00:00:00Z"}]) {
+    await assert.rejects(run({focus:1,context_limit:2,...args}),{code:"invalid"});
+  }
 });

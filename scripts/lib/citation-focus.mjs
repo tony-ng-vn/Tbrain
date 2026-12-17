@@ -9,10 +9,9 @@ const firstPerson=/\b(i|my|me|we|our|us)\b/i;
 
 // Score only already visible excerpts. A reply can carry the answer even
 // when the original question contains most of the matching words.
-export function focusNeighbors(query,anchor,{before,after},limit) {
-  const words=terms(query);
+function scoreNeighbors(words,anchor,{before,after}) {
   const neighbors=[...before,...after];
-  const scored=neighbors.map((message,i)=>{
+  return neighbors.map((message,i)=>{
     const position=i-before.length+Number(i>=before.length);
     const previous=position===1 ? anchor : neighbors[i-1]?.text;
     const name=stem(message.speaker);
@@ -25,12 +24,45 @@ export function focusNeighbors(query,anchor,{before,after},limit) {
         Number(question.test(previous??""))-Number(question.test(message.text)));
     return {position,score,message};
   });
-  scored.sort((a,b)=>b.score-a.score || Math.abs(a.position)-Math.abs(b.position) || a.position-b.position);
-  const result={before:[],after:[],omitted_neighbors:Math.max(0,scored.length-limit)};
-  for (const {message,position} of scored.slice(0,limit).sort((a,b)=>a.position-b.position)) {
+}
+
+function compare(a,b) {
+  return b.score-a.score || (a.rank??0)-(b.rank??0) || Math.abs(a.position)-Math.abs(b.position) || a.position-b.position;
+}
+
+function selected(items,total) {
+  const result={before:[],after:[],omitted_neighbors:total-items.length};
+  for (const {message,position} of items.sort((a,b)=>a.position-b.position)) {
     result[position<0?"before":"after"].push({...message,relative_position:position});
   }
   return result;
+}
+
+export function focusNeighbors(query,anchor,window,limit) {
+  const scored=scoreNeighbors(terms(query),anchor,window);
+  return selected(scored.sort(compare).slice(0,limit),scored.length);
+}
+
+// Spend a shared allowance only on unique context. A match one rank
+// later needs one extra word or reply signal to tie the earlier hit.
+export function focusPage(query,hits,limit,remaining) {
+  const words=terms(query);
+  const seen=new Set(hits.map(hit=>hit.id));
+  const choices=hits.map(()=>[]);
+  const candidates=hits.flatMap((hit,rank)=>
+    scoreNeighbors(words,hit.text.slice(0,512),hit).map(item=>({...item,rank,score:item.score-rank/2})));
+  candidates.sort(compare);
+  for (const item of candidates) {
+    if (!remaining) break;
+    const group=choices[item.rank];
+    if (group.length===limit || seen.has(item.message.id)) continue;
+    group.push(item);
+    seen.add(item.message.id);
+    remaining--;
+  }
+  for (const [i,hit] of hits.entries()) {
+    Object.assign(hit,selected(choices[i],hit.before.length+hit.after.length));
+  }
 }
 
 // Ranked hits own their slots. Spend the page allowance on the nearest
