@@ -319,8 +319,8 @@ Use episode search if local inference is unavailable.
 
 Hybrid search keeps the best eligible keyword result first and can include a session whose wording differs completely.
 It excludes passages marked as sender-deleted or redacted.
-It combines up to 20 keyword episodes and 20 semantic episodes, returning at most 40 unique episodes across pages.
-The semantic side requires a minimum cosine similarity of 0.45.
+By default it combines up to 20 keyword episodes and 20 semantic episodes, returning at most 40 unique episodes across pages.
+The default semantic side requires a minimum cosine similarity of 0.45.
 When you specify `source_id`, all search modes check whether the source fits within 32 visible episodes and 4,096 visible passages before date and role filters.
 For sources within both limits, search matches keywords inside the source and local hybrid search compares all eligible embeddings there before choosing the nearest passages in each conversation.
 This prevents closer passages from other sources from displacing a paraphrase.
@@ -331,6 +331,26 @@ A long conversation can still fill that window.
 Filters, repeated episodes and missing embeddings can reduce that count.
 A similarity score alone does not show that a statement is true or even relevant.
 Check the cited text and surrounding context, especially if no words matched.
+
+## Searching more conversations
+
+If the first page misses part of a timeline or comparison, try `wide: true` in local hybrid search.
+The CLI equivalent is `--wide`.
+
+```sh
+node scripts/tbrain.mjs search "Which conferences did I attend?" --mode hybrid --wide --limit 20
+```
+
+Use the default one citation per conversation or set `per_episode` to 1.
+Wide search keeps up to the first ten ordinary hybrid hits in order before reranking.
+It then fills later positions from up to 40 keyword and 40 semantic conversations, counting each conversation once.
+For these additional results the minimum similarity falls to 0.40, and keyword and semantic ranks carry equal weight.
+The same source, speaker, date and visibility checks apply.
+This can surface weaker evidence.
+Verify it with the supplied read instructions.
+If you also enable reranking, the new candidates can enter the first ten and only the first hit is fixed.
+
+The [paired search comparison](../experiments/memory-bench/wide.md) reports how often wider retrieval found supporting conversations and how often it found the exact messages.
 
 ## Reranking local hybrid results
 
@@ -390,7 +410,7 @@ To retry without reranking, start again at offset zero and omit the option.
 
 `search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.
 Each response still returns at most 20 hits.
-Keep the same mode, query, reranking setting, per-episode cap and filters on later pages.
+Keep the same mode, query, wide setting, reranking setting, per-episode cap and filters on later pages.
 Concurrent captures can change search order, so pagination is not a fixed snapshot of the archive.
 
 ## One Tbrain connection

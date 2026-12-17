@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.84.0
+
+2026-12-17
+
+**API**
+
+- Add an optional wider local hybrid search for one citation per conversation.
+- Preserve the first ten ordinary results before reranking and keep the same source, role, time and visibility checks.
+
+**Tools**
+
+- Accept `--wide` in local hybrid CLI search and replay the standard, wide and reranked wide readers through their final pages.
+
+**Docs**
+
+- Report conversation and message coverage, reranking tradeoffs and the cost of wider searches on ten million synthetic passages.
+
 ## v0.83.0
 
 2026-12-17

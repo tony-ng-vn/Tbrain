@@ -26,6 +26,8 @@ See [parallel scoring](parallel-scoring.md) for a local CPU comparison, exact sc
 
 See [single-citation reranking](sessions.md) for conversation coverage, exact message coverage and the upper bound on improvement from reordering the first twenty results.
 
+See [wider hybrid search](wide.md) for candidate coverage through exhaustion, exact supporting messages and the effect on reranking.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.
