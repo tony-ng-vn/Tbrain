@@ -44,11 +44,11 @@ export function archiveScope(t,sourceId,hybrid) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, widen = false, multiple = false) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, wide } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
-  const ranking = vectorFilters ? "fused" : "lexical";
+  const ranking = wide ? "expanded" : vectorFilters ? "fused" : "lexical";
   const citationScore = `p.score * case
         when $10='assistant' and e.speaker='assistant' then 9
         when $10='discussion' and e.speaker='assistant' then 3
@@ -91,7 +91,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, widen = fal
     ), lexical as (
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
-    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,widen,multiple) : ""}
+    ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide}) : ""}
     ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
@@ -183,9 +183,9 @@ export function episodeParams(terms,query) {
 // Only keywords supply an episode_id for choosing among lexical passages.
 // Reciprocal rank gives the second keyword result at most 0.5 + 0.49.
 // This keeps the first eligible keyword result stable even if unindexed.
-function hybridRanks(scan, filters, widen, multiple) {
+function hybridRanks(scan, filters, {setSearchBreadth,multiple,wide}) {
   // Uncorrelated subquery produces a one-time filter before the HNSW scan.
-  const breadth = widen ? `and (select set_config('hnsw.ef_search',
+  const breadth = setSearchBreadth ? `and (select set_config('hnsw.ef_search',
     greatest(200,current_setting('hnsw.ef_search',true)::int)::text,true)) is not null` : "";
   // One long conversation can occupy every nearest slot. Consume up to
   // the search breadth on indexed reads. The small source is already
@@ -201,11 +201,11 @@ function hybridRanks(scan, filters, widen, multiple) {
     ), neighbors as materialized (
       select * from (
         select *,row_number() over (partition by episode_id order by distance,id) as ordinal
-        from distances where distance<=0.55
+        from distances where distance<=${wide ? 0.6 : 0.55}
       ) ranked_neighbors where ordinal<=${multiple ? "$12::int" : "1"}
     ), semantic as (
       select episode_id,id,row_number() over (order by distance,id) as pos
-      from neighbors where ordinal=1 order by distance,id limit 20
+      from neighbors where ordinal=1${wide ? " and distance<=0.55" : ""} order by distance,id limit 20
     ), keywords as (
       select episode_id,id,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 20
@@ -213,5 +213,28 @@ function hybridRanks(scan, filters, widen, multiple) {
       select coalesce(k.id,s.id) as id,k.episode_id,s.episode_id as semantic_episode,
         coalesce(1.0/k.pos,0) + coalesce(0.49/s.pos,0) as score
       from keywords k full join semantic s using (episode_id)
-    ),`;
+    ),${wide ? expandedRanks : ""}`;
 }
+
+// The normal first ten retain their IDs, order and citation selection.
+// Adding two puts them above the maximum combined reciprocal score (1+1).
+// A semantic-only hit has no lexical episode_id. Deduplicate on its actual
+// episode before choosing a keyword citation from the larger pool.
+const expandedRanks = `first_ten as materialized (
+      select * from fused order by score desc,id limit 10
+    ), more_keywords as (
+      select episode_id,id,row_number() over (order by score desc,id) as pos
+      from lexical order by score desc,id limit 40
+    ), more_semantic as (
+      select episode_id,id,row_number() over (order by distance,id) as pos
+      from neighbors where ordinal=1 order by distance,id limit 40
+    ), expanded as (
+      select id,episode_id,score+2 as score from first_ten
+      union all
+      select coalesce(k.id,s.id),k.episode_id,coalesce(1.0/k.pos,0)+coalesce(1.0/s.pos,0)
+      from more_keywords k full join more_semantic s using (episode_id)
+      where not exists (
+        select 1 from first_ten l
+        where coalesce(l.episode_id,l.semantic_episode)=coalesce(k.episode_id,s.episode_id)
+      )
+    ),`;

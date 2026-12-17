@@ -648,3 +648,84 @@ test("hybrid reranking uses the conversation weights only for a single citation 
   assert.deepEqual(await run({per_episode:2}),["user","user","assistant"]);
   assert.deepEqual(await run({per_episode:1}),["user","assistant","user"]);
 });
+
+test("wide hybrid search preserves ten, finds weaker paraphrases and isolates both caches",async t=>{
+  const {db,packet,options}=await setup(t,1);
+  const client=db.client;
+  const vector=y=>[1,y,...Array(766).fill(0)];
+  const add=async (key,text,y)=>{
+    packet.source_key=key;
+    packet.messages[0].text=text;
+    const {evidence_ids:[id]}=await importTransfer(client,"brain_dev",packet,options);
+    if (y!==null) await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector(y)),id]);
+    return id;
+  };
+  const words=[];
+  for (let i=0;i<26;i++) words.push(await add("word-"+i,"quartz",null));
+  const weak=await add("weak","silica",2.1); // cosine 0.43
+  await add("below","feldspar",2.5);
+  const hidden=await add("hidden","mineral",0);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[hidden]);
+  const cache=new Map();
+  const run=extra=>searchArchive(client,"brain_dev",{
+    mode:"hybrid",query:"quartz",limit:20,source_id:packet.source_id,...extra,
+  },{cache,embedQuery:async()=>vector(0),scorePassages:async(_,texts)=>texts.map(()=>0)});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const ordinary=await run({});
+    assert.equal(ordinary.next_offset,null);
+    const wide=await run({wide:true});
+    assert.deepEqual(wide.hits.slice(0,10),ordinary.hits.slice(0,10));
+    assert.equal(wide.hits[10].id,weak);
+    assert.equal(wide.next_offset,20);
+    const tail=await run({wide:true,offset:20});
+    assert.equal(tail.next_offset,null);
+    assert.deepEqual([...wide.hits,...tail.hits].map(h=>h.id).sort(),[...words,weak].sort());
+    assert.deepEqual(await run({}),ordinary);
+    const ranked=await run({rerank:true,wide:true});
+    assert.deepEqual(ranked.hits,wide.hits);
+    assert.deepEqual((await run({rerank:true})).hits,ordinary.hits);
+    assert.deepEqual((await run({wide:true,rerank:true,limit:5,offset:9})).hits,ranked.hits.slice(9,14));
+    assert.equal((await run({wide:true,role:"assistant"})).hits.length,0);
+    assert.equal((await run({wide:true,until:"2020-01-01T00:00:00Z"})).hits.length,0);
+    for (const args of [{mode:"literal"},{mode:"episodes"},{per_episode:2}]) {
+      await assert.rejects(run({wide:true,...args}),{code:"invalid"});
+    }
+  } finally { await client.query("rollback"); }
+});
+
+test("wide search keeps a leading semantic citation even when the wider keyword list finds its episode",async t=>{
+  const {db,packet,options}=await setup(t,2);
+  const client=db.client;
+  await client.query("drop index brain_dev.evidence_embedding_idx");
+  const vector=[1,...Array(767).fill(0)];
+  const insert=async(key,text)=>{
+    packet.source_key=key;
+    packet.messages[0].text=text;
+    packet.messages[1].text="silica";
+    return importTransfer(client,"brain_dev",packet,options);
+  };
+  const {evidence_ids:[lexical,semantic]}=await insert("overlap","quartz");
+  await client.query("update brain_dev.evidence set embedding=$1 where id=$2",[JSON.stringify(vector),semantic]);
+  for (let i=0;i<30;i++) await insert("strong-"+i,"quartz quartz quartz");
+  const run=async wide=>{
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(client,"brain_dev",{mode:"hybrid",query:"quartz",wide,limit:7,offset},
+        {embedQuery:async()=>vector});
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      assert.ok(hits.length<=31);
+    } while (offset!==null);
+    return hits;
+  };
+  const standard=await run(false);
+  const wide=await run(true);
+  assert.equal(standard.length,21);
+  assert.equal(standard[2].id,semantic);
+  assert.deepEqual(wide.slice(0,10),standard.slice(0,10));
+  assert.equal(wide.length,31);
+  assert.equal(new Set(wide.map(h=>h.episode_id)).size,31);
+  assert.ok(!wide.some(h=>h.id===lexical));
+});

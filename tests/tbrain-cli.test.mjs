@@ -57,6 +57,9 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   cli("set-exclusions", { exclusions: [] }, source_id);
 
   const query = "pottery";
+  assert.throws(()=>portable(["search",query,"--wide"],unavailable),e=>/invalid/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","hybrid","--wide","--per-episode","2"],unavailable),e=>/invalid/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","hybrid","--wide"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--rerank"],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","hybrid","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
   const search = options => searchArchive(db.client, "brain_dev", { query, ...options });
