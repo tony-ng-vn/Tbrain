@@ -1,9 +1,9 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, utimes, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { renderEpisode } from "../scripts/lib/session-parser.mjs";
@@ -33,8 +33,7 @@ function transcript(platform, sessionId, turns) {
 for (const platform of ["claude", "codex"]) {
   test(`${platform} continuation recovers skipped messages from unchanged legacy sessions`, async t => {
     const db = await isolatedDatabase(t);
-    const dir = await mkdtemp(join(tmpdir(), "session-continuation-"));
-    t.after(() => rm(dir, { recursive: true, force: true }));
+    const dir = tempDirectory(t);
     const sessionId = randomUUID();
     const label = `synthetic-${randomUUID()}`;
     const claude = join(dir, "archive", "claude-code", "fuzzy-brain");
@@ -96,8 +95,7 @@ for (const platform of ["claude", "codex"]) {
     const { processClaudeSessions, processCodexSessions } = await import("../scripts/ingest-sessions.mjs");
     const { syncSession, listSessionCheckpoints } = await import("../scripts/lib/session-sync.mjs");
     const db = await isolatedDatabase(t);
-    const dir = await mkdtemp(join(tmpdir(), "session-append-"));
-    t.after(() => rm(dir, { recursive: true, force: true }));
+    const dir = tempDirectory(t);
     const session = randomUUID(), id = randomUUID();
     const claude = platform === "claude";
     const capture = claude ? processClaudeSessions : processCodexSessions;

@@ -1,8 +1,8 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
@@ -22,8 +22,7 @@ async function run(script, args, env, input) {
   });
 }
 async function setup(t) {
-  const directory = await mkdtemp(join(tmpdir(), "tbrain-cli-traces-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tempDirectory(t);
   return { directory, journal: createOperationJournal({ directory }), env: { BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE_DIR: directory, DATABASE_URL: "postgresql://127.0.0.1:1/unavailable" } };
 }
 

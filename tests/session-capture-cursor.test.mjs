@@ -1,13 +1,12 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync, statSync, symlinkSync } from "node:fs";
+import { rmSync, readdirSync, readFileSync, writeFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { createCaptureCursor } from "../scripts/lib/session-capture-cursor.mjs";
 
 test("capture position survives restarts and stays separate for each source", t => {
-  const home = mkdtempSync(join(tmpdir(), "capture-position-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDirectory(t);
   const directory = join(home, "private");
   const first = createCaptureCursor(directory, "source-a");
   assert.equal(first.read(), null);
@@ -29,8 +28,7 @@ test("capture position survives restarts and stays separate for each source", t 
 });
 
 test("capture progress refuses linked files and directories", t => {
-  const home = mkdtempSync(join(tmpdir(), "capture-position-links-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDirectory(t);
   const target = join(home, "target");
   writeFileSync(target, "leave this alone");
   const directory = join(home, "private"), cursor = createCaptureCursor(directory, "source");

@@ -1,16 +1,15 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const run = promisify(execFile);
 
 test("a full trace summary stays within a small process file limit", { skip: process.platform === "win32" }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "trace-read-limit-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = tempDirectory(t);
   const day = "2026-09-25";
   const folder = join(root, day);
   await mkdir(folder, { mode: 0o700 });

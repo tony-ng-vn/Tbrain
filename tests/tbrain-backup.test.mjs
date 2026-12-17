@@ -6,8 +6,7 @@ import { importTransfer, readSource } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 import { tempDirectory } from "./helpers/temp-directory.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { backupDatabase, connectionEnvironment, validateRestoreTarget } from "../scripts/tbrain-backup.mjs";
 
@@ -40,8 +39,8 @@ test("restore accepts only explicit loopback test databases", () => {
   }
 });
 
-test("backup selects the whole named schema and extensions into a private exclusive file", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "tbrain-backup-unit-"));
+test("backup selects the whole named schema and extensions into a private exclusive file", async t => {
+  const dir = tempDirectory(t);
   const output = join(dir, "brain.dump");
   let call;
   const result = await backupDatabase({ databaseUrl: local, output, schema: "brain_dev", run: async (...args) => { call = args; } });
@@ -56,8 +55,8 @@ test("backup selects the whole named schema and extensions into a private exclus
   await assert.rejects(backupDatabase({ databaseUrl: local, output }), /exist/i);
 });
 
-test("backup rejects repository paths and symlink paths into the repository", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "tbrain-backup-path-"));
+test("backup rejects repository paths and symlink paths into the repository", async t => {
+  const dir = tempDirectory(t);
   const repo = join(dir, "repo");
   await import("node:fs/promises").then(({ mkdir }) => mkdir(repo));
   await symlink(repo, join(dir, "alias"));
@@ -66,8 +65,8 @@ test("backup rejects repository paths and symlink paths into the repository", as
   }
 });
 
-test("failed backup removes partial output and hides tool diagnostics", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "tbrain-backup-failure-"));
+test("failed backup removes partial output and hides tool diagnostics", async t => {
+  const dir = tempDirectory(t);
   const output = join(dir, "brain.dump");
   await assert.rejects(backupDatabase({ databaseUrl: local, output, run: async () => { await writeFile(output, "partial secret source"); throw new Error("tool failed"); } }), /tool failed/);
   await assert.rejects(readFile(output), /ENOENT/);

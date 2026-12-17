@@ -1,7 +1,6 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -37,8 +36,7 @@ test("index diagnostics retain safe counts and accept a pending-index finding", 
 
 test("a direct index repair leaves a trace even when the requested receipt does not exist", async t => {
   const database = await isolatedDatabase(t);
-  const directory = await mkdtemp(join(tmpdir(), "index-repair-trace-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tempDirectory(t);
   const script = fileURLToPath(new URL("../scripts/embed-sweep.mjs", import.meta.url));
   await assert.rejects(run(process.execPath, [script, "--receipt-id", id, "--limit", "4", "--max-seconds", "1"], { env: {
     ...process.env, DATABASE_URL: database.url, DATABASE_URL_DEV: database.url, BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory,
@@ -55,8 +53,7 @@ test("a direct index repair leaves a trace even when the requested receipt does 
 
 test("an empty timed index pass completes without loading a model and records its limits", async t => {
   const database = await isolatedDatabase(t);
-  const directory = await mkdtemp(join(tmpdir(), "timed-index-trace-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tempDirectory(t);
   const script = fileURLToPath(new URL("../scripts/embed-sweep.mjs", import.meta.url));
   const result = await run(process.execPath, [script, "--limit", "256", "--max-seconds", "1"], { env: {
     ...process.env, DATABASE_URL: database.url, DATABASE_URL_DEV: database.url, BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE: "1", TBRAIN_TRACE_DIR: directory,

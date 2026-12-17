@@ -1,13 +1,12 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runJson } from "../scripts/lib/run-json.mjs";
 
 async function childScript(t, source) {
-  const directory = await mkdtemp(join(tmpdir(), "brain-run-json-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tempDirectory(t);
   const script = join(directory, "child.mjs");
   await writeFile(script, source);
   return script;

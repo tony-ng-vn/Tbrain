@@ -1,19 +1,16 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 
-async function setup(t) {
-  const directory = await mkdtemp(join(tmpdir(), "tbrain-feedback-"));
-  t.after(() => rm(directory, { force: true, recursive: true }));
+function setup(t) {
+  const directory = tempDirectory(t);
   return createOperationJournal({ directory });
 }
 
 test("caller feedback stays separate from server facts and can describe a pre-call failure", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   const workflow = randomUUID();
   const report = await journal.report({ workflow_id: workflow, stage: "request", outcome: "failed", finding: "request_construction", observed_at: null });
   assert.equal(report.recorded, true);
@@ -27,7 +24,7 @@ test("caller feedback stays separate from server facts and can describe a pre-ca
 });
 
 test("feedback attaches to a verified trace and preserves expected evidence without approving it", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   const operation = await journal.start({ entry_point: "tbrain_mcp", operation: "recall", release: "0.31.0", input: {} });
   await journal.finish(operation.id, { result: { hits: [] }, duration_ms: 4 });
   const expected = randomUUID();
@@ -42,7 +39,7 @@ test("feedback attaches to a verified trace and preserves expected evidence with
 });
 
 test("summary separates empty retrieval, service errors, unfinished calls, and caller feedback", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   const ids = [];
   for (let i = 0; i < 4; i++) ids.push((await journal.start({ entry_point: "tbrain_mcp", operation: "recall", release: i === 0 ? "0.30.0" : "0.31.0", input: {} })).id);
   await journal.finish(ids[0], { result: { hits: [], degraded: true }, duration_ms: 5 });
@@ -67,7 +64,7 @@ test("summary separates empty retrieval, service errors, unfinished calls, and c
 });
 
 test("summary shows recall latency and failures separately from a long background cycle", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   for (const duration_ms of [5, 20]) {
     const call = await journal.start({ entry_point: "tbrain_mcp", operation: "recall" });
     await journal.finish(call.id, { result: { hits: [], degraded: duration_ms === 20 }, duration_ms });
@@ -97,7 +94,7 @@ test("summary shows recall latency and failures separately from a long backgroun
 });
 
 test("delivery counts describe MCP replies without treating CLI completion as a lost reply", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   for (const entry_point of ["tbrain_cli", "recall_cli", "brain_cli", "index_cli", "sync_cli", "unknown"]) {
     const operation = await journal.start({ entry_point, operation: "recall", input: {} });
     await journal.finish(operation.id, { result: { hits: [] }, duration_ms: 1 });
@@ -117,7 +114,7 @@ test("delivery counts describe MCP replies without treating CLI completion as a 
 });
 
 test("summary counts each failed background step once per run without copying errors", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   const first = await journal.start({ entry_point: "sync_cli", operation: "sync", input: [] });
   await journal.finish(first.id, { result: { ok: false, error: "PRIVATE ERROR", failures: [
     { stage: "ingest", message: "PRIVATE ERROR" }, { stage: "ingest" }, { stage: "embedding" }, { stage: "PRIVATE STAGE" },
@@ -131,7 +128,7 @@ test("summary counts each failed background step once per run without copying er
 
 
 test("feedback distinguishes expected and used nodes from source evidence", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   const operation = await journal.start({ operation: "recall" });
   await journal.finish(operation.id, { result: { hits: [] }, duration_ms: 1 });
   const expected = randomUUID(), used = randomUUID(), evidence = randomUUID();
@@ -155,7 +152,7 @@ test("feedback distinguishes expected and used nodes from source evidence", asyn
 
 
 test("summary counts recall result states without treating them as answer quality", async t => {
-  const journal = await setup(t);
+  const journal = setup(t);
   for (const state of ["supported", "conflicting", "evidence", "partial", "missing", "PRIVATE state", undefined]) {
     const operation = await journal.start({ operation: "recall" });
     await journal.finish(operation.id, { result: { state, note: "PRIVATE explanation", hits: [] }, duration_ms: 1 });

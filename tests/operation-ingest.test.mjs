@@ -1,9 +1,9 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
@@ -11,8 +11,7 @@ import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 import { logCaptureFailure, runSessionCapture } from "../scripts/ingest-sessions.mjs";
 
 async function setup(t) {
-  const home = await mkdtemp(join(tmpdir(), "tbrain-capture-outcome-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  const home = tempDirectory(t);
   const directory = join(home, "traces");
   const env = { ...process.env, HOME: home, BRAIN_SCHEMA: "brain_dev", TBRAIN_TRACE_DIR: directory,
     FUZZY_BRAIN_INGEST_CONFIG: join(home, "config.json"), FUZZY_BRAIN_INGEST_LOCK: join(home, "capture.lock") };

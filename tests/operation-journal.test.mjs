@@ -1,14 +1,13 @@
+import { tempDirectory } from "./helpers/temp-directory.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, stat, rm, writeFile, chmod, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir, stat, writeFile, chmod, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createOperationJournal } from "../scripts/lib/operation-journal.mjs";
 
-async function journal(t) {
-  const directory = await mkdtemp(join(tmpdir(), "tbrain-traces-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+function journal(t) {
+  const directory = tempDirectory(t);
   return { directory, store: createOperationJournal({ directory }) };
 }
 const details = { entry_point: "tbrain_mcp", operation: "recall", release: "0.31.0", input: { question: "PRIVATE QUERY", role: "user" } };
@@ -20,14 +19,14 @@ const crowdedReferences = () => Array.from({ length: 100 }, () => ({
 }));
 
 test("an oversized client version cannot prevent tracing a request", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const started = await store.start({ ...details, caller: { name: "codex", version: "1".repeat(150000) } });
   assert.equal(started.recorded, true);
   assert.equal((await store.read(started.id)).start.caller.version, null);
 });
 
 test("large nested identifier lists cannot prevent a request trace from being saved", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const started = await store.start({ ...details, input: crowdedReferences() });
   assert.equal(started.recorded, true);
   const saved = await store.read(started.id);
@@ -39,7 +38,7 @@ test("large nested identifier lists cannot prevent a request trace from being sa
 });
 
 test("large result identifier lists keep the operation outcome and all-item failure count", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const started = await store.start(details);
   const result = crowdedReferences();
   result.push({ error: "invalid" });
@@ -56,7 +55,7 @@ test("large result identifier lists keep the operation outcome and all-item fail
 });
 
 test("a trace survives reopening and distinguishes an unfinished request from a result", async t => {
-  const { store, directory } = await journal(t);
+  const { store, directory } = journal(t);
   const started = await store.start(details);
   assert.equal(started.recorded, true);
   assert.equal((await store.read(started.id)).state, "incomplete");
@@ -81,7 +80,7 @@ test("a trace survives reopening and distinguishes an unfinished request from a 
 });
 
 test("concurrent operations keep distinct records and a second finish cannot rewrite the first", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const starts = await Promise.all(Array.from({ length: 24 }, () => store.start(details)));
   assert.equal(new Set(starts.map(s => s.id)).size, 24);
   await Promise.all(starts.map((s, i) => store.finish(s.id, { duration_ms: i, result: { hits: [] } })));
@@ -97,7 +96,7 @@ test("concurrent operations keep distinct records and a second finish cannot rew
 });
 
 test("workflow and parent filters keep bounded pagination even when a page has no matches", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const workflow = randomUUID();
   const parent = await store.start({ ...details, workflow_id: workflow });
   const child = await store.start({ ...details, workflow_id: workflow, parent_id: parent.id });
@@ -124,7 +123,7 @@ test("workflow and parent filters keep bounded pagination even when a page has n
 });
 
 test("caller reports can be located by workflow or operation without changing attribution", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const workflow = randomUUID();
   const operation = await store.start(details);
   const report = { stage: "retrieval", outcome: "failed", finding: "missing_expected_evidence" };
@@ -137,7 +136,7 @@ test("caller reports can be located by workflow or operation without changing at
 });
 
 test("operation filters find slow failures and distinguish unfinished calls from completed ones", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const workflow = randomUUID();
   const quick = await store.start({ ...details, workflow_id: workflow });
   await store.finish(quick.id, { duration_ms: 5 });
@@ -166,7 +165,7 @@ test("operation filters find slow failures and distinguish unfinished calls from
 });
 
 test("operation filters reject private labels and incompatible report filters before reading files", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   for (const options of [{ operation: "PRIVATE LABEL" }, { outcome: "PRIVATE LABEL" }, { min_duration_ms: -1 }, { min_duration_ms: Infinity }]) {
     await assert.rejects(store.list(options), { code: "invalid" });
   }
@@ -179,7 +178,7 @@ test("operation filters reject private labels and incompatible report filters be
 });
 
 test("invalid or incompatible trace filters are rejected before listing private files", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   for (const options of [{ workflow_id: "PRIVATE" }, { parent_id: "../../PRIVATE" }, { operation_id: "2000-01-01_11111111-1111-4111-8111-111111111111" }]) {
     await assert.rejects(store.list(options), { code: "invalid" });
   }
@@ -188,7 +187,7 @@ test("invalid or incompatible trace filters are rejected before listing private 
 });
 
 test("trace failures are separate from operation results and do not leak paths or input", async t => {
-  const { directory } = await journal(t);
+  const { directory } = journal(t);
   const blocked = join(directory, "PRIVATE PATH");
   await writeFile(blocked, "not a directory");
   const store = createOperationJournal({ directory: blocked });
@@ -200,7 +199,7 @@ test("trace failures are separate from operation results and do not leak paths o
 });
 
 test("untrusted trace identifiers and unsafe journal directories are rejected", async t => {
-  const { directory, store } = await journal(t);
+  const { directory, store } = journal(t);
   await assert.rejects(() => store.read("../../private"), error => error.code === "invalid");
   await assert.rejects(() => store.list({ day: "../private" }), error => error.code === "invalid");
   await assert.rejects(() => store.list({ day: "2026-02-30" }), error => error.code === "invalid");
@@ -213,7 +212,7 @@ test("untrusted trace identifiers and unsafe journal directories are rejected", 
 });
 
 test("failed tools keep safe error codes, references, and output counts without private text", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const id = "11111111-1111-4111-8111-111111111111";
   const started = await store.start({ ...details, input: { question: "PRIVATE QUERY", source_id: id, api_key: "PRIVATE KEY" } });
   await store.finish(started.id, { duration_ms: 1, is_error: true, result: { error: { code: "invalid", message: "PRIVATE ERROR" } } });
@@ -225,7 +224,7 @@ test("failed tools keep safe error codes, references, and output counts without 
 });
 
 test("an explicit unsuccessful result cannot produce a successful trace", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const started = await store.start(details);
   await store.finish(started.id, { result: { ok: false } });
   const saved = await store.read(started.id);
@@ -234,7 +233,7 @@ test("an explicit unsuccessful result cannot produce a successful trace", async 
 });
 
 test("caller names and malformed result fields cannot leak arbitrary text or prevent a trace", async t => {
-  const { store } = await journal(t);
+  const { store } = journal(t);
   const started = await store.start({ ...details, caller: { name: "PRIVATE NAME", version: "PRIVATE VERSION" } });
   assert.equal(started.recorded, true);
   const finished = await store.finish(started.id, { result: { evidence: { source: null }, hits: [null, { id: "PRIVATE ID" }] } });
@@ -245,7 +244,7 @@ test("caller names and malformed result fields cannot leak arbitrary text or pre
 });
 
 test("reading a missing trace or empty day does not create journal directories", async t => {
-  const { store, directory } = await journal(t);
+  const { store, directory } = journal(t);
   const id = "2000-01-01_11111111-1111-4111-8111-111111111111";
   await assert.rejects(() => store.read(id), error => error.code === "not_found");
   assert.deepEqual((await store.list({ day: "2000-01-01" })).traces, []);
@@ -253,7 +252,7 @@ test("reading a missing trace or empty day does not create journal directories",
 });
 
 test("disabling new recording still allows inspection of existing private records", async t => {
-  const { directory, store } = await journal(t);
+  const { directory, store } = journal(t);
   const saved = await store.start(details);
   const disabled = createOperationJournal({ directory, enabled: false });
   assert.equal(disabled.status().state, "disabled");
@@ -263,7 +262,7 @@ test("disabling new recording still allows inspection of existing private record
 });
 
 test("a daily journal mixes legacy records and durable MCP events without replay", async t => {
-  const { directory, store } = await journal(t);
+  const { directory, store } = journal(t);
   const legacy = createOperationJournal({ directory, format: "json" });
   const a = await legacy.start(details);
   const b = await store.start(details);
@@ -285,7 +284,7 @@ test("a daily journal mixes legacy records and durable MCP events without replay
 });
 
 test("a committed MCP start survives abrupt process exit and cannot be finished twice", async t => {
-  const { directory, store } = await journal(t);
+  const { directory, store } = journal(t);
   const { execFileSync } = await import("node:child_process");
   const code = `
     import { createOperationJournal } from "./scripts/lib/operation-journal.mjs";
@@ -300,7 +299,7 @@ test("a committed MCP start survives abrupt process exit and cannot be finished 
 });
 
 test("SQLite pages match individual reads across batches and reject corrupt events", async t => {
-  const { directory, store } = await journal(t);
+  const { directory, store } = journal(t);
   const starts = await Promise.all(Array.from({ length: 40 }, () => store.start(details)));
   const ids = starts.map(row => row.id).sort();
   const day = ids[0].slice(0, 10);
