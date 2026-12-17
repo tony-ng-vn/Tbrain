@@ -431,6 +431,27 @@ node scripts/tbrain.mjs search "glaze" --mode exact --context 2 --limit 1
 node scripts/tbrain.mjs search "glaze cracked" --mode episodes --focus 4 --limit 3
 ```
 
+## Compact search pages
+
+Use `view: "compact"` in search_archive or `--view compact` on the CLI to scan several leads before choosing which sources to verify.
+The default `full` view is unchanged.
+Both views return the same ordered identifiers, excerpts, neighboring messages and pagination.
+Compact results share the trust warning across the page.
+A missing speaker, role, timestamp or fidelity is unknown.
+Each neighbor belongs to its hit's episode.
+A focused neighbor may have gaps in either view.
+
+```sh
+node scripts/tbrain.mjs search "clay glaze" --mode episodes --view compact --limit 5
+node scripts/tbrain.mjs evidence "$id" --context 0 --text-offset "${text_offset:-0}" --text-limit 4000
+```
+
+Follow the selected ID with read_evidence and pass its text_offset when present.
+Use next_text_offset to continue a long passage.
+Inspect the original source, attribution, coverage and any later revision before quoting or treating matches as independent evidence.
+Use full pages when most results need source metadata immediately.
+The [token comparison](../experiments/memory-bench/compact.md) includes the cost of one citation check.
+
 ## Search continuation
 
 `search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.

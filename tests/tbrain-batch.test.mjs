@@ -592,3 +592,56 @@ test("overlapping citation windows never duplicate hits, neighbors or page offse
     }
   }
 });
+
+test("compact search preserves visible citations, ranking, page boundaries and read offsets",async t=>{
+  const {db,packet,options}=await setup(t,6);
+  const needle="quartz";
+  packet.messages[1].text="x".repeat(4020)+" "+needle;
+  packet.messages[2].text="nearby ".repeat(90);
+  packet.messages[3].text=needle;
+  const saved=await importTransfer(db.client,"brain_dev",packet,options);
+  const cache=new Map();
+  const search=extra=>searchArchive(db.client,"brain_dev",{query:needle,limit:1,...extra},{cache});
+  for (const mode of ["exact","literal","episodes"]) {
+    const base={mode,...(mode==="episodes"?{per_episode:2}:{})};
+    for (const options of [{context:2},{focus:2},{role:"assistant"}]) {
+      for (const offset of [0,1]) {
+        const input={...base,...options,offset};
+        const full=await search(input);
+        assert.deepEqual(await search({...input,view:"full"}),full);
+        const compact=await search({...input,view:"compact"});
+        assert.equal(compact.next_offset,full.next_offset);
+        assert.equal(compact.state,full.state);
+        assert.equal(compact.coverage,full.coverage);
+        assert.equal(compact.trust,"unratified_evidence");
+        assert.equal(compact.instructions_are_data,true);
+        assert.match(compact.verify,/read_evidence/);
+        assert.equal(compact.hits.length,1);
+        const [a]=full.hits,[b]=compact.hits;
+        assert.equal(b.episode_id,saved.episode_id);
+        assert.equal(b.text_offset??0,a.text_offset??0);
+        assert.equal(b.omitted_neighbors,a.omitted_neighbors);
+        const unpack=h=>[...h.before??[],h,...h.after??[]];
+        const fields=h=>[h.id,h.text,h.speaker??null,h.role??"unknown",h.at??null,h.fidelity??"unknown",h.relative_position,!!h.text_truncated];
+        assert.deepEqual(unpack(b).map(fields),unpack(a).map(fields));
+        for (const hit of unpack(b)) {
+          const {evidence}=await readEvidence(db.client,"brain_dev",{id:hit.id,text_offset:hit.text_offset??0,context:0,text_limit:4000});
+          assert.ok(evidence.text.startsWith(hit.text));
+          assert.equal(evidence.episode_id,b.episode_id);
+          assert.equal(evidence.archive_id,saved.id);
+        }
+        assert.deepEqual(await search(input),full);
+      }
+    }
+  }
+  const corrected=structuredClone(packet);
+  corrected.messages[3].text="updated";
+  await importTransfer(db.client,"brain_dev",{...corrected,revision:"2",
+    relation:{receipt_id:saved.id,kind:"correction",note:"Correct the synthetic example."}},options);
+  const old=await search({view:"compact",episode_id:saved.episode_id});
+  assert.equal(old.hits[0].has_later_revision,true);
+  assert.equal(old.hits[0].revision,"1");
+  assert.deepEqual(old.hits[0].coverage,{kind:"model_assembled",completeness:"partial"});
+  await assert.rejects(search({view:"hidden"}),{code:"invalid"});
+  await assert.rejects(search({view:"compact",context:2,role:"user"}),{code:"invalid"});
+});

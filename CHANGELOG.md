@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.125.0
+
+2026-12-17
+
+**API**
+
+- Request compact archive search pages with the same excerpts, citation IDs and ordering.
+  Use read_evidence to check full attribution and revision details.
+
+**Tools**
+
+- Use --view compact in the portable search command to read shorter pages during follow-up searches.
+
 ## v0.124.0
 
 2026-12-17

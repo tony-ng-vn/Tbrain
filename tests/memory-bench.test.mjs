@@ -192,3 +192,31 @@ test("retired benchmark data stays intact and separate from active metrics",asyn
   }
   assert.equal(paths.size,files.length);
 });
+
+test("compact response costs count the same cited messages and a separate first read",async()=>{
+  const {createHash}=await import("node:crypto");
+  const controls=load("probe-text"),rows=load("compact");
+  const median=xs=>{
+    const sorted=xs.toSorted((a,b)=>a-b);
+    return (sorted[xs.length/2-1]+sorted[xs.length/2])/2;
+  };
+  assert.equal(rows.length,900);
+  for (const [key,expected] of [["five",[2958,1179,3270,1490]],["window",[1087,512,1399.5,825]],
+    ["browse",[3112.5,1333,3413.5,1649.5]]]) {
+    const group=rows.filter(r=>r.key===key);
+    assert.equal(group.length,300);
+    for (const [j,r] of group.entries()) {
+      assert.equal(r.index,j<120?0:1+Math.floor((j-120)/20));
+      assert.equal(r.i,j<120?j:j%20);
+      for (const value of [r.full,r.compact,r.read,r.count]) assert.ok(Number.isInteger(value) && value>0);
+      assert.match(r.digest,/^[a-f0-9]{64}$/);
+      if (j<120 && key!=="browse") {
+        const ids=controls[j][key].ids;
+        assert.equal(r.count,ids.length);
+        assert.equal(r.digest,createHash("sha256").update(JSON.stringify(ids)).digest("hex"));
+      }
+    }
+    const costs=[0,1].flatMap(n=>["full","compact"].map(k=>median(group.map(r=>r[k]+n*r.read))));
+    assert.deepEqual(costs,expected);
+  }
+});
