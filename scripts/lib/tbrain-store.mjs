@@ -452,7 +452,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     const version = rows[0]?.ranking_stamp;
     if (reorder) {
       try {
-        rows = await rerankArchive(rows,query,ranking[2],scorePassages);
+        rows = await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
     if (cache && version && version.length <= 2048) {

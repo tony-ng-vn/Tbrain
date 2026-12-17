@@ -95,3 +95,16 @@ test("shared discussions keep both speakers eligible without treating a prior ch
   assert.equal(intent("In our last conversation, which route did you suggest?"),"assistant");
   assert.equal(intent("When was the first launch?"),"neutral");
 });
+
+test("a single citation carries less speaker and event weight when ranking whole conversations", async ()=>{
+  const first={speaker:"user",quote:"Original first result"};
+  const reply={speaker:"assistant",quote:"The dates were confirmed."};
+  const note={speaker:"tony",quote:"I went yesterday.",distance:0.45};
+  const rows=[first,reply,note];
+  const order=(q,lead,perEpisode)=>rerankArchive(rows,q,"personal",async()=>[-100,lead,0],perEpisode);
+  assert.deepEqual(await order("What was my itinerary?",2,1),rows);
+  assert.deepEqual(await order("What was my itinerary?",2,5),[first,note,reply]);
+  assert.deepEqual(await order("When was my trip?",6,1),rows);
+  assert.deepEqual(await order("When was my trip?",6,2),[first,note,reply]);
+  assert.deepEqual(await order("When was my trip?",0,1),[first,note,reply]);
+});
