@@ -12,8 +12,11 @@ export function legacyEvidenceProvenance({ source_id, source_kind, source_locato
   };
 }
 
-export function legacyEvidenceRoleSql({ sourceKind, sourceLocator, speaker }) {
-  return `case when ${sourceKind} in ('claude_code_session','codex_session')
+// Every portable importer stores message.role in evidence.speaker. Only a
+// linked archive message has this contract. Names still come from the bundle.
+export function evidenceRoleSql({ sourceKind, sourceLocator, speaker, archiveId }) {
+  const archived = archiveId ? `when ${archiveId} is not null then ${speaker}` : "";
+  return `case ${archived} when ${sourceKind} in ('claude_code_session','codex_session')
     and (${sourceLocator} is null or ${sourceLocator} not like 'tbrain:%')
     then case ${speaker} when 'tony' then 'user' when 'assistant' then 'assistant' else 'unknown' end
     else 'unknown' end`;

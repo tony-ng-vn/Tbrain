@@ -48,7 +48,7 @@ import { denseRanks, fuseRrf } from "./lib/retrieval/fuse.mjs";
 import { rerank } from "./lib/retrieval/rerank.mjs";
 import { evidenceExcerpt } from "./lib/retrieval/excerpt.mjs";
 import { observationEnvelopePattern } from "./lib/observation-envelope.mjs";
-import { legacyEvidenceProvenance, legacyEvidenceRoleSql } from "./lib/evidence-provenance.mjs";
+import { legacyEvidenceProvenance, evidenceRoleSql } from "./lib/evidence-provenance.mjs";
 import { parseRecallScope, parseRecallArgs, recallHelp } from "./lib/recall-scope.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -252,8 +252,7 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
     ? `from ${tables.evidence} v
        join ${tables.episodes} e on e.id = v.episode_id
        join ${tables.sources} s on s.id = e.source_id
-       ${ctx.archiveRoles ? `left join ${tables.archiveMessages} rm on rm.evidence_id=v.id
-       left join ${tables.archiveRecords} rr on rr.id=rm.archive_id` : ""}`
+       ${ctx.archiveRoles ? `left join ${tables.archiveMessages} rm on rm.evidence_id=v.id` : ""}`
     : `from ${tables.nodes} n`;
 
   // Bound once and reused: the lane's own ordering and the cosine every lane
@@ -321,8 +320,8 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
   let scopeClause = "";
   if (isEvidence && ctx.scope.source_id) scopeClause += ` and e.source_id=${p.bind(ctx.scope.source_id)}::uuid`;
   if (isEvidence && ctx.scope.role) {
-    const legacyRole = legacyEvidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "e.source_locator", speaker: "v.speaker" });
-    const role = ctx.archiveRoles ? `coalesce(rr.bundle->'messages'->rm.ordinal->>'role',${legacyRole})` : legacyRole;
+    const role = evidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "e.source_locator",
+      speaker: "v.speaker", archiveId: ctx.archiveRoles ? "rm.archive_id" : null });
     scopeClause += ` and (${role})=${p.bind(ctx.scope.role)}`;
   }
 
@@ -749,6 +748,11 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
 
   const edges = await expandOneHop(client, tables, ctx, candidates, rowByKey, whyByNode, notes);
   await attachArchiveProvenance(client, tables, candidates, ctx, notes);
+  // Never attribute an archived match to a requested role if the final
+  // source metadata disagrees with the indexed copy or could not be read.
+  if (scope.role && candidates.some(c => c.archive && (c.archive.message?.role ?? "unknown") !== scope.role)) {
+    throw Object.assign(new Error("Archive role could not be verified."), { code: "unavailable" });
+  }
   if (trace) Object.assign(trace, { inputs: candidates.slice(), edges, started: performance.now() });
   // Fragments remain fallbacks even when matching several lanes gives them a higher score.
   candidates.sort((a, b) => compareMatchPriority(a, b) || b.rrf - a.rrf);
@@ -1122,7 +1126,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
     const p = paramBag();
     const ids = p.bind(archived.map(hit => hit.row.id));
     const date = ctx.explicitDates ? "v.occurred_at" : "coalesce(v.occurred_at, e.occurred_at)";
-    const role = ctx.scope.role ? ` and child.bundle->'messages'->cm.ordinal->>'role' = ${p.bind(ctx.scope.role)}` : "";
+    const role = ctx.scope.role ? ` and child.bundle #>> array['messages',cm.ordinal::text,'role'] = ${p.bind(ctx.scope.role)}` : "";
     // A correction is about a source revision, never a ratified contradiction.
     // Inspect it even if the amended wording did not match the original query.
     // Check each source once. Read at most 11 revisions and 11 messages per
@@ -1157,7 +1161,7 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
       )
       select m.evidence_id, a.id as archive_id, a.source_id, a.source_key, a.revision, m.ordinal,
         a.bundle->'relation'->>'kind' as relation_kind, a.bundle->'coverage' as coverage,
-        (a.bundle->'messages'->m.ordinal) - 'text' as message,
+        (a.bundle #> array['messages',m.ordinal::text]) - 'text' as message,
         c.has_later_revision, c.correction_ids, c.corrections_truncated or cardinality(c.correction_ids) > ${MAX_HITS} as corrections_truncated
       from matched m join ${records} a on a.id=m.archive_id join checks c on c.id=m.archive_id`, p.values);
     const byId = new Map(rows.map(row => [row.evidence_id, row]));

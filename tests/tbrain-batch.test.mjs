@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
-import { importTransfer, readArchive, readReceipt, searchArchive } from "../scripts/lib/tbrain-store.mjs";
+import { importTransfer, readArchive, readEvidence, readReceipt, searchArchive } from "../scripts/lib/tbrain-store.mjs";
 
 async function setup(t, count) {
   const db = await isolatedDatabase(t);
@@ -102,4 +102,34 @@ test("search applies role and source filters before paging and preserves message
   assert.deepEqual(seen, saved.evidence_ids.filter((_, i) => i % 2 === 0).sort());
   const absent = await searchArchive(db.client, "brain_dev", { ...query, source_id: randomUUID() });
   assert.equal(absent.state, "no_matches");
+});
+
+test("role search and context reads keep long message text out of attribution metadata", async t => {
+  const { db, packet, options } = await setup(t, 2);
+  packet.messages[0].text = "Pottery " + "clay ".repeat(12000);
+  packet.messages[0].speaker = "assistant";
+  const saved = await importTransfer(db.client, "brain_dev", packet, options);
+  const metadata = [];
+  const measured = { async query(sql, args) {
+    const result = await db.client.query(sql, args);
+    for (const row of result.rows) if (row.message) metadata.push(row.message);
+    return result;
+  } };
+  const found = await searchArchive(measured, "brain_dev", { query: "pottery", role: "user" });
+  assert.equal(found.hits.length, 1);
+  assert.equal(found.hits[0].speaker, "assistant");
+  assert.equal(found.hits[0].role, "user");
+  assert.equal(found.hits[0].text_length, packet.messages[0].text.length);
+  const read = await readEvidence(measured, "brain_dev", { id: saved.evidence_ids[0], context: 0 });
+  assert.equal(read.evidence.speaker, "assistant");
+  assert.equal(read.evidence.role, "user");
+  assert.equal(metadata.length, 2);
+  const inconsistent = { async query(sql, args) {
+    const result = await db.client.query(sql, args);
+    result.rows[0].message.role = "assistant";
+    return result;
+  } };
+  await assert.rejects(searchArchive(inconsistent, "brain_dev", { query: "pottery", role: "user" }),
+    { code: "unavailable" });
+  for (const message of metadata) assert.equal("text" in message, false);
 });
