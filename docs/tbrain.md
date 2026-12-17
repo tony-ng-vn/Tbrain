@@ -432,8 +432,10 @@ Use the role filter when the speaker is essential.
 
 Message search uses the same positive question terms, filters and speaker preferences as episode search.
 It ranks individual matches from up to 512 eligible candidates without discounting detailed replies for length.
-Within the first five matches, user and assistant turns with more distinct indexed words can move ahead of short repetitions.
-This preference stops growing at 24 words and does not affect which messages make the first five.
+When relevance scores tie, user and assistant turns with more distinct indexed words can move ahead of short repetitions.
+This includes ties across page boundaries.
+The preference starts above 12 distinct indexed words and stops growing at 24.
+Within the leading five, this preference can also move a detailed reply ahead of a stronger word match.
 Check the other matches before drawing a conclusion, especially for short corrections.
 Many hits may come from the same episode.
 When a promising conversation appears, pass its ID to narrow the next search.

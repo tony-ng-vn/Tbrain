@@ -248,15 +248,15 @@ test("message search clears the ConvoMem complete-evidence thresholds with all 3
   const {messageComparison}=await import("../experiments/memory-bench/compare-convomem.mjs");
   const metrics=messageComparison();
   assert.equal(metrics.length,52);
-  assert.equal(metrics.filter(r=>r.messages>=r.goal).length,24);
+  assert.equal(metrics.filter(r=>r.messages>=r.goal).length,27);
   for (const key of ["mrr5","mrr10","ndcg5","ndcg10"]) {
     const {messages,goal}=metrics.find(r=>r.metric===key);
     assert.ok(messages>=goal);
   }
   const reference=load("convomem-reported");
   const matches=load("convomem-messages");
-  assert.equal(matches.filter((r,i)=>reference[i].gold.includes(r.messages[0])).length,293);
-  for (const [k,counts] of [[5,[297,338,343]],[10,[340,344,368]]]) {
+  assert.equal(matches.filter((r,i)=>reference[i].gold.includes(r.messages[0])).length,296);
+  for (const [k,counts] of [[5,[297,338,351]],[10,[340,344,370]]]) {
     const row=metrics.find(r=>r.metric==="allEvidenceRecall"+k);
     assert.deepEqual([row.reported,row.episodes,row.messages].map(x=>Math.round(x*387/100)),counts);
     assert.ok(row.messages>=row.goal);
@@ -269,11 +269,11 @@ test("remaining context recovers complete sets at ten with a precision cost",asy
   const {messageComparison}=await import("../experiments/memory-bench/compare-convomem.mjs");
   const before=messageComparison();
   const after=messageComparison({remaining:true});
-  assert.equal(after.filter(r=>r.messages>=r.goal).length,30);
+  assert.equal(after.filter(r=>r.messages>=r.goal).length,33);
   const score=(rows,name)=>rows.find(r=>r.metric===name).messages;
-  assert.equal(Math.round(score(after,"allEvidenceRecall10")*387/100),371);
+  assert.equal(Math.round(score(after,"allEvidenceRecall10")*387/100),373);
   assert.ok(score(after,"precision10")<score(before,"precision10"));
-  for (const category of ["user","abstention"]) {
+  for (const category of ["user","abstention","assistant_facts"]) {
     for (const key of ["allEvidenceRecallAt10","evidenceRecallAt10","hitAt10"]) {
       assert.equal(score(after,category+"."+key),100);
     }
