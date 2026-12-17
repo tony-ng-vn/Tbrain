@@ -37,8 +37,8 @@ export function archiveScope(t,sourceId) {
 
 const weightedTerms = `terms as materialized (
       select plainto_tsquery('english',word) as term,
-        max(case when word=any($9::text[]) then 0.2 else 1 end) as weight
-      from unnest($8::text[]) words(word) group by 1
+        max(weight) as weight
+      from unnest($8::text[],$9::numeric[]) words(word,weight) group by 1
     )`;
 
 // Each row in counts represents one episode and normalized term. Compute
@@ -46,7 +46,7 @@ const weightedTerms = `terms as materialized (
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, eligible, {mode,per_episode}, includePriority=false) {
+export function episodePage(t, eligible, terms, {mode,per_episode,episode_id}, includePriority=false) {
   const messages=mode==="messages";
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
@@ -63,6 +63,11 @@ export function episodePage(t, eligible, {mode,per_episode}, includePriority=fal
         else 1 end`;
   // Importance is constant for a term across all episodes. Only the
   // episode totals need the count of mentions within each episode.
+  // Within one episode all terms have identical episode frequency. For
+  // identifiers, distinguish a specific code from words on every line.
+  // Use the actual ranked terms so truncation and cache keys agree.
+  const identifier=episode_id && terms.some(w=>/\p{L}\p{N}/u.test(w));
+  const unit=identifier ? "id" : "episode_id";
   const shared=`candidates as materialized (
       ${eligible}
     ), ${weightedTerms}, matches as materialized (
@@ -77,8 +82,8 @@ export function episodePage(t, eligible, {mode,per_episode}, includePriority=fal
       from matches group by episode_id,term
     ), rarity as materialized (
       select term,max(weight) * ln(1 +
-        (select count(distinct episode_id) from matches)::numeric / count(*)) as importance
-      from counts group by term
+        (select count(distinct ${unit}) from matches)::numeric / count(*)) as importance
+      from ${identifier ? "matches" : "counts"} group by term
     ), passages as (
       select m.episode_id,m.id,${messages ? 'm.speaker,m.size,' : ''}sum(w.importance * m.strength * m.frequency /
         (2+m.frequency))${messages ? "" : " / (1+m.size/200.0)"} as score
@@ -164,9 +169,13 @@ const personalSubject = /\b(?:my|mine|(?:did|do|have|was|am|can|should|would|cou
 
 const jointDecision = /\b(?:(?:did|have|should|can) we (?:agree|decide|choose|select|settle|pick|plan|book)|we (?:(?:finally|ultimately|eventually|already) )?(?:agreed|decided|chose|selected|settled|picked|planned|booked))\b/i;
 
-export function episodeParams(terms,query) {
+export function episodeParams(query,hints) {
   const intent = advice.some(pattern=>pattern.test(query)) ? "assistant"
     : discussion.test(query) && !personalSubject.test(query) && !jointDecision.test(query) ? "discussion"
     : /\b(i|my|me|mine|we|our|us)\b/i.test(query) ? "personal" : "neutral";
-  return [terms,terms.filter(w=>general.has(w)),intent];
+  // Only the question determines speaker intent. Keep its terms first and
+  // use the strongest weight per English stem, even across the two lists.
+  const primary=episodeTerms(query);
+  const terms=hints ? [...new Set([...primary,...episodeTerms(hints)])].slice(0,24) : primary;
+  return [terms,terms.map((w,i)=>general.has(w) ? 0.2 : i<primary.length ? 1 : 0.7),intent];
 }

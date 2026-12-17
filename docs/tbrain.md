@@ -279,10 +279,23 @@ It treats terms as alternatives and ignores Boolean, exclusion and phrase syntax
 Use literal mode when those operators matter.
 It filters by source, time and role before rescoring up to 512 matching passages.
 It favors rare terms, user messages and clues that occur together.
+When a message or episode search within one `episode_id` includes a letter immediately followed by a digit, as in `GL49`, rarity is measured across the matching passages in that episode.
+Use exact mode to preserve punctuation in codes like `GL-49`.
 By default it returns one original passage per episode and the usual `read_evidence` instructions.
 Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
+
+If the source might use different words, try a second search with `hints` in `messages` or `episodes`.
+For example, try `search "What furniture did I buy?" --mode episodes --hints "table sofa chair"`.
+Supply up to 512 characters of alternatives yourself.
+The 24 distinct term limit applies to the question first and then the hints.
+New terms get 70% of normal weight during rescoring, with the usual lower weight for general words.
+The original question alone controls speaker preference.
+A hint can match on its own, change the 512 candidates or displace a useful result.
+Check the passage and keep the original search separate when wording matters.
+The same option works per search in `explore_archive`.
+Literal and exact modes reject it.
 
 ### Standalone CLI and MCP without local models
 
