@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.62.2
+
+2026-12-16
+
+**Tools**
+
+- Reuse the controlled archive importer without a second Node process.
+
 ## v0.62.1
 
 2026-12-16

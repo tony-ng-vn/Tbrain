@@ -21,10 +21,11 @@ export function emitTracedOutput(text) {
 }
 
 export async function runTracedCli(entryPoint, operation, args, handler) {
-  const journal = configuredOperationJournal();
+  const parent = operationContext.getStore();
+  const journal = parent?.journal ?? configuredOperationJournal();
   const receivedAt = performance.now();
   const start = await safe(journal, () => journal.start({ entry_point: entryPoint, operation, release, input: args,
-    parent_id: process.env.TBRAIN_PARENT_TRACE_ID, workflow_id: process.env.TBRAIN_WORKFLOW_ID }));
+    parent_id: parent?.id ?? process.env.TBRAIN_PARENT_TRACE_ID, workflow_id: process.env.TBRAIN_WORKFLOW_ID }));
   const context = { journal, id: start.id, workflowId: process.env.TBRAIN_WORKFLOW_ID, result: undefined };
   return operationContext.run(context, async () => {
     let result, error;
@@ -35,7 +36,7 @@ export async function runTracedCli(entryPoint, operation, args, handler) {
         duration_ms: performance.now() - receivedAt, result: result ?? context.result,
         error: error ? { code: error instanceof SyntaxError || error.name === "ZodError" ? "invalid" : error.code } : undefined,
       })) : start;
-      if (process.env.TBRAIN_TRACE_RECEIPT === "1") console.error(JSON.stringify({ event: "tbrain.trace", ...start, ...finished }));
+      if (!parent && process.env.TBRAIN_TRACE_RECEIPT === "1") console.error(JSON.stringify({ event: "tbrain.trace", ...start, ...finished }));
     }
   });
 }
