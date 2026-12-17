@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.9
+
+2026-12-16
+
+**Face**
+
+- Share point positions between the portrait and indexed connection lines.
+
 ## v0.65.8
 
 2026-12-16
