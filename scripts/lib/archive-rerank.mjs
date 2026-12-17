@@ -1,5 +1,7 @@
 // Opt-in local scoring for a bounded prefix of hybrid search. The model only
 // sees eligible excerpts. Never retain input text or tensors across requests.
+import { createHash } from "node:crypto";
+import { LruCache } from "./embeddings.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +20,7 @@ async function load() {
   return {tokenizer,network};
 }
 
-export async function scoreLocalPassages(query,texts) {
+async function scoreLocalPassages(query,texts) {
   clearTimeout(idle);
   active++;
   try {
@@ -52,11 +54,32 @@ export async function scoreLocalPassages(query,texts) {
   }
 }
 
-export async function rerankArchive(rows,query,intent,scorePassages=scoreLocalPassages) {
+function checkScores(logits,length) {
+  if (logits.length!==length || !logits.every(Number.isFinite)) throw new Error("Invalid ranking scores");
+}
+
+// Permission checks and attribution run even on a cache hit. Only digests
+// and numeric scores survive, never query strings or evidence excerpts.
+export function cachedScorer(score,capacity=32) {
+  const cache = new LruCache(capacity);
+  return async (query,texts)=>{
+    const key = createHash("sha256").update(JSON.stringify([query,texts])).digest("hex");
+    const saved = cache.get(key);
+    if (saved) return saved;
+    const logits = await score(query,texts);
+    checkScores(logits,texts.length);
+    cache.set(key,logits);
+    return logits;
+  };
+}
+
+const local = cachedScorer(scoreLocalPassages);
+
+export async function rerankArchive(rows,query,intent,scorePassages=local) {
   if (rows.length<3) return rows;
   const head = rows.slice(0,RERANK_DEPTH);
   const logits = await scorePassages(query,head.map(r=>r.quote.slice(0,700)));
-  if (logits.length!==head.length || !logits.every(Number.isFinite)) throw new Error("Invalid ranking scores");
+  checkScores(logits,head.length);
   // Keep the original first hit. Blend question/passage relevance with the
   // original reciprocal rank and a preference for the requested speaker.
   const ranked = head.map((row,i)=>{
