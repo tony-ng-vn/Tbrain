@@ -220,3 +220,26 @@ test("compact response costs count the same cited messages and a separate first 
     assert.deepEqual(costs,expected);
   }
 });
+
+test("context budgets report losses and keep missing labels in the denominator",()=>{
+  const [pilot,...rows]=load("context-limit");
+  const total=rows.pop();
+  assert.deepEqual(rows.map(r=>r.index),[1,2,3,4,5,6,7,8,9]);
+  assert.deepEqual([pilot.n,pilot.graded,pilot.missing],[120,92,2]);
+  assert.deepEqual([total.index,total.n,total.graded,total.missing],["additional",1208,1208,9]);
+  for (const r of [pilot,...rows,total]) {
+    assert.match(r.digest,/^[0-9a-f]{64}$/);
+    assert.equal(r.expand.lost,0);
+    assert.ok(r.split.all<=r.uncapped.all);
+    for (const key of ["ten","split","expand","uncapped"]) {
+      const arm=r[key];
+      assert.equal(arm.all,r.ten.all+arm.gained-arm.lost);
+      assert.ok(arm.all<=arm.any && arm.all<=r.graded-r.missing && arm.any<=r.graded);
+      assert.ok(arm.tokens>0 && arm.bytes>0 && arm.p95>=arm.p50 && arm.p50>0);
+      if (r===total) for (const metric of ["any","all","gained","lost"]) {
+        assert.equal(arm[metric],rows.reduce((n,row)=>n+row[key][metric],0));
+      }
+    }
+  }
+  assert.equal(total.reads,rows.reduce((n,row)=>n+row.reads,0));
+});

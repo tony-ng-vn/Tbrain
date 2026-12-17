@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.126.0
+
+2026-12-17
+
+**API**
+
+- Set context_limit alongside context to cap nearby messages across the page and skip repeated IDs.
+  Ranked matches, paging and searches without the limit stay unchanged.
+
+**Tools**
+
+- Use --context-limit with --context to cap extra messages in CLI search results.
+
 ## v0.125.1
 
 2026-12-17
