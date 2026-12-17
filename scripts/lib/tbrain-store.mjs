@@ -473,9 +473,9 @@ function citationContext(row,neighbors,query,focus) {
 // Keep a broad follow-up term off the archive-wide text indexes. Only
 // project the columns needed for this search, excluding neighbors.
 // The placeholder number comes from params.push, never the supplied ID.
-function selectedEpisodes(t,slot,exact) {
+function selectedEpisodes(t,slot,exact,personal) {
   const prefix=`episode_passages as materialized (
-    select id,episode_id,speaker,occurred_at,sender_deleted_at,redaction_reason${exact ? "" : ",fts"}
+    select id,episode_id,speaker,occurred_at,sender_deleted_at,redaction_reason${exact ? "" : ",fts"}${personal?",quote":""}
     from ${t.evidence}
     where episode_id=any($${slot}::uuid[])
       ${exact ? "and strpos(quote,$1)>0" : ""}
@@ -576,13 +576,12 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   // projection but keep its source predicate ($6) on the evidence table.
   const keyword=unfilteredKeyword(options)
     && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
-  const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact)
-    : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
+  const personal=ranking?.[2]==="personal";
+  const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact,personal)
+    : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id,personal);
   // Repeating one clue should not exhaust the message shortlist before
   // the other clues get a vote. Keep single-term and literal scores intact.
   const shortlist=mode==="messages" && terms.length>1 ? "ts_rank" : "ts_rank_cd";
-  // Pass the indexed fields through the shortlist instead of looking up
-  // the same 512 rows again by ID. Literal search only needs ID and rank.
   // The trigram index covers only the first 2000 characters. Split by
   // byte length so every short quote fits and long matches (including
   // those straddling the boundary) are checked against the original.
@@ -623,7 +622,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   }) : scan((table,condition,vector="e.fts")=>`
     with ranked as (
       select e.id, e.episode_id, e.speaker,
-        ${terms ? "e.fts," : ""}
+        ${terms ? `e.fts,${personal?"e.quote":"null::text as quote"},` : ""}
         ${shortlist}(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
       where ${vector} @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
@@ -631,7 +630,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     )
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
-  const page = terms ? episodePage(t,eligible,terms,{mode,per_episode,single:selected?.length===1},includePriority)
+  const page = terms ? episodePage(eligible,terms,{mode,per_episode,single:selected?.length===1},includePriority)
     : `page as materialized (${eligible})`;
   return {params,prefix,page,block,skip,exact,terms};
 }

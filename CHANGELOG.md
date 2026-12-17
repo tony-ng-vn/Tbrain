@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.147.1
+
+2026-12-17
+
+**Tools**
+
+- Reuse matching passages to rank citations without reading each one again.
+  Grouped personal searches benefit most on large archives.
+  Some short searches take slightly longer.
+
 ## v0.147.0
 
 2026-12-17
