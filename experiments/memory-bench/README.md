@@ -16,6 +16,7 @@ See [local reranking](rerank.md) for the cost and coverage of scoring twenty eli
 See [deeper personal evidence](deeper.md) for coverage at twenty, a rejected trial and warm page costs.
 See [source filtering](source-scope.md) for uncached keyword timings and a local paraphrase missed by global nearest-neighbor search.
 See [repeated neighbors](repeated-neighbors.md) for the effects of many similar passages in one conversation.
+See [counts and timelines](events.md) for the effect of indexing later user messages and reranking event questions.
 
 ## The first measurable gap
 

@@ -211,3 +211,36 @@ test("expanding the user index preserves opening batches and excludes blanks and
   const batches=[...documentBatches([{question_id:"51a45a95",haystack_sessions:[messages]}],true)];
   assert.deepEqual(batches.map(batch=>batch.length),[1,8,1]);
 });
+
+test("paired indexing results distinguish conversation recall from message recall", async ()=>{
+  const { compareIndexing } = await import("../experiments/memory-bench/compare-indexing.mjs");
+  const users = load("users");
+  const before = load("users-control");
+  const opening = load("events");
+  const result = compareIndexing(before,opening,users);
+  const five = result.filter(x=>x.group==="overall" && x.k===5);
+  assert.deepEqual(five.map(r=>[r.before,r.after,r.gains,r.losses]),[
+    [436,437,6,5],[365,361,4,8],[365,375,13,3],[361,367,9,3],
+  ]);
+  assert.deepEqual(result.filter(r=>r.group==="reserved" && r.k===5).map(r=>r.after),[218,178,187,178]);
+  for (const r of result) {
+    assert.equal(r.gains-r.losses,r.after-r.before);
+    assert.ok(r.after<=r.anyAfter && r.anyAfter<=r.n);
+  }
+  const subset = [...users];
+  const i = users.findIndex(r=>r.citations.length>40);
+  for (const change of [
+    r=>r.indexed--,
+    r=>r.episodes.reverse(),
+    r=>r.hybrid.reverse(),
+    r=>r.supporting.pop(),
+    r=>r.citations[1]=r.citations[0],
+    r=>[r.citations[0],r.citations[1]]=[r.citations[1],r.citations[0]],
+    r=>[r.citations[39],r.citations[40]]=[r.citations[40],r.citations[39]],
+  ]) {
+    subset[i]=structuredClone(users[i]);
+    change(subset[i]);
+    assert.throws(()=>compareIndexing(before,opening,subset));
+  }
+  assert.throws(()=>compareIndexing(before,opening,users.slice(1)));
+});
