@@ -36,6 +36,8 @@ See [choosing candidates for reranking](pool.md) for coverage through forty resu
 
 See [recent action reports](actions.md) for the effect of considering past actions below the first five results on personal timeline questions.
 
+See [count ranking](counts.md) for changes to the first five conversations and the remaining gaps against published targets.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

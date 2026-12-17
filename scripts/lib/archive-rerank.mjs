@@ -128,8 +128,8 @@ export function eventQuestion(query,intent) {
 const conversationWeights = {speaker:0.5,similarity:6,event:0.5};
 const messageWeights = {speaker:2,similarity:12,event:0.75};
 
-function topicBonus(row) {
-  return Number.isFinite(row.opening_similarity) ? 12*Math.max(0,row.opening_similarity-0.5) : 0;
+function topicBonus(row,weight=12) {
+  return Number.isFinite(row.opening_similarity) ? weight*Math.max(0,row.opening_similarity-0.5) : 0;
 }
 
 // Keep three five-passage batches intact. Fill the fourth by topic and
@@ -164,10 +164,11 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   }
   const weights = perEpisode===1 ? conversationWeights : messageWeights;
   const ranked = head.map((row,i)=>{
-    if (i===0) return {row,score:Infinity};
+    if (i===0) return {row,score:Infinity,countScore:Infinity};
     const user = row.speaker==="tony" || row.speaker==="user";
     const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
-    let score = logits[i]/4 - Math.log(positions[i]+1) + (preferred ? weights.speaker : 0);
+    let citationBonus = preferred ? weights.speaker : 0;
+    let score = logits[i]/4 - Math.log(positions[i]+1) + citationBonus;
     if (events) {
       if (openings) score += 0.33*openings[i];
       // Conversations about the same event may use different words.
@@ -176,9 +177,12 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       // Reward similarity above the hybrid cutoff. Missing and zero vectors
       // have no usable distance and must never receive a perfect score.
       if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);
-      if (user && pastEvent.test(row.quote.slice(0,700))) score += weights.event;
+      if (user && pastEvent.test(row.quote.slice(0,700))) {
+        score += weights.event;
+        citationBonus += weights.event;
+      }
     }
-    return {row,score};
+    return {row,score,countScore:score-citationBonus+topicBonus(row,8)};
   });
   ranked.sort((a,b)=>b.score-a.score);
   // For relative dates, give recent first-person accounts a second
@@ -189,6 +193,18 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
       if (entry.row.opening && recentAction.test(entry.row.opening)) entry.score += 1.5;
     }
     ranked.push(...rest.sort((a,b)=>b.score-a.score));
+  }
+  // A count may need several related conversations even when their
+  // citations are replies. Keep the selected ten, then favor topic
+  // agreement over speaker and tense when selecting the first five.
+  if (personalEvent && openings && /\b(how many|total)\b/i.test(query) && !/\bago\b/i.test(query)) {
+    const top = ranked.slice(0,PRESERVE);
+    if (top.some(({row})=>topicBonus(row)>0)) {
+      const first = new Set([...top].sort((a,b)=>b.countScore-a.countScore).slice(0,5));
+      // Preserve the previous order within each group of five.
+      top.sort((a,b)=>Number(first.has(b))-Number(first.has(a)));
+      ranked.splice(0,top.length,...top);
+    }
   }
   // Preserve every unscored candidate in its original relative order.
   const selected = new Set(positions);

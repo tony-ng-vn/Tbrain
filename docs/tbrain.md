@@ -398,6 +398,9 @@ For personal counts and timelines, the reader keeps the first 15 candidates for 
 It fills the last five slots from positions 16 through 40 using topic similarity and original rank.
 It also favors user openings that use first-person language.
 This can bring an indirect mention forward or push down a relevant conversation.
+For personal questions with "how many" or "total" and without "ago", the reader can reorder the first ten conversations when their openings show topic agreement.
+Within those ten, [count ranking](../experiments/memory-bench/counts.md) puts more weight on shared topics and sets aside the speaker and tense preferences for the individual citation.
+It keeps the first hit fixed and preserves relative order within the new first five and within the next five.
 Even a short first page can require reading up to 40 candidates before scoring 20.
 For personal questions containing "ago", a user opening such as "I just finished the course" can move a conversation up among the scored results below the first five.
 This [recent action preference](../experiments/memory-bench/actions.md) uses English wording only.
