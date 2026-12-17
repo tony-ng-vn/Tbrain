@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, eventQuestion, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { archiveScope, episodePage, episodeParams, episodeTerms, historyPreference, searchBreadthSql } from "./episode-search.mjs";
+import { candidateDepth, eventQuestion, QUANTITY_DEPTH, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { archiveScope, episodePage, episodeParams, episodeTerms, historyPreference, quantityQuestion, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -434,9 +434,11 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Keep role- and time-constrained searches citation-only.
   const withOpenings = wide && events && !role && !from && !until;
   const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
-  const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
+  const quantity = rerank && quantityQuestion(query,ranking[2],per_episode);
+  const depth = quantity ? QUANTITY_DEPTH : rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
   const distances = reorder && events;
+  const needOpeningFlag = reorder && multiple && (events || quantity==="amount");
   const useOpening = reorder && withOpenings;
   // Save the lookahead at the end of the ranking window too. Two pages
   // of twenty can then share one personal ranking, even with more hits.
@@ -505,7 +507,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     )${useOpening && !warm ? openingContext(t,depth) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
-      ${distances && multiple && !warm ? "e.start_offset=0 as is_opening," : ""}
+      ${needOpeningFlag && !warm ? "e.start_offset=0 as is_opening," : ""}
       ${useOpening && !warm ? openingScores : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,

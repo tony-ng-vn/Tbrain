@@ -360,3 +360,52 @@ test("count asides add at most one citation from each new conversation",async()=
   const ranked=await rerankArchive(rows,"How many pairs do I have?","personal",async(_,texts)=>texts.map((_,i)=>-12*i),5);
   assert.deepEqual(ranked,[0,1,2,5,7,3,4,6].map(i=>rows[i]));
 });
+
+test("personal age questions can use explicit ages from fifty eligible citations",async()=>{
+  const rows=Array.from({length:52},(_,i)=>({
+    episode_id:i,quote:"An unrelated note",speaker:"user",message:{role:"user"},
+  }));
+  rows[5].quote="I was 17 minutes late";
+  rows[6]={...rows[6],quote:"I turned 32",message:null};
+  rows[7]={...rows[7],quote:"I turned 25",message:{role:"assistant"}};
+  rows[8].quote="x".repeat(700)+" at age 26";
+  rows[41].quote="I just turned 32.";
+  rows[43]={...rows[43],episode_id:41,quote:"At age 27"};
+  rows[49].quote="I was a 22-year-old student.";
+  rows[50].quote="I graduated at the age of 21.";
+  const score=async(_,texts)=>{assert.equal(texts.length,20);return texts.map((_,i)=>-12*i);};
+  const query="How old was I when I moved?";
+  const run=(q=query,intent="personal",cap=12)=>rerankArchive(rows,q,intent,score,cap);
+  const expected=rows.with(4,rows[41]).with(41,rows[4]).with(3,rows[49]).with(49,rows[3]);
+  assert.deepEqual(await run(),expected);
+  assert.deepEqual(await run("How much older am I now?", "personal",5),expected);
+  assert.deepEqual(await run("How old is my car?"),rows);
+  assert.deepEqual(await run(query,"discussion"),rows);
+  assert.deepEqual(await run(query,"personal",1),rows);
+  rows[49].quote="I was 19 minutes early";
+  assert.deepEqual(await run(),rows.with(4,rows[41]).with(41,rows[4]));
+  rows[4].quote="I graduated at age 20";
+  assert.deepEqual(await run(),rows.with(3,rows[41]).with(41,rows[3]));
+});
+
+test("spending comparisons swap within a conversation and keep its opening and priced messages",async()=>{
+  const rows=Array.from({length:51},(_,i)=>({
+    episode_id:i,quote:"A follow up",speaker:"tony",kind:"codex_session",is_opening:false,
+  }));
+  rows[2].quote="The original cost was 14 euros";
+  rows[3].is_opening=true;
+  for (const [i,id] of [[5,0],[6,1],[7,2],[8,3],[9,4],[10,12],[48,1],[49,4],[50,4]]) {
+    rows[i]={...rows[i],episode_id:id,quote:"I paid $40.",is_opening:i>9};
+  }
+  rows[49].speaker="assistant";
+  const score=async(_,texts)=>texts.map((_,i)=>-12*i);
+  const run=(q,cap=12)=>rerankArchive(rows,q,"personal",score,cap);
+  const query="How much more did I pay for my ticket?";
+  const expected=rows.with(1,rows[48]).with(48,rows[1]).with(4,rows[9]).with(9,rows[4]);
+  assert.deepEqual(await run(query),expected);
+  assert.deepEqual(await run("Which shop did I spend the most money at?",5),expected);
+  assert.deepEqual(await run("How much did I pay?"),rows);
+  assert.deepEqual(await run("How much money did I pay on my most recent visit?"),rows);
+  assert.deepEqual(await run("How much more time did I spend waiting?"),rows);
+  assert.deepEqual(await run(query,1),rows);
+});

@@ -27,6 +27,7 @@ See [money and timeline questions](history-details.md) for explicit amounts, rel
 See [event comparisons](durations.md) for duration clues and how many questions can fit all required evidence in the first five results.
 See [personal recommendations](preferences.md) for the effect of choosing two citations from up to forty messages and the cost on short pages.
 See [events mentioned in passing](asides.md) for how repeated citations can make room for a new conversation on personal counts.
+See [personal ages and spending](quantities.md) for the effect of considering fifty results and the cost of wider reads.
 
 See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
 

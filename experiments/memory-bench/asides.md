@@ -105,6 +105,7 @@ These timings exclude inference and database work.
 
 Use the [pinned input and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 The first command reconstructs rankings from the [previous results](preferences.md) and the [two zero-based positions](data/asides.jsonl) selected for each changed list.
+Use commit `b9624c9` for the live commands below and [the age and spending comparison](quantities.md#reproduce) for the current reader.
 The last command checks every field of all four replays against those rankings, including unchanged questions.
 The comparator checks that each new citation starts a previously absent conversation and that the first citation for each original conversation remains.
 

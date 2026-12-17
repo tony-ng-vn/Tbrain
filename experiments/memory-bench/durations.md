@@ -91,7 +91,7 @@ It measures only the ranking function and excludes model inference and database 
 Use the [pinned input and loopback database](README.md#how-to-run-it) and [local reranking setup](deep-messages.md#method-and-limitations).
 The first command checks stored results offline.
 Run the remaining commands at commit `1c097cc` to compare all four configurations against the reconstructed rankings.
-Use [the count comparison](asides.md#reproduce) to verify the current order.
+Use [the age and spending comparison](quantities.md#reproduce) to verify the current order.
 
 ```sh
 node experiments/memory-bench/compare-durations.mjs
