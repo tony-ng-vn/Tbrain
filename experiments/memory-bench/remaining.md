@@ -8,6 +8,9 @@ These appear separately under `before` and `after`.
 A neighbor does not need to match the question.
 An empty search still returns nothing.
 
+The [current comparison](message-ties.md) uses the v0.130.0 message order.
+Use commit 385325a for the v0.129.0 results below.
+
 ## Coverage and cost
 
 On 2026-12-17 the [publisher's report](https://github.com/Markgatcha/memos/blob/a2e30a68004fa5746297387bbee82e3f1966f558/docs/artifacts/convomem-525-retrieval.json) still matched the pinned SHA-256 on the publisher's main branch.
