@@ -257,3 +257,20 @@ See [Checking search indexing](agents/search-indexing.md) for exact-source fallb
 Each response still returns at most 20 hits.
 Keep the same query and filters on later pages.
 Concurrent captures can change search order, so pagination is not a fixed snapshot of the archive.
+
+## One Tbrain connection
+
+Use `scripts/tbrain-mcp.mjs` for local stdio.
+It shares one PostgreSQL pool and one recall model across the archive and approved memory tools.
+The default catalog stays compatible with archive clients.
+The launching client can set `TBRAIN_MEMORY_ACCESS=read` to add list_reminders and read_write_receipt.
+Only `TBRAIN_MEMORY_ACCESS=write` also registers remember and mark_complete.
+Set this in the trusted client's process environment, outside the shared database file.
+An explicit user instruction and the user's exact words are still required for every approved write.
+Use a fresh request_id for a fresh instruction and reuse it only for identical retries.
+
+Archive capture remains independent.
+It requires `TBRAIN_ALLOW_CAPTURE=1` and a configured source in `TBRAIN_ALLOWED_SOURCE_IDS`.
+Archive evidence does not become an approved memory.
+Do not grant memory write access to clients that only need archive capture.
+Keep the legacy launcher during transition and verify discovery, read-only denial, receipts and restart on a disposable installation before retiring a client registration.

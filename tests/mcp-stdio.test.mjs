@@ -62,3 +62,31 @@ test("approved memory survives a stdio restart, conflict, edits and completion",
   assert.deepEqual(saved, { id: dump.edges[0].id, ...edge, why });
   for (const key of Object.keys(saved)) assert.equal(dump.edges[0][key], saved[key]);
 });
+
+test("one Tbrain connection keeps memory approval independent of archive permissions", async t => {
+  const { start, cli } = await sandbox(t);
+  const raw = "Remember this exact synthetic reminder by July 8 2099.";
+  const args = { raw, request_id: randomUUID() };
+  const read = await start("tbrain-mcp", { TBRAIN_MEMORY_ACCESS: "read" });
+  const names = (await read.list()).map(tool => tool.name);
+  assert.ok(names.includes("search_archive") && names.includes("list_reminders"));
+  for (const name of ["remember", "mark_complete", "archive_day"]) assert.ok(!names.includes(name));
+  await read.call("remember", args, true);
+  await read.call("mark_complete", { node_ids: [randomUUID()], raw: "Mark complete." }, true);
+  assert.deepEqual(cli("dump").nodes, []);
+  const write = await start("tbrain-mcp", { TBRAIN_MEMORY_ACCESS: "write" });
+  const catalog = (await write.list()).map(t => t.name);
+  assert.equal(new Set(catalog).size, catalog.length);
+  assert.ok(catalog.includes("mark_complete") && !catalog.includes("archive_day"));
+  await write.call("remember", { ...args, raw: "Possibly this." }, /explicit remember/);
+  const node = await write.call("remember", args);
+  assert.equal((await read.call("get_node", { id: node.id })).raw, raw);
+  const receipt = await read.call("read_write_receipt", { request_id: args.request_id });
+  assert.equal(receipt.id, node.id);
+  await write.close();
+  const reopened = await start("tbrain-mcp", { TBRAIN_MEMORY_ACCESS: "write" });
+  assert.equal((await reopened.call("remember", args)).replayed, true);
+  const marked = await reopened.call("mark_complete", { node_ids: [node.id], raw: "Mark this complete.", request_id: randomUUID() });
+  assert.equal(marked.events.length, 1);
+  assert.equal(cli("dump").nodes.length, 1);
+});

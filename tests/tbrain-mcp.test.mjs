@@ -69,6 +69,10 @@ test("safe errors preserve failure classes while hiding private details", async 
 });
 
 test("runtime capture requires opt-in and valid source IDs before database access", async t => {
+  assert.throws(() => tbrainRuntimeConfig({ TBRAIN_MEMORY_ACCESS: "admin" }), /Invalid Tbrain memory/);
+  assert.equal(productionTbrainServices(config).remember, undefined);
+  assert.equal(productionTbrainServices({ memory: "read" }).markComplete, undefined);
+  assert.equal(productionTbrainServices({ memory: "write" }).remember instanceof Function, true);
   assert.deepEqual(tbrainRuntimeConfig({}), { allowCapture: false, allowedSourceIds: [] });
   assert.equal(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "true" }).allowCapture, false);
   assert.deepEqual(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: ` ${source},${source} ` }), config);
