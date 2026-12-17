@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.128.1
+
+2026-12-17
+
+**API**
+
+- Following a message or episode search with another page can reuse ranked IDs while the database snapshot stays the same.
+  The first page can take slightly longer, and each request still reads the original passages.
+
 ## v0.128.0
 
 2026-12-17
