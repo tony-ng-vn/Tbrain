@@ -1278,6 +1278,20 @@ test("deep blend changes only a complete permutation of ranks six through twenty
   }
 });
 
+test("MemORAI keeps QA, session and turn recall separate across backbone sizes",()=>{
+  const rows=load("memorai");
+  assert.equal(new Set(rows.map(r=>r.group+"/"+r.name)).size,64);
+  assert.equal(rows.length,64);
+  assert.equal(rows.flatMap(r=>Object.values(r.scores)).length,312);
+  const targets=goals().filter(r=>r.group.startsWith("MemORAI "));
+  assert.equal(targets.length,26);
+  const goal=(group,key)=>targets.find(r=>r.group==="MemORAI "+group && r.metric===key).goal;
+  assert.equal(goal("LoCoMo-10 sessions","recall10"),96.14);
+  assert.equal(goal("LoCoMo-10 turns","recall10"),87.065);
+  assert.equal(goal("LongMemEval-S sessions","recall10"),99.27);
+  assert.equal(goal("LoCoMo-10 QA","gpt4oJudge"),80.11);
+});
+
 test("MemPalace counts match the published totals before restricting the evidence labels",async()=>{
   const {palaceCounts}=await import("../experiments/memory-bench/compare-depth.mjs");
   const data=load("mempalace-support");

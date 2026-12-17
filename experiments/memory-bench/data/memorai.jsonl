@@ -1,0 +1,64 @@
+{"group":"MemORAI LongMemEval-S QA","name":"Full History","scores":{"gpt4oJudge":50.6,"f1":11.48,"bleu":1.4,"rouge1":12.1,"rouge2":5.47,"rougeL":10.85,"bertScore":83.07}}
+{"group":"MemORAI LongMemEval-S QA","name":"BM25","scores":{"gpt4oJudge":42.0,"f1":14.19,"bleu":4.3,"rouge1":22.08,"rouge2":11.1,"rougeL":21.37,"bertScore":86.53}}
+{"group":"MemORAI LongMemEval-S QA","name":"BGE-M3","scores":{"gpt4oJudge":47.6,"f1":12.3,"bleu":3.82,"rouge1":19.19,"rouge2":8.8,"rougeL":18.56,"bertScore":86.14}}
+{"group":"MemORAI LongMemEval-S QA","name":"MPNet","scores":{"gpt4oJudge":41.2,"f1":16.06,"bleu":5.9,"rouge1":24.92,"rouge2":12.53,"rougeL":24.2,"bertScore":87.12}}
+{"group":"MemORAI LongMemEval-S QA","name":"Contriever","scores":{"gpt4oJudge":41.0,"f1":23.94,"bleu":9.25,"rouge1":32.1,"rouge2":15.5,"rougeL":30.63,"bertScore":88.4}}
+{"group":"MemORAI LongMemEval-S QA","name":"LLM-RSum","scores":{"gpt4oJudge":35.4,"f1":12.29,"bleu":2.09,"rouge1":13.01,"rouge2":5.55,"rougeL":11.52,"bertScore":83.6}}
+{"group":"MemORAI LongMemEval-S QA","name":"MPC","scores":{"gpt4oJudge":53.8,"f1":13.6,"bleu":1.74,"rouge1":14.27,"rouge2":6.49,"rougeL":12.95,"bertScore":83.49}}
+{"group":"MemORAI LongMemEval-S QA","name":"SeCom","scores":{"gpt4oJudge":45.69,"f1":29.13,"bleu":11.53,"rouge1":36.91,"rouge2":20.1,"rougeL":35.83,"bertScore":89.22}}
+{"group":"MemORAI LongMemEval-S QA","name":"HippoRAG 2","scores":{"gpt4oJudge":57.6,"f1":14.73,"bleu":2.15,"rouge1":15.3,"rouge2":7.36,"rougeL":13.83,"bertScore":83.86}}
+{"group":"MemORAI LongMemEval-S QA","name":"RAPTOR","scores":{"gpt4oJudge":32.2,"f1":12.08,"bleu":1.9,"rouge1":12.73,"rouge2":5.82,"rougeL":11.25,"bertScore":83.5}}
+{"group":"MemORAI LongMemEval-S QA","name":"MemGAS","scores":{"gpt4oJudge":60.2,"f1":20.38,"bleu":4.22,"rouge1":21.05,"rouge2":10.47,"rougeL":19.47,"bertScore":85.21}}
+{"group":"MemORAI LongMemEval-S QA","name":"LightRAG","scores":{"gpt4oJudge":56.21,"f1":2.17,"bleu":0.43,"rouge1":3.06,"rouge2":1.18,"rougeL":2.57,"bertScore":79.63}}
+{"group":"MemORAI LongMemEval-S QA","name":"MemTree","scores":{"gpt4oJudge":21.8,"f1":8.57,"bleu":2.27,"rouge1":12.02,"rouge2":4.38,"rougeL":10.44,"bertScore":83.49}}
+{"group":"MemORAI LongMemEval-S QA","name":"MemORAI gpt-oss-20B","scores":{"gpt4oJudge":75.55,"f1":45.99,"bleu":11.54,"rouge1":50.63,"rouge2":25.25,"rougeL":50.02,"bertScore":90.37}}
+{"group":"MemORAI LoCoMo-10 QA","name":"Full History","scores":{"gpt4oJudge":33.43,"f1":12.23,"bleu":1.84,"rouge1":12.7,"rouge2":5.66,"rougeL":11.73,"bertScore":84.07}}
+{"group":"MemORAI LoCoMo-10 QA","name":"BM25","scores":{"gpt4oJudge":28.05,"f1":14.19,"bleu":4.3,"rouge1":22.08,"rouge2":11.1,"rougeL":21.36,"bertScore":86.53}}
+{"group":"MemORAI LoCoMo-10 QA","name":"BGE-M3","scores":{"gpt4oJudge":28.8,"f1":12.3,"bleu":3.82,"rouge1":19.19,"rouge2":8.8,"rougeL":18.56,"bertScore":86.14}}
+{"group":"MemORAI LoCoMo-10 QA","name":"MPNet","scores":{"gpt4oJudge":32.93,"f1":16.05,"bleu":5.9,"rouge1":24.92,"rouge2":15.29,"rougeL":24.19,"bertScore":87.12}}
+{"group":"MemORAI LoCoMo-10 QA","name":"Contriever","scores":{"gpt4oJudge":32.15,"f1":14.64,"bleu":5.03,"rouge1":22.94,"rouge2":11.12,"rougeL":22.29,"bertScore":86.77}}
+{"group":"MemORAI LoCoMo-10 QA","name":"LLM-RSum","scores":{"gpt4oJudge":22.56,"f1":9.14,"bleu":0.99,"rouge1":9.82,"rouge2":3.38,"rougeL":8.98,"bertScore":83.45}}
+{"group":"MemORAI LoCoMo-10 QA","name":"MPC","scores":{"gpt4oJudge":40.38,"f1":14.81,"bleu":1.99,"rouge1":15.1,"rouge2":6.83,"rougeL":14.13,"bertScore":84.43}}
+{"group":"MemORAI LoCoMo-10 QA","name":"SeCom","scores":{"gpt4oJudge":43.81,"f1":21.33,"bleu":8.83,"rouge1":34.09,"rouge2":18.54,"rougeL":33.02,"bertScore":88.42}}
+{"group":"MemORAI LoCoMo-10 QA","name":"HippoRAG 2","scores":{"gpt4oJudge":45.62,"f1":16.66,"bleu":2.91,"rouge1":17.01,"rouge2":8.27,"rougeL":15.93,"bertScore":84.88}}
+{"group":"MemORAI LoCoMo-10 QA","name":"RAPTOR","scores":{"gpt4oJudge":31.72,"f1":14.55,"bleu":2.88,"rouge1":15.09,"rouge2":7.49,"rougeL":14.18,"bertScore":84.48}}
+{"group":"MemORAI LoCoMo-10 QA","name":"MemGAS","scores":{"gpt4oJudge":41.07,"f1":17.66,"bleu":3.61,"rouge1":18.0,"rouge2":8.93,"rougeL":16.99,"bertScore":85.13}}
+{"group":"MemORAI LoCoMo-10 QA","name":"LightRAG","scores":{"gpt4oJudge":48.8,"f1":1.28,"bleu":0.18,"rouge1":1.72,"rouge2":0.65,"rougeL":1.58,"bertScore":79.23}}
+{"group":"MemORAI LoCoMo-10 QA","name":"Amem","scores":{"gpt4oJudge":35.25,"f1":15.19,"bleu":5.61,"rouge1":23.84,"rouge2":11.84,"rougeL":23.01,"bertScore":87.02}}
+{"group":"MemORAI LoCoMo-10 QA","name":"Mem0","scores":{"gpt4oJudge":20.09,"f1":2.23,"bleu":0.21,"rouge1":2.48,"rouge2":2.51,"rougeL":2.34,"bertScore":83.8}}
+{"group":"MemORAI LoCoMo-10 QA","name":"MemTree","scores":{"gpt4oJudge":29.44,"f1":9.57,"bleu":1.67,"rouge1":14.01,"rouge2":5.06,"rougeL":12.91,"bertScore":84.41}}
+{"group":"MemORAI LoCoMo-10 QA","name":"MemORAI gpt-oss-20B","scores":{"gpt4oJudge":60.22,"f1":56.71,"bleu":33.0,"rouge1":57.9,"rouge2":42.57,"rougeL":56.58,"bertScore":91.71}}
+{"group":"MemORAI LongMemEval-S sessions","name":"MPNet","scores":{"recall3":66.17,"recall5":76.38,"recall10":85.11}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MPNet","scores":{"recall3":45.92,"recall5":53.98,"recall10":68.58}}
+{"group":"MemORAI LongMemEval-S sessions","name":"Contriever","scores":{"recall3":71.06,"recall5":81.28,"recall10":90.0}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"Contriever","scores":{"recall3":49.9,"recall5":58.26,"recall10":71.8}}
+{"group":"MemORAI LongMemEval-S sessions","name":"LLM-RSum","scores":{"recall3":67.23,"recall5":79.79,"recall10":87.66}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"LLM-RSum","scores":{"recall3":47.23,"recall5":59.01,"recall10":74.97}}
+{"group":"MemORAI LongMemEval-S sessions","name":"MPC","scores":{"recall3":60.0,"recall5":68.09,"recall10":80.0}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MPC","scores":{"recall3":49.5,"recall5":57.45,"recall10":71.85}}
+{"group":"MemORAI LongMemEval-S sessions","name":"SeCom","scores":{"recall3":71.06,"recall5":80.43,"recall10":89.15}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"SeCom","scores":{"recall3":53.86,"recall5":62.01,"recall10":73.44}}
+{"group":"MemORAI LongMemEval-S sessions","name":"HippoRAG 2","scores":{"recall3":75.53,"recall5":84.68,"recall10":91.28}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"HippoRAG 2","scores":{"recall3":56.6,"recall5":65.06,"recall10":78.05}}
+{"group":"MemORAI LongMemEval-S sessions","name":"MemGAS","scores":{"recall3":78.51,"recall5":88.94,"recall10":94.47}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MemGAS","scores":{"recall3":57.3,"recall5":67.32,"recall10":81.82}}
+{"group":"MemORAI LongMemEval-S sessions","name":"MemORAI gpt-oss-20B","scores":{"recall3":90.17,"recall5":94.56,"recall10":98.54}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MemORAI gpt-oss-20B","scores":{"recall3":72.05,"recall5":81.63,"recall10":92.03}}
+{"group":"MemORAI LongMemEval-S turns","name":"MPNet","scores":{"recall3":48.25,"recall5":57.58,"recall10":70.53}}
+{"group":"MemORAI LoCoMo-10 turns","name":"MPNet","scores":{"recall3":25.36,"recall5":32.4,"recall10":43.15}}
+{"group":"MemORAI LongMemEval-S turns","name":"Contriever","scores":{"recall3":45.07,"recall5":57.02,"recall10":69.4}}
+{"group":"MemORAI LoCoMo-10 turns","name":"Contriever","scores":{"recall3":24.36,"recall5":30.3,"recall10":37.75}}
+{"group":"MemORAI LongMemEval-S turns","name":"BGE-M3","scores":{"recall3":67.97,"recall5":79.36,"recall10":88.14}}
+{"group":"MemORAI LoCoMo-10 turns","name":"BGE-M3","scores":{"recall3":18.03,"recall5":22.63,"recall10":29.52}}
+{"group":"MemORAI LongMemEval-S turns","name":"BM25","scores":{"recall3":56.72,"recall5":64.68,"recall10":73.69}}
+{"group":"MemORAI LoCoMo-10 turns","name":"BM25","scores":{"recall3":26.05,"recall5":32.1,"recall10":39.21}}
+{"group":"MemORAI LongMemEval-S turns","name":"HippoRAG 2","scores":{"recall3":27.8,"recall5":38.85,"recall10":53.9}}
+{"group":"MemORAI LoCoMo-10 turns","name":"HippoRAG 2","scores":{"recall3":42.43,"recall5":52.49,"recall10":61.81}}
+{"group":"MemORAI LongMemEval-S turns","name":"LightRAG","scores":{"recall3":13.41,"recall5":23.86,"recall10":48.66}}
+{"group":"MemORAI LoCoMo-10 turns","name":"LightRAG","scores":{"recall3":8.33,"recall5":13.9,"recall10":26.03}}
+{"group":"MemORAI LongMemEval-S turns","name":"MemORAI gpt-oss-20B","scores":{"recall3":71.13,"recall5":82.64,"recall10":91.63}}
+{"group":"MemORAI LoCoMo-10 turns","name":"MemORAI gpt-oss-20B","scores":{"recall3":42.63,"recall5":51.97,"recall10":64.68}}
+{"group":"MemORAI LoCoMo-10 turns","name":"MemORAI Qwen3-8B","scores":{"recall3":41.0,"recall5":52.22,"recall10":63.51}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MemORAI Qwen3-8B","scores":{"recall3":64.83,"recall5":75.18,"recall10":87.08}}
+{"group":"MemORAI LoCoMo-10 turns","name":"MemORAI Qwen3-30B-A3B","scores":{"recall3":55.34,"recall5":64.12,"recall10":74.13}}
+{"group":"MemORAI LoCoMo-10 sessions","name":"MemORAI Qwen3-30B-A3B","scores":{"recall3":77.55,"recall5":84.81,"recall10":92.28}}
