@@ -26,7 +26,9 @@ for (const script of ["fuzzy-brain-mcp.mjs", "tbrain-mcp.mjs"]) {
       assert.ok(Object.values(timing).every(value => Number.isFinite(value) && value >= 0));
     } else assert.equal(timing, undefined);
     const status = parse(statusReply);
-    assert.equal(status.state, "ready");
+    const { state, failed_events, unconfirmed_events } = status;
+    assert.deepEqual({ state, failed_events, unconfirmed_events },
+      { state: "ready", failed_events: 0, unconfirmed_events: 0 });
     assert.equal(status.content, "metadata_only");
     assert.deepEqual(status.trace, statusReply._meta["tbrain/trace"]);
     const rejected = await client.callTool({ name: "recall", arguments: {} });
