@@ -540,7 +540,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   if (cold) {
     const version = rows[0]?.ranking_stamp;
     if (brief && reorder) {
-      ({rows,firstPageSize}=briefPassages(rows,query));
+      ({rows,firstPageSize}=briefPassages(rows,query,ranking[2]));
     } else if (reorder) {
       try {
         rows = await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
