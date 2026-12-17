@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { schemaTables, makeClient } from "./brain.mjs";
 import { disposeEmbeddingModel, embedQueryCached, NODE_EMBEDDING_CONFIG } from "./lib/embeddings.mjs";
+import { STORY_PROFILE, storyPassagesEnabled } from "./lib/story-passages.mjs";
 import { retrievalDefaults as cfg } from "./lib/retrieval/config.mjs";
 import { STOPWORDS, tokenize, stem } from "./lib/retrieval/text.mjs";
 import { parseQueryFeatures, laneWeights } from "./lib/retrieval/features.mjs";
@@ -341,6 +342,31 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
       (${select} and (select count(*) from nearest) < ${LANE_LIMIT}
         order by (${orderBy}) + 0, ${a}.id limit ${LANE_LIMIT})`;
   }
+  if (mode === "vector" && !isEvidence && ctx.storyPassages) {
+    // Keep the indexed head search. Compare only approved readable windows
+    // under the same date/profile predicates and take one vote per node.
+    sql = `with heads as (${sql}), passages as (
+      select ${payload}, best.score as lane_score, best.score as sim,
+        ${rareExpr} as rare_hit, false as exact_title, best.bounds as story_range
+      ${from}
+      cross join lateral (
+        select 1 - (w.embedding <=> ${vecParam}::vector) as score,
+          array[lower(w.span), upper(w.span)] as bounds
+        from unnest(n.story_embeddings, n.story_offsets) w(embedding, span)
+        where w.embedding is not null and w.span is not null
+        order by score desc, lower(w.span) limit 1
+      ) best
+      where ${where}${dateClause} and n.story_profile = ${p.bind(STORY_PROFILE)}
+        and n.story_revision = n.reading_revision and best.score >= ${SIM_STRONG}
+      order by best.score desc, n.id limit ${LANE_LIMIT}
+    ), candidates as (
+      select *, null::integer[] as story_range from heads
+      union all select * from passages
+    )
+    select * from (
+      select distinct on (id) * from candidates order by id, lane_score desc, story_range nulls first
+    ) winners order by lane_score desc, id limit ${LANE_LIMIT}`;
+  }
   return { sql, values: p.values };
 }
 
@@ -413,6 +439,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   const edgeNulls = `null::uuid as source, null::uuid as target, null::text as why,
        null::text as source_title, null::text as target_title`;
 
+  const noRange = ctx.storyPassages ? ", null::integer[] as story_range" : "";
   const ctes = [];
   const arms = [];
   laneJobs.forEach(({ mode, layer }, i) => {
@@ -429,14 +456,14 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
        c.source_occurred_at, c.source_occurred_until,
        ${nodeNulls},
        ${edgeNulls},
-       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title
+       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title${noRange}
      from ${cte} c`);
     } else {
       arms.push(`select '${mode}:node' as lane, c.id,
        ${quoteNulls}, c.occurred_at, ${provNulls},
        c.type, c.title, ${passage("body")}, c.created_at,
        ${edgeNulls},
-       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title
+       c.lane_score::float8 as lane_score, c.sim::float8 as sim, c.rare_hit, c.exact_title${ctx.storyPassages && mode === "vector" ? ", c.story_range" : noRange}
      from ${cte} c`);
     }
   });
@@ -449,7 +476,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
        ${quoteNulls}, null::timestamptz as occurred_at, ${provNulls},
        ${nodeNulls},
        c.source, c.target, c.why, c.source_title, c.target_title,
-       c.lane_score::float8 as lane_score, null::float8 as sim, false as rare_hit, false as exact_title
+       c.lane_score::float8 as lane_score, null::float8 as sim, false as rare_hit, false as exact_title${noRange}
      from ${cte} c`);
   }
 
@@ -465,7 +492,7 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
        ${quoteNulls}, n.created_at as occurred_at, ${provNulls},
        n.type, n.title, n.body, n.created_at,
        ${edgeNulls},
-       0::float8 as lane_score, ${simExpr}::float8 as sim, ${rareExpr} as rare_hit, false as exact_title
+       0::float8 as lane_score, ${simExpr}::float8 as sim, ${rareExpr} as rare_hit, false as exact_title${noRange}
      from ${tables.nodes} n
      where n.id in (${endpoints})${dateFilterSql("n.created_at", fctx, p)}`);
   }
@@ -516,6 +543,7 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     rareQuery,
     span,
     scope, explicitDates, archiveRoles,
+    storyPassages: !!queryVec && scope.layer !== "evidence" && storyPassagesEnabled(),
   };
 
   // A lane weighted zero contributes nothing to the fused score, so running it
@@ -582,8 +610,10 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
     laneWeightsByName[laneName] = weights[mode];
     laneResults[laneName] = denseRanks(rows, (r) => r.lane_score).map(({ row, rank }) => {
       const key = candidateKey(layer, row.id);
-      // A rank-only vector must never overwrite the matching text row.
-      if (mode !== "vector" || row.lane_score >= SIM_STRONG) rowByKey.set(key, row);
+      // Keep a matching story excerpt over a later trigram row and never
+      // let a rank-only vector overwrite a matching text row.
+      if ((mode !== "vector" || row.lane_score >= SIM_STRONG) &&
+          (!ctx.storyPassages || !rowByKey.get(key)?.story_range)) rowByKey.set(key, row);
       const f = flagsFor(key);
       if (mode === "and") f.strongLex = true;
       if (row.exact_title === true) f.exactTitle = true;
@@ -957,16 +987,18 @@ function toJsonHit(c, question) {
   const match_strength = isStrongHit(c) ? "strong" : "partial";
   if (c.layer === "node") {
     const fullBody = c.row.body ?? "";
-    let end = Math.min(fullBody.length, 700);
+    const [start, stop] = c.row.story_range ?? [0, 700];
+    let end = Math.min(fullBody.length, stop, start + 700);
     if (end < fullBody.length && /[\uD800-\uDBFF]/.test(fullBody[end - 1]) && /[\uDC00-\uDFFF]/.test(fullBody[end])) end--;
     return {
       layer: "node",
       node_id: c.row.id,
       type: c.row.type,
       title: c.row.title,
-      body: fullBody.slice(0, end),
+      body: fullBody.slice(start, end),
+      ...(c.row.story_range ? { body_offset: start } : {}),
       body_length: fullBody.length,
-      body_truncated: end < fullBody.length,
+      body_truncated: start > 0 || end < fullBody.length,
       read: { tool: "get_node", arguments: { id: c.row.id } },
       created_at: c.row.created_at,
       score,
@@ -1047,6 +1079,7 @@ function formatHuman(result) {
         lines.push(`  surfaced through ${h.via_edge.from_title}`);
         lines.push(`    why  ${h.via_edge.why}`);
       }
+      if (h.body_offset !== undefined) lines.push(`  excerpt at readable offset ${h.body_offset} of ${h.body_length}`);
       lines.push(`  readable: ${clip(h.body, 300)}`);
       for (const e of h.edges) {
         lines.push(`  edge: ${e.source_title} -> ${e.target_title}`);

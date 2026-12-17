@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import os, { tmpdir } from "node:os";
 import { schemaTables, makeClient } from "./brain.mjs";
 import { disposeEmbeddingModel, embedDocuments, NODE_EMBEDDING_CONFIG, WEIGHTS_DTYPE } from "./lib/embeddings.mjs";
+import { STORY_PROFILE, embedStory, pendingStory, storyPassagesEnabled } from "./lib/story-passages.mjs";
 import { acquireProcessLock } from "./lib/process-lock.mjs";
 import { parseIndexScope, resolveIndexScope } from "./lib/index-status.mjs";
 import { runTracedCli, recordTraceInput } from "./lib/operation-cli.mjs";
@@ -129,10 +130,31 @@ export async function runEmbeddingSweep(client, { schema = "public", scope = {},
   if (!selected && limit !== null && nodes === nodeShare && unused > 0) {
     nodes += await sweepTable(client, { ...nodeOptions, limit: unused });
   }
-  return { evidence, nodes, ...(maxDurationMs === null ? {} : { time_limit_reached: timeLimitReached }) };
+  // Base vectors keep priority. A story consumes one remaining row slot
+  // and commits all its offsets and vectors together under the same guard.
+  const extra = {};
+  if (!selected && storyPassagesEnabled()) {
+    extra.passages = await sweepTable(client, {
+      label: "story passages", limit: remainingLimit(limit, nodes + evidence), shouldStop,
+      selectSql: `select id, body, reading_revision, story_profile from ${tables.nodes}
+        where embedding is not null and embedding_config=$2 and ${pendingStory("$3")}
+        order by created_at desc,id limit $1`,
+      selectValues: [NODE_EMBEDDING_CONFIG, STORY_PROFILE],
+      updateSql: `update ${tables.nodes} t set story_embeddings = v.vec::vector(768)[],
+        story_offsets = v.offsets::int4range[], story_revision = v.revision, story_profile = $6
+        from unnest($1::uuid[], $2::text[], $3::bigint[], $4::text[], $5::text[]) v(id, vec, revision, profile, offsets)
+        where t.id = v.id and t.reading_revision = v.revision and t.story_profile is not distinct from v.profile
+          and t.embedding is not null and t.embedding_config = $7 and ${pendingStory("$6")}`,
+      writeGuard: (rows, sets) => [rows.map(r => r.reading_revision), rows.map(r => r.story_profile),
+        sets.map(set => `{${set.map(w => `"[${w.start},${w.end})"`)}}`), STORY_PROFILE, NODE_EMBEDDING_CONFIG],
+      toText: row => row.body, embed: async ([body]) => [await embedStory(body, embed)],
+      serialize: set => `{${set.map(w => `"${vectorLiteral(w.vector)}"`)}}`,
+    });
+  }
+  return { evidence, nodes, ...extra, ...(maxDurationMs === null ? {} : { time_limit_reached: timeLimitReached }) };
 }
 
-export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, writeGuard, toText, limit, batchEnd = (_, start) => start + 1, embed = embedDocuments, shouldStop = () => false }) {
+export async function sweepTable(client, { label, selectSql, selectValues = [], updateSql, writeGuard, serialize = vectorLiteral, toText, limit, batchEnd = (_, start) => start + 1, embed = embedDocuments, shouldStop = () => false }) {
   let filled = 0;
   let stalledPages = 0;
   for (;;) {
@@ -152,9 +174,10 @@ export async function sweepTable(client, { label, selectSql, selectValues = [], 
     const flush = async () => {
       const completed = rows.slice(committed, pageVectors.length);
       if (!completed.length) return true;
+      const sets = pageVectors.slice(committed);
       const res = await client.query(updateSql, [
-        completed.map(r => r.id), pageVectors.slice(committed).map(vectorLiteral),
-        ...(writeGuard ? writeGuard(completed) : []),
+        completed.map(r => r.id), sets.map(serialize),
+        ...(writeGuard ? writeGuard(completed, sets) : []),
       ]);
       filled += res.rowCount;
       committed = pageVectors.length;
@@ -231,6 +254,7 @@ async function main() {
         `embed-sweep summary (${schema})`,
         `  evidence filled ${filled.evidence}`,
         `  nodes    filled ${filled.nodes}`,
+        ...(filled.passages === undefined ? [] : [`  stories  filled ${filled.passages}`]),
         `  wall     ${seconds}s`,
         ...(filled.time_limit_reached ? ["  Time allowance reached; completed vectors are saved."] : []),
       ].join("\n"),

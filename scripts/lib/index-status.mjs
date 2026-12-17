@@ -1,4 +1,5 @@
 import { NODE_EMBEDDING_CONFIG } from "./embeddings.mjs";
+import { STORY_PROFILE, pendingStory, storyPassagesEnabled } from "./story-passages.mjs";
 import { z } from "zod";
 import { schemaTables } from "../brain.mjs";
 
@@ -46,13 +47,18 @@ export async function indexStatus(client, schema, input = {}) {
   const selected = Boolean(scope.source_id || scope.receipt_id);
   const filter = episodeId ? " where v.episode_id=$1" : scope.source_id ? " where e.source_id=$1" : "";
   const params = [selected ? episodeId ?? scope.source_id : NODE_EMBEDDING_CONFIG];
+  let pendingNode = "embedding is null or embedding_config is distinct from $1";
+  if (!selected && storyPassagesEnabled()) {
+    params.push(STORY_PROFILE);
+    pendingNode += ` or ${pendingStory("$2")}`;
+  }
   const count = "count(*)::int as total, count(embedding)::int as indexed, count(*) filter (where embedding is null)::int as pending";
   // Read both counts in one statement so a concurrent sweep cannot split the snapshot.
   const result = await client.query(`select 'evidence' as layer, ${count}
     from ${tables.evidence} v join ${tables.episodes} e on e.id=v.episode_id${filter}
     ${selected ? "" : `union all select 'nodes', count(*)::int,
-      count(*) filter (where embedding is not null and embedding_config=$1)::int,
-      count(*) filter (where embedding is null or embedding_config is distinct from $1)::int from ${tables.nodes}`}`, params);
+      count(*) filter (where not (${pendingNode}))::int,
+      count(*) filter (where ${pendingNode})::int from ${tables.nodes}`}`, params);
   const counts = layer => {
     const row = result.rows.find(row => row.layer === layer);
     return row ? { total: row.total, indexed: row.indexed, pending: row.pending } : null;
