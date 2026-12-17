@@ -3,7 +3,7 @@ export type BrainNode = {
   type: string;
   title: string;
   body: string;
-  // Snapshots carry a body preview and revision. Saved and full nodes have raw.
+  // Truncated stories carry a body preview and revision. Full nodes have raw.
   raw?: string;
   revision?: string;
   created_at: string;
@@ -18,7 +18,7 @@ export type BrainEdge = {
   target: string | BrainNode;
   why: string;
   // Only truncated reasons need these fields.
-  revision?: string | null;
-  conflict?: boolean | null;
+  revision?: string;
+  conflict?: boolean;
   created_at: string;
 };

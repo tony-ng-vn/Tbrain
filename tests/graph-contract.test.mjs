@@ -123,3 +123,20 @@ test("preview pages retain late contradictions while long reasons load separatel
   assert.equal(updated.why, why);
   assert.notEqual(updated.revision, revision);
 });
+
+test("a small graph needs no detail request for already visible text or complete reasons", async t => {
+  const { client, close } = await createTbrainTestDatabase();
+  t.after(close);
+  await client.query("set search_path to brain_dev, public");
+  const { rows: [{ id }] } = await client.query(
+    "insert into nodes(type,title,raw,body) values('note','A','  exact  ','  exact  ') returning id");
+  await client.query("insert into edges(source,target,why) values($1,$1,'A short reason')", [id]);
+  const snapshot = JSON.parse(await readGraph(client, true));
+  assert.deepEqual(snapshot.edges, JSON.parse(await readGraph(client)).edges);
+  assert.equal(snapshot.nodes[0].raw, "  exact  ");
+  assert.equal(snapshot.nodes[0].revision, undefined);
+  await client.query("update nodes set body='exact' where id=$1", [id]);
+  const revised = JSON.parse(await readGraph(client, true)).nodes[0];
+  assert.equal(revised.raw, undefined);
+  assert.ok(revised.revision);
+});

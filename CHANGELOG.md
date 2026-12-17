@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.65.3
+
+2026-12-16
+
+**Map**
+
+- Keep small complete graph records inline and fetch long details on demand.
+
 ## v0.65.2
 
 2026-12-16

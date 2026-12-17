@@ -192,3 +192,17 @@ test("changed hidden reasons invalidate an edge page and reject stale requests",
   assert.equal(row.why, "full reason");
   await assert.rejects(fetchGraphDetail("edge", "a", "two", signal, response));
 });
+
+test("complete short rows and versioned previews can coexist in one response", async () => {
+  let requests = 0;
+  const graph = await fetchGraphData(async () => {
+    requests++;
+    return Response.json({
+      nodes: [{ id: "first", raw: "same", body: "same" }, { id: "second", body: "preview", revision: "v" }],
+      edges: [{ id: "edge", why: "short" }],
+    }, { headers: { "X-Tbrain-View": "preview" } });
+  });
+  assert.equal(requests, 1);
+  assert.equal(graph.nodes[0].raw, "same");
+  assert.equal(graph.nodes[1].revision, "v");
+});
