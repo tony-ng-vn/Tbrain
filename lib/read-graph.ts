@@ -6,9 +6,12 @@ import type { Pool } from "pg";
 
 const sql = readFileSync(join(process.cwd(), "lib/read-graph.sql"), "utf8");
 
-function start(url: string) {
-  const child = spawn(join(process.cwd(), "target/release/tbrain-graph"), [], {
-    env: { DATABASE_URL: url, NODE_ENV: process.env.NODE_ENV },
+type Mode = "graph" | "story";
+
+function start(url: string, mode: Mode) {
+  const child = spawn(join(process.cwd(), `target/release/tbrain-${mode}`), [], {
+    env: { DATABASE_URL: url, NODE_ENV: process.env.NODE_ENV,
+      TBRAIN_STORY_WRITER: mode === "story" ? "rust" : undefined },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
@@ -21,10 +24,19 @@ function start(url: string) {
 }
 
 type State = { worker?: ReturnType<typeof start>; tail: Promise<void>; queued: number };
-const shared = globalThis as typeof globalThis & { tbrainGraphReader?: State };
-const state: State = shared.tbrainGraphReader ??= { tail: Promise.resolve(), queued: 0 };
+const shared = globalThis as typeof globalThis & { tbrainWorkers?: Record<Mode, State> };
+const queue = (): State => ({ tail: Promise.resolve(), queued: 0 });
+const workers = shared.tbrainWorkers ??= { graph: queue(), story: queue() };
 
 export async function closeGraphReader() {
+  await close(workers.graph);
+}
+
+export async function closeStoryWriter() {
+  await close(workers.story);
+}
+
+async function close(state: State) {
   const worker = state.worker;
   if (!worker) return;
   state.worker = undefined;
@@ -33,13 +45,14 @@ export async function closeGraphReader() {
   await worker.closed;
 }
 
-async function request(url: string, deadline: number, command: Buffer, limit: number): Promise<string> {
-  if (state.worker && state.worker.url !== url) await closeGraphReader();
+async function request(mode: Mode, url: string, deadline: number, command: Buffer, limit: number): Promise<string> {
+  const state = workers[mode];
+  if (state.worker && state.worker.url !== url) await close(state);
   // A pooled socket may have gone away since the previous read. Only a
   // read on an existing worker gets one retry, within the original deadline.
-  const attempts = state.worker ? 2 : 1;
+  const attempts = mode === "graph" && state.worker ? 2 : 1;
   for (let i = 0; i < attempts && Date.now() < deadline; i++) {
-    const worker = state.worker ??= start(url);
+    const worker = state.worker ??= start(url, mode);
     const timer = setTimeout(() => worker.child.kill("SIGKILL"), deadline - Date.now());
     try {
       worker.child.stdin.write(command);
@@ -49,7 +62,7 @@ async function request(url: string, deadline: number, command: Buffer, limit: nu
         const { done, value } = await worker.chunks.next();
         if (done) break;
         size += value.length;
-        if (size > limit + 1) throw new Error("Graph response too large");
+        if (size > limit + 1) throw new Error("Response too large");
         parts.push(value);
         if (value.at(-1) === 10) return Buffer.concat(parts, size).toString("utf8", 0, size - 1);
       }
@@ -60,7 +73,7 @@ async function request(url: string, deadline: number, command: Buffer, limit: nu
     }
     state.worker = undefined;
   }
-  throw new Error("Rust graph reader unavailable");
+  throw new Error("Rust worker unavailable");
 }
 
 export async function readGraph(db: Pick<Pool, "query">, env = process.env): Promise<string> {
@@ -68,7 +81,7 @@ export async function readGraph(db: Pick<Pool, "query">, env = process.env): Pro
     const { rows } = await db.query(sql);
     return rows[0].graph;
   }
-  return read(env.DATABASE_URL, Buffer.from("G"), 128 * 1024 * 1024);
+  return send("graph", env.DATABASE_URL, Buffer.from("G"), 128 * 1024 * 1024);
 }
 
 export async function readRustContext(query: string, env = process.env) {
@@ -79,15 +92,25 @@ export async function readRustContext(query: string, env = process.env) {
   command.write("C");
   command.writeUInt16BE(size, 1);
   command.write(query, 3);
-  return JSON.parse(await read(env.DATABASE_URL, command, 128 * 1024));
+  return JSON.parse(await send("graph", env.DATABASE_URL, command, 128 * 1024));
 }
 
-async function read(url: string | undefined, command: Buffer, limit: number) {
-  if (!url || state.queued >= 32) throw new Error("Rust graph reader unavailable");
+// A separate writer process can never take the reader's reconnect-and-retry path.
+// A lost response may follow a successful commit.
+export async function writeRustStory(payload: string) {
+  if (process.env.TBRAIN_STORY_WRITER !== "rust" || payload.includes("\n")) throw new Error("Invalid write");
+  const reply = await send("story", process.env.DATABASE_URL, Buffer.from(payload + "\n"), 128 * 1024 * 1024);
+  if (reply === "23503" || reply === "23514") throw Object.assign(new Error("Rejected story"), { code: reply });
+  return reply;
+}
+
+async function send(mode: Mode, url: string | undefined, command: Buffer, limit: number) {
+  const state = workers[mode];
+  if (!url || state.queued >= 32) throw new Error("Rust worker unavailable");
   // One response at a time. Never reuse a pre-save result for a later refresh.
   const deadline = Date.now() + 30_000;
   state.queued++;
-  const pending = state.tail.then(() => request(url, deadline, command, limit));
+  const pending = state.tail.then(() => request(mode, url, deadline, command, limit));
   state.tail = pending.then(() => {}, () => {});
   try { return await pending; }
   finally { state.queued--; }

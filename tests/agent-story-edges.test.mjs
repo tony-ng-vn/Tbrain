@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
+import { closeStoryWriter } from "../lib/read-graph.ts";
 import test from "node:test";
 import { createTbrainTestDatabase } from "./helpers/tbrain-database.mjs";
 
@@ -16,7 +17,7 @@ test("POST saves the exact story, derived deadline and ordered approved edges at
   const { POST } = await import("../app/api/nodes/route.ts");
   const { pool } = await import("../lib/db.ts");
   aliases.deregister();
-  t.after(async () => { await pool.end(); await close(); });
+  t.after(async () => { await closeStoryWriter(); await pool.end(); await close(); });
   const post = async (body, status = 201) => {
     const response = await POST(new Request("http://localhost/api/nodes", { method: "POST", body: JSON.stringify(body) }));
     const result = await response.json();
@@ -61,11 +62,23 @@ test("POST saves the exact story, derived deadline and ordered approved edges at
       const failure = await post({ ...payload, connections: [...connections, invalid] }, 400);
       assert.doesNotMatch(failure.error, /secret|typoo|constraint|23503/);
     }
+    assert.deepEqual(await counts(), before);
     if (backend === "rust") {
+      const titles = ["queued one", "queued two", "queued three"];
+      const queued = await Promise.all(titles.map(title => post({ title, raw })));
+      assert.deepEqual(queued.map(r => r.node.title), titles);
+      const saved = await counts();
+      const writer = await client.query(`select pid from pg_stat_activity
+        where datname=current_database() and application_name='tbrain-graph'`);
+      assert.equal(writer.rowCount, 1, "keep one dedicated writer connection");
+      await client.query("select pg_terminate_backend($1, 2000)", [writer.rows[0].pid]);
+      // A stale connection must fail this save without a transparent retry.
+      assert.deepEqual(await post(payload, 503), { error: "could not save the node" });
+      assert.deepEqual(await counts(), saved);
       // A live Node pool must never replay an unsuccessful Rust write.
       process.env.DATABASE_URL = "postgresql://invalid:secret@127.0.0.1:1/unavailable";
       assert.deepEqual(await post(payload, 503), { error: "could not save the node" });
+      assert.deepEqual(await counts(), saved);
     }
-    assert.deepEqual(await counts(), before);
   }
 });

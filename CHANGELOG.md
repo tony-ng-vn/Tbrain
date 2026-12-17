@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.57.1
+
+2026-12-16
+
+**API**
+
+- Reuse a dedicated Rust story connection across saves without retrying uncertain writes.
+
 ## v0.57.0
 
 2026-12-16
