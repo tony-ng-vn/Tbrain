@@ -167,7 +167,9 @@ function durationPriority({row}) {
 // each group and every conversation already represented in the first five.
 function selectMessagePair(ranked,priority) {
   const choices=ranked.slice(3,PRESERVE);
-  const preferred=[...choices].sort((a,b)=>priority(b)-priority(a)).slice(0,2);
+  // Evaluate each bounded excerpt at most once, even on ties.
+  const preferred=choices.map(entry=>({entry,value:priority(entry)}))
+    .sort((a,b)=>b.value-a.value).slice(0,2).map(c=>c.entry);
   const represented=new Set([...ranked.slice(0,3),...preferred].map(entry=>entry.row.episode_id));
   if (choices.slice(0,2).some(entry=>!represented.has(entry.row.episode_id))) return;
   choices.sort((a,b)=>Number(preferred.includes(b))-Number(preferred.includes(a)));
