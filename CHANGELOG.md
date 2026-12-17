@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.73.0
+
+2026-12-16
+
+**API**
+
+- Prefer a matching assistant reply when asking about prior advice in episode or hybrid search.
+- Favor concrete details in matching user messages for personal questions without changing episode order, speaker filters or literal search.
+
+**Docs**
+
+- Measure supporting messages at five separately from session retrieval on LongMemEval-S.
+
 ## v0.72.0
 
 2026-12-16
