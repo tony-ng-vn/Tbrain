@@ -144,7 +144,7 @@ async function main() {
     if(command==="receipt") return await readReceipt(client,schema,value);
     if(command==="source") return await readSource(client,schema,{id:value,...options});
     if(command==="evidence") return await readEvidence(client,schema,{id:value,...options});
-    if(command==="search") return await searchArchive(client,schema,{query:value,...options});
+    if(command==="search") return await searchArchive(client,schema,{query:value,...options},{exclusive:true});
     if(command==="export" || command==="verify") {
       const receipt=await readReceipt(client,schema,value);
       const row=(await client.query(`select bundle from "${schema}".archive_records where id=$1`,[value])).rows[0];

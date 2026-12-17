@@ -1,6 +1,6 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
 import { candidateDepth, eventQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
-import { archiveScope, episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
+import { archiveScope, episodePage, episodeParams, episodeTerms, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -355,10 +355,10 @@ export function archiveSearchOptions({mode,wide:requestedWide=false,rerank,per_e
 // The snapshot is captured and compared inside the statements reading the data.
 // Own writes can be visible without a snapshot change. Policy predicates can
 // also depend on session state. In either case, always rank from scratch.
-function rankingStamp(t) {
+function rankingStamp(t, freshRead=false) {
   const policies = [t.evidence, t.episodes, t.sources, t.messages]
     .map(table => `row_security_active('${table}'::regclass)`).join(" or ");
-  return `(select case when pg_current_xact_id_if_assigned() is null
+  return `(select case when ${freshRead ? "true" : "pg_current_xact_id_if_assigned() is null"}
     and not pg_is_in_recovery() and not (${policies})
     then json_build_array(current_database(),current_user,session_user,
       current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
@@ -392,7 +392,21 @@ const openingScores = `o.opening,(
   ) pairs having count(similarity)>=2
 ) as opening_similarity,`;
 
-export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages } = {}) {
+// Keep set_config out of the ranking plan so PostgreSQL can use parallel
+// keyword scans. Each projection attempt owns its transaction, including
+// cleanup after a missing table. Never hold it across model inference.
+function localRankingClient(client) {
+  return {async query(sql,args) {
+    try {
+      await client.query(`begin read only; select ${searchBreadthSql}`);
+      return await client.query(sql,args);
+    } finally {
+      await client.query("rollback");
+    }
+  }};
+}
+
+export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages, exclusive=false } = {}) {
   const options=z.object(localArchiveSearchShape).parse(input);
   const {query,from,until,limit,offset,source_id,role,mode,per_episode,rerank}=options;
   const {blend,wide,hybrid,multiple}=archiveSearchOptions(options);
@@ -434,9 +448,14 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     } catch { throw archiveError("unavailable"); }
   }
   if (multiple) params.push(per_episode);
-  // pg reports I only when idle. Under an existing transaction the caller
-  // owns the settings. In autocommit the local change expires after this SQL.
-  const setSearchBreadth = hybrid && client.getTransactionStatus?.() === "I";
+  // Only an exclusively checked-out idle connection guarantees a fresh
+  // read with no prior writes. Unknown or caller-owned transactions keep
+  // their settings. Avoid extra round trips to remote databases.
+  const idle = client.getTransactionStatus?.() === "I";
+  const setSearchBreadth = hybrid && idle;
+  const local = client.host?.startsWith("/") || ["localhost","127.0.0.1","::1"].includes(client.host);
+  const separateBreadth = exclusive && setSearchBreadth && local && !source_id;
+  const freshRead = exclusive && idle && (!hybrid || separateBreadth);
   // Reranked reads start at zero. The first ten are independent of the
   // personal tail, so a deeper ranking can serve a shallower request.
   // Keep every other search parameter and the exact model query in the key.
@@ -444,7 +463,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,reorder ? query : null])).digest("hex");
   const saved = cache?.get(key);
   const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
-  const stamp = cache && rankingStamp(t);
+  // The transaction ID function also prevents parallel scans. Only omit
+  // it on a fresh rank. Reuse always validates the full stamp in SQL.
+  const stamp = cache && rankingStamp(t,freshRead);
   const {prefix,scan} = archiveScope(t,source_id,hybrid);
   const filters = `${speakerFilter}
         ${hybrid ? "and e.sender_deleted_at is null and e.redaction_reason is null" : ""}
@@ -465,12 +486,12 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${terms ? "r.*" : "r.id,r.score"} from ranked r where ${eligibleRole("r")}
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
-  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth, multiple, wide, blend, adjacent })
+  const page = terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple, wide, blend, adjacent })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
       select id, -position as score from unnest($1::uuid[]) with ordinality ids(id,position)
-      where ${stamp}=$2
+      where ${rankingStamp(t)}=$2
     )`;
   const sql = (projection, warm) => `${warm ? reuse : rank}, matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
@@ -488,7 +509,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     ${useOpening && !warm ? "left join openings o on o.id=p.id" : ""}
     left join (${archiveAttributionSql(t.records, projection)}) a on a.evidence_id=e.id
     order by p.score desc,p.id`;
-  const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
+  const read = (warm, args) => projectedRead(
+    !warm && separateBreadth ? localRankingClient(client) : client,
+    sql(t,warm), sql(null,warm), args, true);
   // Re-read text, permissioned joins, revisions and attribution on every hit.
   // Never use a partial page, even if just the lookahead disappeared.
   // An empty slice cannot prove snapshot equality. Recheck it with a cold

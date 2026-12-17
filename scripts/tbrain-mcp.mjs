@@ -72,7 +72,7 @@ export function productionTbrainServices(config = tbrainRuntimeConfig(), {
     readEvidence: input => stored("readEvidence", input),
     readArchive: input => stored("readArchive", input),
     readSource: input => stored("readSource", input, { cache: sourceCache }),
-    searchArchive: input => stored("searchArchive", input, { cache: searchCache, embedQuery }),
+    searchArchive: input => stored("searchArchive", input, { cache: searchCache, embedQuery, exclusive:true }),
     archiveStatus: () => stored("archiveStatus"),
     async archiveDay(transfer) {
       if (config.allowCapture !== true || !sourceIsAllowed(transfer.source_id, config.allowedSourceIds)) throw codedError("unauthorized");
