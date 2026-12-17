@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     timeout-minutes: 10
     env:
       DATABASE_URL: postgresql://tbrain_test:isolated_test_only@127.0.0.1:5432/tbrain_test
