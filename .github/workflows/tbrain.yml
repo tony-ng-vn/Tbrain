@@ -1,9 +1,20 @@
 name: tbrain round trip
 on:
   pull_request:
+    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'BACKLOG.md', 'FEEDBACK.md']
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'BACKLOG.md', 'FEEDBACK.md']
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The CPU runtime is bundled. Avoid downloading optional CUDA binaries.
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   capture:
     runs-on: ubuntu-latest
@@ -29,7 +40,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - run: cargo build --release --locked --example rank-shadow
       - run: node --test tests/graph-contract.test.mjs
       - name: Initialize disposable database
@@ -39,4 +50,4 @@ jobs:
       - name: Verify transport, source fidelity, retries and recovery
         env:
           TBRAIN_RANK_SHADOW: "1"
-        run: node --test --test-concurrency=1 tests/tbrain-*.test.mjs tests/agent-*.test.mjs tests/memory-*.test.mjs tests/operation-*.test.mjs tests/fusion-sync.test.mjs tests/process-lock.test.mjs tests/evidence-batch.test.mjs tests/evidence-schema.test.mjs tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs
+        run: node --test --test-concurrency=4 tests/tbrain-*.test.mjs tests/agent-*.test.mjs tests/memory-*.test.mjs tests/operation-*.test.mjs tests/fusion-sync.test.mjs tests/process-lock.test.mjs tests/evidence-batch.test.mjs tests/evidence-schema.test.mjs tests/session-*.test.mjs tests/ingest-sessions.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs tests/mcp.test.mjs tests/mcp-stdio.test.mjs tests/codex-parser.test.mjs tests/install-agents.test.mjs
