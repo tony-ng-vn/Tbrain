@@ -1,5 +1,6 @@
 // Opt-in local scoring for a bounded prefix of hybrid search. The model only
 // sees eligible excerpts. Never retain input text or tensors across requests.
+import { inferenceOptions } from "./inference-options.mjs";
 import { createHash } from "node:crypto";
 import { BRIEF_DEPTH, broadQuestion, quantityQuestion, speakerMatch } from "./episode-search.mjs";
 import { archiveEvidenceRole } from "./evidence-provenance.mjs";
@@ -56,7 +57,7 @@ export async function loadReranker(workerSetting=process.env.TBRAIN_RERANK_WORKE
   const options = { revision, cache_dir:join(homedir(),".fuzzy-brain","models") };
   const tokenizer = await AutoTokenizer.from_pretrained(model,options);
   const network = await AutoModelForSequenceClassification.from_pretrained(model,{
-    ...options,dtype:"q8",session_options:{intraOpNumThreads:2,interOpNumThreads:1},
+    ...options,dtype:"q8",session_options:inferenceOptions("q8",2),
   });
   // Only use a model already loaded by the pinned Transformers runtime.
   // Missing cache files and worker failures use the same local session.

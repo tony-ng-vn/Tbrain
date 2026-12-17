@@ -1,5 +1,6 @@
 // The parent owns the tokenizer and the pinned model download. Each optional
 // worker handles at most one fixed batch at a time, with no queue of excerpts.
+import { inferenceOptions } from "./inference-options.mjs";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 
 export function workerCount(value) {
@@ -54,7 +55,7 @@ export function createWorkers(count,path) {
 
 if (workerData?.archiveModel && parentPort) {
   const {InferenceSession,Tensor}=await import("onnxruntime-node");
-  const network=await InferenceSession.create(workerData.archiveModel,{intraOpNumThreads:2,interOpNumThreads:1});
+  const network=await InferenceSession.create(workerData.archiveModel,inferenceOptions("q8",2));
   parentPort.on("message",async batch=>{
     if (!batch) {
       await network.release();
