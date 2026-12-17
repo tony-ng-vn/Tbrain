@@ -1,19 +1,25 @@
 // The published comparison is flat. Only the separate follow-up trials
-// receives conversation boundaries. No task, persona or relevance labels enter SQL.
+// receive conversation boundaries. No task, persona or relevance labels enter SQL.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {z} from "zod";
+import {pathToFileURL} from "node:url";
 import {readFileSync} from "node:fs";
 import {exploreArchive} from "../../scripts/lib/archive-explore.mjs";
-import {readEvidence,searchArchive} from "../../scripts/lib/tbrain-store.mjs";
+import {readEvidence,archiveTables,archiveSearchShape} from "../../scripts/lib/tbrain-store.mjs";
 import {createTbrainTestDatabase} from "../../tests/helpers/tbrain-database.mjs";
 
-const [file,split,depth,trial="plain"]=process.argv.slice(2);
-const {messages,questions,conversations}=JSON.parse(readFileSync(file));
-assert.equal(messages.length,21094);
+const [file,split,depth,trial="plain",base]=process.argv.slice(2);
+const {searchArchive,archiveRanking}=base
+  ? await import(pathToFileURL(base+"/scripts/lib/tbrain-store.mjs"))
+  : await import("../../scripts/lib/tbrain-store.mjs");
+const {messages,questions,conversations,transfer}=JSON.parse(readFileSync(file));
+if (transfer) assert.equal(trial,"audit");
+assert.equal(messages.length,transfer?20264:21094);
 assert.equal(questions.length,360);
-assert.equal(questions.flatMap(q=>q[2]).length,431);
+assert.equal(questions.flatMap(q=>q[2]).length,transfer?422:431);
 assert.ok(["dev","reserved","all"].includes(split));
-assert.ok(["plain","user","updates","shortlist","browse"].includes(trial));
+assert.ok(["plain","user","updates","shortlist","browse","audit"].includes(trial));
 assert.equal(Boolean(conversations),["shortlist","browse"].includes(trial));
 if (conversations) assert.equal(conversations.length,messages.length);
 const changes="instead changed change switched updated actually decided anymore replaced finally recently cancelled revised moved currently now stopped started bought got different going ended new".split(" ").join(" OR ");
@@ -156,6 +162,25 @@ try {
       const broad=await search(query,{});
       const scoped=leads.length ? await search(query,{episode_ids}) : [];
       console.log(JSON.stringify({index,task,gold,leads,broad,scoped}));
+      continue;
+    }
+    if (trial==="audit") {
+      // Inspect the real shortlist in a separate statement. The fixture has
+      // one visible message per episode and no source, role or date filters.
+      const ranks=await search(query,{});
+      const request=z.strictObject(archiveSearchShape).parse({mode:"messages",query,limit:10});
+      const {params,prefix,page}=archiveRanking(archiveTables("brain_dev"),request);
+      const {rows}=await client.query(`with ${prefix}${page}
+        select e.id,c.id is not null as shortlisted,p.score
+        from brain_dev.evidence e left join candidates c on c.id=e.id
+        left join page p on p.id=e.id
+        where e.fts @@ websearch_to_tsquery('english',$1)
+        order by p.score desc nulls last,e.id`,params);
+      const candidates=rows.filter(r=>r.shortlisted).map(r=>positions.get(r.id));
+      assert.equal(candidates.length,Math.min(512,rows.length));
+      assert.deepEqual(candidates.slice(0,10),ranks.slice(0,10));
+      const matching=rows.map(r=>positions.get(r.id));
+      console.log(JSON.stringify({index,task,gold,ranks,candidates,matched:gold.filter(i=>matching.includes(i))}));
       continue;
     }
     if (trial!=="plain" && task!=="changing_evidence") continue;

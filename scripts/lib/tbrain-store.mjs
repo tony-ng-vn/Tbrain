@@ -578,6 +578,9 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
   const {prefix,scan} = episodeSlot ? selectedEpisodes(t,episodeSlot,exact)
     : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
+  // Repeating one clue should not exhaust the message shortlist before
+  // the other clues get a vote. Keep single-term and literal scores intact.
+  const shortlist=mode==="messages" && terms.length>1 ? "ts_rank" : "ts_rank_cd";
   // Pass the indexed fields through the shortlist instead of looking up
   // the same 512 rows again by ID. Literal search only needs ID and rank.
   // The trigram index covers only the first 2000 characters. Split by
@@ -621,7 +624,7 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
     with ranked as (
       select e.id, e.episode_id, e.speaker,
         ${terms ? "e.fts," : ""}
-        ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
+        ${shortlist}(e.fts,websearch_to_tsquery('english',$1)) as score
       from ${table} e
       where ${vector} @@ websearch_to_tsquery('english',$1) ${filters} ${condition}
       order by score desc, e.id offset 0

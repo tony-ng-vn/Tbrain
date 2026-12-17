@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.147.0
+
+2026-12-17
+
+**Tools**
+
+- Give distinct clues more weight when many messages match a multi-word question.
+  Exact, literal, episode, browse and single-term searches keep their existing order.
+
 ## v0.146.0
 
 2026-12-17

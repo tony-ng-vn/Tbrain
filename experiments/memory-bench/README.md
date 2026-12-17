@@ -6,6 +6,7 @@ There are 613 external result rows, including variants and controls, with 9,538 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [distinct message clues](message-clues.md) for direct top-ten hits on two flat pools, candidate misses and unrelated results.
 See [browsing conversations](browse.md) for recovering indirect clues, missed replies and the cost of reading more turns.
 See [reading overlapping windows once](windows.md) for database traffic and time at identical citation coverage.
 See [shared focus](shared-focus.md) for the evidence gained and lost by prioritizing replies within ten passages.
