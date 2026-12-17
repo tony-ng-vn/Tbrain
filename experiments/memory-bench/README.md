@@ -40,6 +40,8 @@ See [count ranking](counts.md) for changes to the first five conversations and t
 
 See [blend mode](blend.md) for LoCoMo and LongMemEval retrieval when match strength can change the leading result.
 
+See [nearby search terms](adjacent.md) for the effect of matching distinct clues in one or two passages.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

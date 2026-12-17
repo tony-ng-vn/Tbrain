@@ -44,7 +44,7 @@ export function archiveScope(t,sourceId,hybrid) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, wide, blend } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, wide, blend, adjacent } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -64,6 +64,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       from unnest($8::text[]) words(word) group by 1
     ), matches as materialized (
       select e.id,e.episode_id,t.term,t.weight,
+        ${adjacent ? "e.start_offset,e.end_offset," : ""}
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
         least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency,
         length(e.fts) as size
@@ -92,7 +93,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       select b.episode_id,b.id,t.score + b.score/2 as score
       from best b join totals t using(episode_id)
     ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide}) : ""}
-    ${blend ? blendRanks : ""}
+    ${blend ? blendRanks(adjacent) : ""}
     ${multiple ? messagePage(t, ranking, citationScore) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
@@ -232,6 +233,7 @@ const expandedRanks = `original as (
     ), expanded as (
       select coalesce(o.id,k.id,s.id) as id,
         case when o.id is null then k.episode_id else o.episode_id end as episode_id,
+        coalesce(k.episode_id,s.episode_id) as candidate_id,
         coalesce(k.score,0)::float8 as word_score,
         coalesce(1-s.distance,0.4) as similarity,
         case when o.pos<=10 then o.score+2
@@ -240,15 +242,47 @@ const expandedRanks = `original as (
       left join original o on coalesce(o.episode_id,o.semantic_episode)=coalesce(k.episode_id,s.episode_id)
     ),`;
 
-// Reuse the wide union, including its citation choices. Center each
-// signal over all eligible candidates before paging. Missing embeddings
-// start at the similarity cutoff. Limit the penalty for a weak vector.
-const blendRanks = `blended as (
-      select id,episode_id,
+// Only use matches that already passed all filters and made the keyword
+// shortlist. A source can separate consecutive turns by one or two newlines.
+// Never join across a larger gap, even if intervening evidence was excluded.
+const adjacentCoverage = `clues as (
+      select m.episode_id,m.id,m.start_offset,m.end_offset,m.size,
+        jsonb_object_agg(m.term::text,w.importance) as words
+      from matches m join weights w using(episode_id,term)
+      join more_keywords k using(episode_id)
+      group by m.episode_id,m.id,m.start_offset,m.end_offset,m.size
+    ), pairs as (
+      select *,start_offset-lag(end_offset) over span as gap,
+        lag(words) over span as previous,lag(size) over span as previous_size
+      from clues window span as (partition by episode_id order by start_offset,end_offset,id)
+    ), coverage as (
+      select episode_id,max(greatest(
+        (select sum(value::float8) from jsonb_each_text(words)) / (1+size/1000.0),
+        case when gap between 0 and 2 then
+          (select sum(value::float8) from jsonb_each_text(previous || words))
+            / (1+(size+previous_size)/1000.0) end
+      )) as local_score
+      from pairs group by episode_id
+    ),`;
+
+// Keep the wide union and its citation choices. A semantic-only citation
+// can have a null lexical episode_id, so use candidate_id to attach scores.
+function blendRanks(adjacent) {
+  const local = "coalesce(c.local_score,0)";
+  const words = `coalesce((word_score-avg(word_score) over ()) /
+          nullif(stddev_pop(word_score) over (),0),0)`;
+  // If coverage cannot distinguish the candidates, keep the original blend.
+  const lexical = adjacent ? `case when stddev_pop(${local}) over () > 1e-9 then
+          0.4 * (${words}) + 0.6 * (${local}-avg(${local}) over ()) /
+            stddev_pop(${local}) over ()
+          else ${words} end` : words;
+  return `${adjacent ? adjacentCoverage : ""} blended as (
+      select e.id,e.episode_id,
         case when max(word_score) over ()=0 then similarity else
-        coalesce((word_score-avg(word_score) over ()) /
-          nullif(stddev_pop(word_score) over (),0),0)
+        ${lexical}
         + 0.8 * greatest(-1,(similarity-avg(similarity) over ()) /
           greatest(0.025,stddev_pop(similarity) over ())) end as score
-      from expanded
+      from expanded e
+      ${adjacent ? "left join coverage c on c.episode_id=e.candidate_id" : ""}
     ),`;
+}

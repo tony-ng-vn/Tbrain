@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.91.0
+
+2026-12-17
+
+**API**
+
+- Favor distinct terms in the same or adjacent passages for general questions in local blend mode.
+- Keep the same candidate conversations, citations and visibility filters.
+
+**Tools**
+
+- Compare blend rankings with v0.90.0 on LoCoMo and both LongMemEval indexes.
+
+**Docs**
+
+- Explain when neighboring passages affect ranking and report retrieval quality and local search time.
+
 ## v0.90.0
 
 2026-12-17

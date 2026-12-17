@@ -1,5 +1,8 @@
 # Ranking by keyword strength and vector similarity
 
+This report measures v0.90.0.
+See [nearby search terms](adjacent.md) for the change in v0.91.0.
+
 On LoCoMo the local reader retrieved a relevant conversation first on 96 more questions out of 1,978.
 Switching from wide hybrid to blend gained 157 first hits and lost 61.
 It returned the same citation set for each question and verified 19,780 citation reads across the first five results of each mode.
@@ -118,7 +121,7 @@ The sample shows no consistent speedup and is too small for a reliable tail esti
 ## Reproduction
 
 Run `node experiments/memory-bench/compare-blend.mjs` for the offline report.
-For a live replay, use the [wide test database and pinned LongMemEval input](wide.md#reproduce) and set `dir` to the directory holding s.json.
+For a live replay of this version, check out `3ca0d71` and use the [wide test database and pinned LongMemEval input](wide.md#reproduce) and set `dir` to the directory holding s.json.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json -o "$dir/locomo10.json"
