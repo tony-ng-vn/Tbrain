@@ -555,6 +555,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // of twenty can then share one personal ranking, even with more hits.
   const window = depth + (cache && reorder ? 1 : 0);
   const take = reorder ? Math.max(window,offset+limit+1) : limit+1;
+  // On a short deep request, resolve the later citation IDs and scores
+  // without loading their messages, attribution or neighbors.
+  const preview = cache && deep && reorder && !expand ? DEEP_CONTEXT_DEPTH+1 : 0;
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
   if (hybrid) {
@@ -576,7 +579,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Keep every other search parameter and the exact model query in the key.
   // Hash the fixed-length wire bytes directly. JSON would expand each
   // Buffer into an array of thousands of decimal byte values.
-  let key;
+  let baseKey;
   if (cache) {
     const identity=params.slice();
     if (reorder) identity[3]=null;
@@ -585,9 +588,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       hash.update(identity[10]);
       identity[10]=null;
     }
-    key=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,reorder ? query : null])).digest("hex");
-    if (expand) key+=":deep";
+    baseKey=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,reorder ? query : null])).digest("hex");
   }
+  const key=expand ? baseKey+":deep" : baseKey;
   // Deep ranking preserves the first five. Its sixth ID can prove another
   // page exists, but cannot supply a combined search's sixth result.
   let entry = cache?.get(key);
@@ -597,6 +600,16 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     entry=null;
   }
   if (!entry && deep && !expand) entry=cache?.get(key+":deep");
+  // A winner's witness has no rank. For wider pages start again in
+  // database order, including the lookahead, and reapply model scoring.
+  let contextResume;
+  if (!entry && contextual && reorder) {
+    const base=cache?.get(baseKey);
+    if (base?.candidates && (base.candidates.complete || base.candidates.ids.length>=take)) {
+      entry=base;
+      contextResume=base.candidates;
+    }
+  }
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.
   const stamp = cache && rankingStamp(t,freshRead);
@@ -623,7 +636,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const vectorFilters = hybrid ? `${filters} and ${eligibleRole("e")}` : null;
   const page = mode==="passages" ? passagePage(scan,eligible,vectorFilters,setSearchBreadth && !separateBreadth,wide)
     : terms ? episodePage(t, scan, eligible, vectorFilters, { setSearchBreadth:setSearchBreadth && !separateBreadth, multiple,
-      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, contextual:contextual && reorder })
+      deep:per_episode>5, history:(reorder ? take : offset+take)>40 ? history : null, wide, blend, adjacent, preview, contextual:contextual && reorder })
     : `page as materialized (${eligible})`;
   const rank = `with ${prefix}${page}`;
   const reuse = `with page as materialized (
@@ -641,7 +654,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     select ${context ? "around.neighbors," : ""}
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${contextual && reorder && !warm ? "p.blend_score," : ""}
-      ${useContext && !warm ? contextText(t,true,extended,depth)+" as preceding,"+contextText(t,false,extended,depth)+" as following," : ""}
+      ${preview && !warm ? `case when p.score=-1 then
+        (select json_agg(json_build_array(id,blend_score) order by score desc)
+          from shortlist where score < -$4::int) end as remaining,` : ""}
+      ${useContext && (!warm || contextResume) ? contextText(t,true,extended,depth)+" as preceding,"+contextText(t,false,extended,depth)+" as following," : ""}
       ${brief && wide && reorder && (!warm || resume) ? "e.start_offset,e.end_offset," : ""}
       ${brief && reorder && !warm ? "p.score as passage_score,p.gap,p.vocabulary," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
@@ -668,8 +684,9 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Beyond the protected pair, validate the entire original shortlist
   // before scoring it. The lookahead itself is never a ranked third hit.
   const cachedLimit = brief && !offset && entry?.firstPageSize ? Math.min(limit,entry.firstPageSize) : limit;
-  const resume = offset+cachedLimit>2 ? entry?.pending : null;
-  const ids = resume ? resume.ids : reorder ? entry?.ids.slice(offset,offset+cachedLimit+1) : entry?.ids;
+  const resume = contextResume ?? (offset+cachedLimit>2 ? entry?.pending : null);
+  const ids = contextResume ? contextResume.ids.slice(0,take)
+    : resume ? resume.ids : reorder ? entry?.ids.slice(offset,offset+cachedLimit+1) : entry?.ids;
   let rows = ids?.length ? (await read(true,[ids,entry.stamp])).rows : null;
   const cold = !rows || rows.length!==ids.length;
   if (cold) ({ rows } = await read(false, params));
@@ -677,7 +694,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   let firstPageSize = cold ? null : entry.firstPageSize;
   if (cold || resume) {
     const version = cold ? rows[0]?.ranking_stamp : entry.stamp;
-    let partial=false, pending;
+    let partial=false, pending, candidates;
     if (brief && reorder) {
       const result=cold ? briefPassages(rows,query,ranking[2])
         : {rows,firstPageSize:resume.firstPageSize,gap:resume.gap};
@@ -690,8 +707,19 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       }
     } else if (reorder) {
       try {
-        if (contextual) ({rows,partial}=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1}));
-        else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
+        if (contextual) {
+          if (!cold) rows.forEach((r,i)=>{r.blend_score=contextResume.scores[i];});
+          const result=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1});
+          if (!cold && !expand) candidates=contextResume;
+          else if (cache && (result.partial || preview)) {
+            const remaining=rows[0]?.remaining ?? [];
+            const ids=rows.map(r=>r.id).concat(remaining.map(r=>r[0]));
+            const scores=rows.map(r=>r.blend_score).concat(remaining.map(r=>r[1]));
+            const complete=ids.length<(preview || take);
+            if (scores.every(Number.isFinite)) candidates={ids,scores,complete};
+          }
+          ({rows,partial}=result);
+        } else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
     // A decisive winner needs just one witness for next_offset. Its
@@ -700,7 +728,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     if (cache && (!partial || pending || leaderOnly) && version && version.length <= 2048) {
       cache.delete(key);
       const ids=(leaderOnly ? rows.slice(0,2) : pending ? rows.slice(0,3) : rows).map(r=>r.id);
-      cache.set(key, { stamp:version, ids, ...(pending && {pending}), ...(leaderOnly && {leaderOnly}),
+      cache.set(key, { stamp:version, ids, ...(pending && {pending}), ...(leaderOnly && {leaderOnly}), ...(candidates && {candidates}),
         ...(reorder && {complete:rows.length<take}), ...(brief && reorder && {firstPageSize}) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }

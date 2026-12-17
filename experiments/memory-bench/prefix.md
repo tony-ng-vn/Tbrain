@@ -23,7 +23,8 @@ They do not establish a speedup on fresh questions or a lead over other systems.
 
 ## Paging and visibility
 
-An early winner saves two IDs.
+An early winner saves two IDs for repeat reads.
+Since v0.119.2 the reader can also keep [candidates for expansion](expansion.md) separately.
 The second ID only proves another result exists.
 Its rank is unknown, so the reader computes a full order before returning any later position.
 A deep ranking keeps the first five results fixed, so the sixth ID can serve as lookahead for that prefix.
