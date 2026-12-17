@@ -275,6 +275,49 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+### Find exact wording and follow its source
+
+Start with `search_archive` when a person supplies an identifier, quotation or a few distinctive words.
+The default `literal` mode uses PostgreSQL web search, which can treat punctuation and words such as OR as operators.
+Choose `exact` for a case-sensitive substring within one retained passage.
+It trims the outer whitespace of the query but preserves internal spacing, case and punctuation.
+Neither mode nor `episodes` requires local inference, a vector index populated with embeddings or a reranker.
+
+1. Search for a phrase such as `A++ OR C# %_` with `mode: "exact"` and a small limit.
+2. Call the hit's `read_evidence` instruction, preserving the supplied text offset and limit.
+   Set `context` from zero to three to inspect nearby messages in source order.
+   A redacted or sender-deleted passage ends that side of the context.
+   A citation to a withdrawn passage returns `not_found`.
+3. Take another distinctive term from the original and run a new search, narrowing with `source_id`, `role`, `from` or `until` as needed.
+   Search filters select the matched passage.
+   A separate context read can include other roles and dates.
+   Keep `context: 0` when only the filtered passage is needed.
+4. Continue each query with its own `next_offset` and unchanged options.
+   Exact results use stable ID order within a snapshot.
+   A new write between calls can shift offsets.
+   Check the original source, revision and speaker before drawing a conclusion.
+   A related paraphrase from an optional model search is a separate lead.
+   It must never replace a verified quotation.
+5. When an authorized correction is needed, append a related revision through the existing transfer workflow.
+   Read the new receipt and compare the two sources.
+   Finding evidence grants no write permission.
+
+The CLI accepts the same query.
+
+```sh
+node scripts/tbrain.mjs search 'A++ OR C# %_' --mode exact --limit 5
+```
+
+A match past the initial 4,000 UTF-16 units moves the excerpt to the first match so the supplied read arguments open the right part of the passage.
+The hit's `text_offset` is relative to the original passage.
+Use `read_evidence` with an earlier offset for preceding text inside the same message.
+
+The [optional index and synthetic measurements](../experiments/memory-bench/exact.md) describe costs on a large archive.
+Exact mode works without that addition.
+A rare query can require a large scan on an unindexed installation.
+The full application still installs inference packages and uses PostgreSQL with pgvector.
+Model-free search does not by itself remove those deployment dependencies.
+
 ### Optional index for searches restricted to the user
 
 For large archives with a minority of user messages, a partial PostgreSQL full-text index can reduce the work of broad searches with `role: "user"`.

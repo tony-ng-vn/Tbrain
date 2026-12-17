@@ -8,7 +8,7 @@ import { offline, sandbox } from "./helpers/transport.mjs";
 // A fresh process measures the actual module graph, independent of test order.
 const guard = (recall = false) => `import { registerHooks } from 'node:module';
   registerHooks({ resolve(id, context, next) {
-    if (id === "chrono-node" || id === "@huggingface/transformers" || (${!recall} && id.endsWith("/recall.mjs"))) {
+    if (id === "chrono-node" || id === "onnxruntime-node" || id === "@huggingface/transformers" || (${!recall} && id.endsWith("/recall.mjs"))) {
       throw new Error("unexpected startup dependency " + id);
     }
     return next(id, context);
@@ -48,4 +48,27 @@ test("MCP discovery and exact reads work without the local inference runtime", a
   const client = await start("tbrain-mcp", { NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard(true)) });
   assert.ok((await client.list()).some(tool => tool.name === "recall"));
   assert.equal((await client.call("get_node", {id:node.id})).raw, "Exact port");
+});
+
+test("model-free CLI and MCP find an identifier, inspect context and refine by speaker",async t=>{
+  const {start,cli,env,portable}=await sandbox(t);
+  const source_id=cli("add-source",{kind:"synthetic",label:"model-free"}).id;
+  env.TBRAIN_ALLOWED_SOURCE_IDS=source_id;
+  env.NODE_OPTIONS="--import=data:text/javascript,"+encodeURIComponent(guard(true));
+  const client=await start("tbrain-mcp",{TBRAIN_ALLOW_CAPTURE:"1"});
+  const query="A++ OR C# %_";
+  const {transfer}=await client.call("prepare_capture",{
+    source_key:"identifier",platform:"test",revision:"1",
+    messages:[{role:"user",text:"Reference "+query},{role:"assistant",text:"See ticket-42."}],
+  });
+  const receipt=cli("import-transfer",transfer,"--authorize");
+  const hit=portable(["search",query,"--mode","exact"]).hits[0];
+  assert.equal(hit.id,receipt.evidence_ids[0]);
+  const {after}=await client.call("read_evidence",{...hit.read.arguments,context:1});
+  assert.equal(after[0].text,"See ticket-42.");
+  const refined={query:"ticket-42",source_id:hit.source.id,role:"assistant"};
+  for (const mode of ["exact","literal","episodes"]) {
+    const page=await client.call("search_archive",{...refined,mode});
+    assert.deepEqual(page.hits.map(r=>r.id),[receipt.evidence_ids[1]]);
+  }
 });

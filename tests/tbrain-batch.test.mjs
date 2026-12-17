@@ -2317,3 +2317,44 @@ test("a single named leader resumes at one and preserves the second hit in a war
     assert.deepEqual(new Set([...first.hits,...rest.hits].map(h=>h.id)),new Set(ids));
   } finally {await client.query("rollback");}
 });
+
+test("exact search finds punctuation beyond the preview, follows citations and never consults models",async t=>{
+  const {db,packet,options}=await setup(t,6);
+  const query="OR -the %_ C++ 'x'";
+  const texts=["\u{1F600}".repeat(2101)+query,query,"or -the %_ c++ 'x'",query,query,"OR -the xy C++ 'x'"];
+  packet.messages.forEach((m,i)=>{m.text=texts[i];});
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const fail=()=>assert.fail("unexpected local model");
+  const deps={cache:new Map(),embedQuery:fail,scorePassages:fail};
+  const search=args=>searchArchive(db.client,"brain_dev",{mode:"exact",query,...args},deps);
+  const source_id=packet.source_id;
+  const page=await search({source_id,role:"user",limit:1});
+  assert.equal(page.next_offset,1);
+  const rest=await search({source_id,role:"user",limit:1,offset:page.next_offset});
+  assert.equal(rest.next_offset,null);
+  const hits=page.hits.concat(rest.hits);
+  assert.deepEqual(hits.map(h=>h.id),[ids[0],ids[4]].sort());
+  for (const hit of hits) {
+    assert.ok(hit.text.includes(query));
+    const read=await readEvidence(db.client,"brain_dev",hit.read.arguments);
+    assert.equal(read.evidence.text,hit.text);
+    assert.equal(read.evidence.text_offset,hit.text_offset);
+  }
+  assert.deepEqual((await search({source_id:randomUUID()})).hits,[]);
+  assert.deepEqual((await search({role:"assistant",from:"2026-09-23T00:00:00Z"})).hits.map(h=>h.id),[ids[3]]);
+  assert.equal((await search({})).hits.length,4);
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[0]]);
+  assert.deepEqual((await search({})).hits.map(h=>h.id),[ids[1],ids[3],ids[4]].sort());
+  await assert.rejects(readEvidence(db.client,"brain_dev",{id:ids[0]}),{code:"not_found"});
+  const neighbors=await readEvidence(db.client,"brain_dev",{id:ids[1],context:3});
+  assert.deepEqual(neighbors.before,[]);
+  const marker="[REDACTED:sensitive]";
+  const {rows:[ep]}=await db.client.query("insert into brain_dev.episodes(source_id,raw) values($1,$2) returning id",[source_id,marker]);
+  await db.client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,redaction_reason)
+    values ($1,$2,'user',0,$3,'sensitive')`,[ep.id,marker,marker.length]);
+  assert.deepEqual((await search({query:marker})).hits,[]);
+  for (const args of [{deep:true},{rerank:true},{wide:true},{per_episode:2}]) {
+    await assert.rejects(search(args),{code:"invalid"});
+  }
+  for (const mode of ["literal","episodes"]) await search({mode,query:"the"});
+});
