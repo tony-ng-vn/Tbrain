@@ -88,3 +88,17 @@ test("hybrid benchmark compares identical histories and preserves the first lexi
   assert.ok(overall.after>overall.before && reserved.after>reserved.before);
   assert.throws(()=>compareHybrid([...rows.slice(1),rows[1]]));
 });
+
+test("citation scoring requires every labeled turn and preserves the exact episode order", async () => {
+  const { compareTurns } = await import("../experiments/memory-bench/compare-turns.mjs");
+  const rows = load("turns");
+  const [overall,,reserved] = compareTurns(rows);
+  assert.equal(overall.n,470);
+  assert.deepEqual([overall.before,overall.after,overall.gains,overall.losses],[210,258,54,6]);
+  assert.equal(overall.after-overall.before,overall.gains-overall.losses);
+  assert.ok(overall.after>overall.before && reserved.after>reserved.before);
+  assert.ok(overall.after<=overall.ceiling && overall.ceiling<436);
+  const bad = structuredClone(rows);
+  bad[0].citations.reverse();
+  assert.throws(()=>compareTurns(bad));
+});

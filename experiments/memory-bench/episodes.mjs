@@ -17,7 +17,9 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
-const hybrid = process.argv.includes("--hybrid");
+const turnsOnly = process.argv.includes("--turns");
+const hybrid = turnsOnly || process.argv.includes("--hybrid");
+const modes = turnsOnly ? ["hybrid"] : hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
 const vectors = hybrid ? await (await import("./hybrid-fixture.mjs")).prepare(cases) : null;
 const { client, close } = await createTbrainTestDatabase();
 try {
@@ -37,10 +39,10 @@ try {
       let start = 0;
       const opening = hybrid && turns.find(t=>t.role==="user" && t.content.trim());
       if (opening) indexed++;
-      for (const turn of turns) {
+      for (const [ordinal,turn] of turns.entries()) {
         const {role,content} = turn;
         if (content.trim()) passages.push({
-          i,id:uuid(i+":"+start),episode:episodeIds[i],start,content,
+          i,ordinal,id:uuid(i+":"+start),episode:episodeIds[i],start,content,
           embedding:turn===opening?vectors(content):null,speaker:role==="user"?"tony":role,
         });
         start += content.length + 1;
@@ -57,7 +59,8 @@ try {
       [JSON.stringify(passages.map(({start,...rest})=>({...rest,pos:start,stop:start+rest.content.length})))]);
       const byId = new Map(passages.map(p=>[p.id,p]));
       const result = {};
-      for (const mode of hybrid ? ["episodes","hybrid"] : ["literal","episodes"]) {
+      const citations = [];
+      for (const mode of modes) {
         const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
         const limit = mode==="literal" ? 10 : 20;
         const order = [];
@@ -75,6 +78,7 @@ try {
               assert.equal(read.evidence.text,hit.text);
               assert.equal(read.evidence.role,hit.role);
             }
+            if (turnsOnly) citations.push([passage.i,passage.ordinal]);
             order.push(passage.i);
           }
           offset = page.next_offset;
@@ -84,6 +88,12 @@ try {
       }
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
+      if (turnsOnly) {
+        const supporting = sessions.flatMap((turns,i)=>turns.flatMap((turn,j)=>turn.has_answer===true?[[i,j]]:[]));
+        assert.ok(supporting.length);
+        console.log(JSON.stringify({id,supporting,citations}));
+        continue;
+      }
       assert.equal(new Set(result.episodes).size,result.episodes.length);
       if (hybrid) {
         assert.equal(new Set(result.hybrid).size,result.hybrid.length);

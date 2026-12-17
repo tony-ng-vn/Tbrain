@@ -30,7 +30,7 @@ It uses the nearest eligible passage per episode among up to 64 approximate neig
 Both searches exclude redacted and sender-deleted passages and use the same source, role and time restrictions.
 The score is reciprocal keyword rank plus 0.49 times reciprocal semantic rank, with zero for an absent rank.
 The first keyword hit cannot be displaced because the runner-up can score at most 0.99.
-Overlapping episodes retain their original keyword citation.
+Overlapping episodes use the lexical citation, with [passage selection](turns.md) applied after ranking in v0.73.0.
 The similarity cutoff is a retrieval heuristic, not a confidence estimate.
 
 ## What we measured
