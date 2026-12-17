@@ -11,6 +11,7 @@ See [hybrid retrieval](hybrid.md) for local vector search, the partial-index com
 
 See [citation selection](turns.md) for supporting messages within those same ranked sessions.
 See [multiple citations](multiple.md) for the tradeoff between message coverage and conversation coverage at a fixed limit.
+See [paraphrase coverage](neighbors.md) for hybrid results at five, ten and fifty with matching controls.
 
 ## The first measurable gap
 

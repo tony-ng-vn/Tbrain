@@ -123,3 +123,22 @@ test("multiple citations compete for the same five slots without changing the fi
     assert.throws(()=>compareMultiple([row,...rows.slice(1)]));
   }
 });
+
+test("hybrid extra citations are compared with identical limits, labels and first hits", async () => {
+  const { compareNeighbors } = await import("../experiments/memory-bench/compare-neighbors.mjs");
+  const after3 = load("neighbors-3");
+  const after5 = load("neighbors-5");
+  for (const [cap,after] of [[3,after3],[5,after5]]) {
+    const [overall,dev,reserved] = compareNeighbors(after,cap);
+    assert.deepEqual([overall.n,dev.n,reserved.n],[470,237,233]);
+    assert.equal(overall.after50,overall.before50+overall.gains-overall.losses);
+    assert.equal(overall.changed5,0);
+    assert.deepEqual([overall.before50,overall.after50,overall.gains,overall.losses,overall.readbacks],
+      cap===3 ? [393,410,19,2,22495] : [420,434,16,2,22879]);
+    assert.ok(overall.after50>overall.before50 && reserved.after50>reserved.before50);
+  }
+  assert.throws(()=>compareNeighbors(after5,3));
+  const bad = structuredClone(after3);
+  bad[0].supporting.pop();
+  assert.throws(()=>compareNeighbors(bad,3));
+});

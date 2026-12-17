@@ -75,16 +75,17 @@ export function episodePage(t, eligible, vectorFilters = null, widen = false, mu
     )`}`;
 }
 
-// Expand only the already eligible lexical passages. A semantic-only episode
-// has a null join key and keeps just the indexed passage that matched.
+// Keyword expansion uses only previously filtered passages. With no keyword
+// match the null join key leaves the best indexed neighbor in first place.
 // Give each episode's best message its original position. A second equally
 // strong message costs 1.5 times that position, a third costs twice as much.
 // Ordinary page limits apply to the final ordered list, including lookahead.
 function messagePage(t, ranking, citationScore) {
-  const cap = ranking === "fused" ? "$12" : "$11";
+  const hybrid = ranking === "fused";
+  const cap = hybrid ? "$12" : "$11";
   return `ordered as (
-      select id,episode_id,row_number() over (order by score desc,id) as pos
-      from ${ranking}
+      select id,episode_id,${hybrid ? "semantic_episode," : ""}
+        row_number() over (order by score desc,id) as pos from ${ranking}
     ), choices as (
       select o.pos,coalesce(p.id,o.id) as id,coalesce(${citationScore},1) as quality
       from ordered o left join passages p on p.episode_id=o.episode_id
@@ -96,11 +97,32 @@ function messagePage(t, ranking, citationScore) {
       select id,slot,pos,case when slot=1 then 2*pos
         when quality>0 then pos * (slot+1) * strongest / quality end as cost
       from numbered where slot<=${cap}::int
-    ), page as materialized (
+    ), ${hybrid ? semanticChoices : ""}page as materialized (
       select id,-row_number() over (order by cost,slot,pos) as score
-      from costs order by cost,slot,pos limit $4 offset $5
+      from ${hybrid ? "combined where within_episode<=$12::int" : "costs"}
+      order by cost,slot,pos limit $4 offset $5
     )`;
 }
+
+// Search only the same filtered neighbors that fed the top semantic episodes.
+// A paraphrase competes like an extra citation with a four-position delay
+// (costs are in half positions). Keep keyword ties ahead of vector hits.
+// Deduplicate before counting slots, including when both methods found one ID.
+const semanticChoices = `alternatives as (
+      select o.pos,n.id,row_number() over (partition by o.pos order by n.distance,n.id) as ordinal
+      from ordered o join neighbors n on n.episode_id=o.semantic_episode
+      where n.distance<=0.55
+    ), merged as (
+      select distinct on (pos,id) id,slot,pos,cost
+      from (
+        select id,slot,pos,cost from costs
+        union all
+        select id,5+ordinal,pos,pos*(2+ordinal)+8 from alternatives
+      ) hits order by pos,id,cost,slot
+    ), combined as (
+      select *,row_number() over (partition by pos order by cost,slot) as within_episode
+      from merged
+    ), `;
 
 // Keep speaker intent in the cache key even when stop-word removal makes
 // two questions identical. This is a preference, never an attribution.
@@ -142,7 +164,7 @@ function hybridRanks(t, filters, widen) {
       select episode_id,id,row_number() over (order by score desc,id) as pos
       from lexical order by score desc,id limit 20
     ), fused as (
-      select coalesce(k.id,s.id) as id,k.episode_id,
+      select coalesce(k.id,s.id) as id,k.episode_id,s.episode_id as semantic_episode,
         coalesce(1.0/k.pos,0) + coalesce(0.49/s.pos,0) as score
       from keywords k full join semantic s using (episode_id)
     ),`;

@@ -434,7 +434,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:multiple
-      ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes. " : ""}Missing evidence is unknown.`
+      ? `Up to ${per_episode} matching passages per episode, sharing one result limit. ${hybrid ? "Indexed neighbors can add related episodes and passages. " : ""}Missing evidence is unknown.`
       : hybrid
       ? "Hybrid episode search combines keyword matches with approximate neighbors of indexed evidence. Up to 20 results per method. Verify each citation. Missing evidence is unknown."
       : terms

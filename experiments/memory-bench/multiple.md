@@ -25,7 +25,7 @@ Reading farther until five distinct sessions appear recovers 436, at the cost of
 Keep the default for breadth.
 
 At up to 50 messages, complete turn coverage reached 393 of 470.
-The earlier run stopped at 20, so there is no paired comparison at 50.
+The earlier one-per-episode run stopped at 20, so there is no paired comparison at 50.
 [Attemory reports](https://github.com/AttemorySystem/attemory/blob/main/benchmarks/LongMemEval.md) 81.70% at five and 99.15% at fifty with Qwen3.5 9B.
 Halving the published error rates would require 427 and 469 complete hits, respectively.
 These are diagnostic targets based on rounded published scores.
@@ -50,7 +50,8 @@ The results do not establish answer accuracy, latency, approximate index perform
 ## Reproduce
 
 Run the first command offline for the recorded comparison.
-For a new run, use the [pinned data and disposable database setup](README.md#how-to-run-it).
+To reproduce these historical results, run the database commands at v0.74.0 with the [pinned data and disposable database setup](README.md#how-to-run-it).
+See [paraphrase coverage](neighbors.md) for the later hybrid reader.
 
 ```sh
 node experiments/memory-bench/compare-multiple.mjs

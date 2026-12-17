@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.75.0
+
+2026-12-16
+
+**API**
+
+- Keep eligible paraphrases alongside keyword matches in local hybrid search when requesting multiple messages per episode.
+- Count a passage only once even when it matches both ways and keep the default single citation unchanged.
+
+**Docs**
+
+- Compare supporting message retrieval at five, ten and fifty results with equal per-episode limits.
+
 ## v0.74.0
 
 2026-12-16

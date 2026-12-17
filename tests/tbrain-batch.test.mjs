@@ -255,7 +255,11 @@ test("hybrid search cites semantic matches, deduplicates episodes and filters bo
   assert.equal(full.hits.length,3);
   assert.deepEqual(new Set(full.hits.map(h=>h.archive_id)),new Set([a.id,b.id,c.id]));
   assert.deepEqual(await ask(),full);
-  assert.deepEqual((await ask({per_episode:3})).hits,full.hits);
+  const expanded = (await ask({per_episode:3})).hits;
+  assert.deepEqual(expanded.slice(0,3),full.hits);
+  assert.equal(expanded.length,4);
+  assert.equal(expanded[3].id,a.evidence_ids[1]);
+  assert.deepEqual((await ask({per_episode:3,role:"user"})).hits,full.hits);
   assert.deepEqual((await ask({per_episode:3,until:"2020-01-01T00:00:00Z"})).hits,[]);
   const hit = full.hits.find(h=>h.archive_id===a.id);
   assert.equal(hit.id,a.evidence_ids[0]);
@@ -361,4 +365,37 @@ test("extra citations compete within the page budget and paginate without repeat
   }
   for (const per_episode of [0,6,1.5]) await assert.rejects(search({per_episode}));
   await assert.rejects(search({mode:"literal",per_episode:2}),{code:"invalid"});
+});
+
+test("hybrid pages retain a paraphrase alongside an eligible keyword match from the same episode", async t => {
+  const { db, packet, options } = await setup(t,6);
+  const { client } = db;
+  const texts = ["cycling in Rome","bicycle ride","cycling","train trip","missing","airplane"];
+  packet.messages.forEach((message,i)=> { message.text=texts[i]; });
+  const { evidence_ids:ids } = await importTransfer(client,"brain_dev",packet,options);
+  const v = y=>[1,y,...Array(766).fill(0)];
+  for (const [i,y] of [0.1,0,0.2,4,0.3].entries()) {
+    await client.query("update brain_dev.evidence set embedding=$2::vector where id=$1",[ids[i],JSON.stringify(v(y))]);
+  }
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[4]]);
+  const cache = new Map();
+  const run = options=>searchArchive(client,"brain_dev",{mode:"hybrid",query:"cycling",...options},
+    {cache,embedQuery:async()=>v(0)});
+  const base = await run({});
+  const multi = await run({per_episode:5});
+  assert.equal(base.hits.length,1);
+  assert.deepEqual(multi.hits[0],base.hits[0]);
+  assert.equal(multi.hits.length,3);
+  assert.deepEqual(new Set(multi.hits.map(h=>h.id)),new Set(ids.slice(0,3)));
+  assert.equal(multi.next_offset,null);
+  assert.deepEqual((await run({per_episode:2})).hits,multi.hits.slice(0,2));
+  const first = await run({per_episode:5,limit:2});
+  const last = await run({per_episode:5,limit:2,offset:first.next_offset});
+  assert.deepEqual([...first.hits,...last.hits],multi.hits);
+  assert.deepEqual((await run({per_episode:5,role:"user"})).hits.map(h=>h.id).sort(),[ids[0],ids[2]].sort());
+  assert.deepEqual((await run({per_episode:5,from:"2026-09-23T00:00:00Z"})).hits.map(h=>h.id),[ids[0]]);
+  const paraphrase = multi.hits.find(h=>h.id===ids[1]);
+  assert.equal((await readEvidence(client,"brain_dev",paraphrase.read.arguments)).evidence.text,texts[1]);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  assert.equal((await run({per_episode:5})).hits.length,2);
 });
