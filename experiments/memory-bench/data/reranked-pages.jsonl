@@ -1,0 +1,60 @@
+{"query":"my case3 case4 case5","pair":1,"first":"previous","previous":[11.014625,10.726291,10.756833],"current":[10.821167,0.713792,0.7395]}
+{"query":"my case3 case4 case5","pair":2,"first":"current","previous":[10.551291,10.895542,10.508667],"current":[10.529916,0.640291,0.6085]}
+{"query":"my case3 case4 case5","pair":3,"first":"previous","previous":[10.26725,10.156292,10.347208],"current":[9.970042,0.575584,0.633333]}
+{"query":"my case3 case4 case5","pair":4,"first":"current","previous":[10.702042,10.067167,10.448583],"current":[11.062208,0.634208,0.553]}
+{"query":"my case3 case4 case5","pair":5,"first":"previous","previous":[10.313208,10.194708,10.2765],"current":[10.8195,0.618459,0.650292]}
+{"query":"my case3 case4 case5","pair":6,"first":"current","previous":[10.360625,10.285708,10.247125],"current":[10.5535,0.590416,0.593916]}
+{"query":"my case3 case4 case5","pair":7,"first":"previous","previous":[10.231583,10.260541,11.220375],"current":[10.638375,0.599209,0.578875]}
+{"query":"my case3 case4 case5","pair":8,"first":"current","previous":[10.498541,10.232625,10.240958],"current":[10.2115,0.522667,0.48475]}
+{"query":"my case3 case4 case5","pair":9,"first":"previous","previous":[10.50225,10.509667,10.498458],"current":[10.269542,0.537083,0.469792]}
+{"query":"my case3 case4 case5","pair":10,"first":"current","previous":[10.199458,10.451667,10.730209],"current":[10.344542,0.494584,0.479583]}
+{"query":"my case3 case4 case5","pair":11,"first":"previous","previous":[10.790583,10.3415,10.16325],"current":[10.092625,0.60575,0.557291]}
+{"query":"my case3 case4 case5","pair":12,"first":"current","previous":[10.042708,10.15675,10.659041],"current":[10.253,0.550709,0.548166]}
+{"query":"my case3 case4 case5","pair":13,"first":"previous","previous":[10.356708,9.975292,10.109667],"current":[9.963542,0.55025,0.481917]}
+{"query":"my case3 case4 case5","pair":14,"first":"current","previous":[10.832667,10.410958,10.309125],"current":[12.835167,0.71825,0.611292]}
+{"query":"my case3 case4 case5","pair":15,"first":"previous","previous":[9.903416,10.012,10.180083],"current":[10.168625,0.605792,0.760542]}
+{"query":"my case6 case7","pair":1,"first":"previous","previous":[8.879459,8.870042,9.071958],"current":[9.455458,0.598667,0.5235]}
+{"query":"my case6 case7","pair":2,"first":"current","previous":[9.085084,8.828083,8.876167],"current":[9.489625,0.538,0.547208]}
+{"query":"my case6 case7","pair":3,"first":"previous","previous":[8.845416,9.117541,9.413667],"current":[9.643667,0.564833,0.541291]}
+{"query":"my case6 case7","pair":4,"first":"current","previous":[9.423917,8.949458,8.916167],"current":[9.505167,0.537542,0.510666]}
+{"query":"my case6 case7","pair":5,"first":"previous","previous":[9.113875,9.467625,10.306958],"current":[9.59325,0.545958,0.54725]}
+{"query":"my case6 case7","pair":6,"first":"current","previous":[8.998375,9.098667,9.017],"current":[9.13525,0.556333,0.508667]}
+{"query":"my case6 case7","pair":7,"first":"previous","previous":[8.8985,8.898416,9.665167],"current":[9.399334,0.562333,0.524875]}
+{"query":"my case6 case7","pair":8,"first":"current","previous":[9.038417,8.876625,8.949375],"current":[9.243708,0.511916,0.500292]}
+{"query":"my case6 case7","pair":9,"first":"previous","previous":[8.897667,9.027458,9.808958],"current":[9.405625,0.5925,0.5875]}
+{"query":"my case6 case7","pair":10,"first":"current","previous":[9.173416,9.117834,9.2425],"current":[9.162084,0.539208,0.512375]}
+{"query":"my case6 case7","pair":11,"first":"previous","previous":[9.003541,10.109042,9.6495],"current":[9.016625,0.520708,0.511]}
+{"query":"my case6 case7","pair":12,"first":"current","previous":[8.933333,8.849625,9.040833],"current":[8.990459,0.478709,0.455792]}
+{"query":"my case6 case7","pair":13,"first":"previous","previous":[9.099833,9.472125,9.250584],"current":[9.072333,0.499416,0.468917]}
+{"query":"my case6 case7","pair":14,"first":"current","previous":[8.815209,8.873417,9.06275],"current":[8.816,0.459125,0.474792]}
+{"query":"my case6 case7","pair":15,"first":"previous","previous":[9.174917,9.71,9.387125],"current":[9.291083,0.565042,0.484833]}
+{"query":"my track3 track4 track5","pair":1,"first":"previous","previous":[15.720959,15.442375,15.056125],"current":[14.7385,0.601542,0.581709]}
+{"query":"my track3 track4 track5","pair":2,"first":"current","previous":[14.596375,15.046167,15.178833],"current":[14.544834,0.607917,0.531]}
+{"query":"my track3 track4 track5","pair":3,"first":"previous","previous":[14.495708,14.29125,14.30525],"current":[14.555333,0.617583,0.629458]}
+{"query":"my track3 track4 track5","pair":4,"first":"current","previous":[14.736792,14.397959,14.355],"current":[15.28,0.613292,0.56125]}
+{"query":"my track3 track4 track5","pair":5,"first":"previous","previous":[14.902625,14.890583,14.75325],"current":[14.574458,0.558125,0.597458]}
+{"query":"my track3 track4 track5","pair":6,"first":"current","previous":[15.026083,15.08125,14.376667],"current":[16.787292,0.568291,0.560666]}
+{"query":"my track3 track4 track5","pair":7,"first":"previous","previous":[14.2755,14.12675,15.206542],"current":[14.791583,0.573542,0.638583]}
+{"query":"my track3 track4 track5","pair":8,"first":"current","previous":[14.28325,14.215042,15.282833],"current":[14.445333,0.543042,0.503375]}
+{"query":"my track3 track4 track5","pair":9,"first":"previous","previous":[14.828667,14.302583,14.601125],"current":[14.232958,0.561291,0.546167]}
+{"query":"my track3 track4 track5","pair":10,"first":"current","previous":[14.992042,14.143,14.53],"current":[15.37325,0.611292,0.515209]}
+{"query":"my track3 track4 track5","pair":11,"first":"previous","previous":[14.764208,15.577208,14.958417],"current":[14.462042,0.638792,0.56125]}
+{"query":"my track3 track4 track5","pair":12,"first":"current","previous":[14.712417,15.6535,15.365041],"current":[14.5905,0.600333,0.517625]}
+{"query":"my track3 track4 track5","pair":13,"first":"previous","previous":[14.706292,14.702833,15.1985],"current":[15.083125,0.706625,0.571458]}
+{"query":"my track3 track4 track5","pair":14,"first":"current","previous":[14.673333,14.46125,15.274042],"current":[14.548417,0.55975,0.621084]}
+{"query":"my track3 track4 track5","pair":15,"first":"previous","previous":[15.023708,14.235792,14.284625],"current":[14.319875,0.582416,0.568166]}
+{"query":"my topic3 topic4 topic5","pair":1,"first":"previous","previous":[61.664583,61.093333,61.052917],"current":[62.349875,0.814834,0.536083]}
+{"query":"my topic3 topic4 topic5","pair":2,"first":"current","previous":[60.8355,68.253917,61.941959],"current":[61.065166,0.693542,0.510584]}
+{"query":"my topic3 topic4 topic5","pair":3,"first":"previous","previous":[61.876958,61.23475,61.396833],"current":[61.273833,0.775208,0.587167]}
+{"query":"my topic3 topic4 topic5","pair":4,"first":"current","previous":[61.08225,61.976,61.793916],"current":[61.35275,0.703666,0.513667]}
+{"query":"my topic3 topic4 topic5","pair":5,"first":"previous","previous":[61.681917,62.644292,61.901583],"current":[61.4385,0.74175,0.542667]}
+{"query":"my topic3 topic4 topic5","pair":6,"first":"current","previous":[61.232125,62.208833,61.742291],"current":[60.800083,0.713083,0.520917]}
+{"query":"my topic3 topic4 topic5","pair":7,"first":"previous","previous":[61.330917,61.853708,63.203958],"current":[62.08275,0.762333,0.579459]}
+{"query":"my topic3 topic4 topic5","pair":8,"first":"current","previous":[62.296625,62.403375,62.067083],"current":[61.009625,0.729125,0.508542]}
+{"query":"my topic3 topic4 topic5","pair":9,"first":"previous","previous":[61.519375,61.759167,61.791458],"current":[61.774458,0.753959,0.550708]}
+{"query":"my topic3 topic4 topic5","pair":10,"first":"current","previous":[61.207125,62.636959,62.525084],"current":[61.421583,0.707083,0.482916]}
+{"query":"my topic3 topic4 topic5","pair":11,"first":"previous","previous":[61.875666,62.185083,62.270875],"current":[61.279834,0.735416,0.555208]}
+{"query":"my topic3 topic4 topic5","pair":12,"first":"current","previous":[61.783,61.502792,61.788583],"current":[61.656041,0.6715,0.52]}
+{"query":"my topic3 topic4 topic5","pair":13,"first":"previous","previous":[60.921208,61.346084,61.512208],"current":[62.205916,0.7845,0.517709]}
+{"query":"my topic3 topic4 topic5","pair":14,"first":"current","previous":[61.212583,61.133292,62.358667],"current":[61.274708,0.727917,0.478084]}
+{"query":"my topic3 topic4 topic5","pair":15,"first":"previous","previous":[61.450834,61.919,61.652292],"current":[62.595583,0.756167,0.58275]}
