@@ -2,36 +2,36 @@ name: Recall quality
 
 on:
   pull_request:
+    # The frozen harness imports only retrieval and embeddings from this checkout.
+    # The app job runs the live recall unit and round-trip tests on every code PR.
     paths:
-      - 'scripts/**'
-      - 'tests/retrieval-shared.test.mjs'
-      - 'tests/recall-roundtrips.test.mjs'
+      - 'scripts/lib/retrieval/**'
+      - 'scripts/lib/embeddings.mjs'
       - 'package*.json'
       - '.github/workflows/recall-bench.yml'
+      - '.github/ci/smoke-vectors.mjs'
   push:
     branches: [main]
-    paths: ['scripts/lib/retrieval/**', 'scripts/lib/embeddings.mjs', '.github/workflows/recall-bench.yml']
+    paths:
+      - 'scripts/lib/retrieval/**'
+      - 'scripts/lib/embeddings.mjs'
+      - 'package*.json'
+      - '.github/workflows/recall-bench.yml'
+      - '.github/ci/smoke-vectors.mjs'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
+  ONNXRUNTIME_NODE_INSTALL: skip
   RECALL_FLOOR: '0.95'
 
 jobs:
-  recall:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npm run test:recall
-
   smoke:
     name: recall-bench smoke
     runs-on: ubuntu-latest
@@ -58,7 +58,6 @@ jobs:
           path: frozen
           sparse-checkout: |
             experiments/recall-bench
-            tests
           persist-credentials: false
       - run: cp -R frozen/experiments/recall-bench/. experiments/recall-bench/
 
@@ -67,7 +66,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - run: npm ci
+      - run: npm ci --prefer-offline
 
       - name: Check for a working PostgreSQL client
         run: |
@@ -78,17 +77,50 @@ jobs:
           fi
 
       - name: Cache embedding model
+        id: model
         uses: actions/cache@v4
         with:
           path: ~/.fuzzy-brain/models
           key: ${{ runner.os }}-hf-model-nomic-ai-nomic-embed-text-v1.5
 
-
       - name: Generate the smoke1k corpus
         run: node experiments/recall-bench/gen-corpus.mjs --tier smoke1k --split both --verify
 
+      # Never reuse a score, query vector, index or oracle. A manual run also
+      # rebuilds every document embedding as an independent cold check.
+      - name: Fingerprint model files and locked dependencies
+        id: inputs
+        if: steps.model.outputs.cache-hit == 'true' && github.event_name != 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          model=~/.fuzzy-brain/models/nomic-ai/nomic-embed-text-v1.5
+          # An incomplete model cache must take the cold path.
+          [[ -f "$model/onnx/model.onnx" && -f "$model/tokenizer.json" ]] || exit 0
+          digest=$({
+            jq -c 'del(.version, .packages[""].version)' package-lock.json
+            sha256sum "$model"/*.json "$model"/onnx/model.onnx
+          } | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Cache synthetic document vectors
+        id: vectors
+        if: steps.inputs.outputs.digest != ''
+        uses: actions/cache@v4
+        with:
+          path: experiments/recall-bench/.out/smoke1k/document-vectors.json
+          key: smoke-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.digest }}-${{ hashFiles('experiments/recall-bench/.out/smoke1k/memories.jsonl', 'experiments/recall-bench/load.mjs', 'scripts/lib/embeddings.mjs', '.github/ci/smoke-vectors.mjs') }}
+
       - name: Load smoke1k with real embeddings
-        run: node experiments/recall-bench/load.mjs --tier smoke1k
+        env:
+          RESTORE: ${{ steps.vectors.outputs.cache-hit }}
+        run: |
+          if [[ "$RESTORE" == true ]]; then
+            node .github/ci/smoke-vectors.mjs restore
+            node experiments/recall-bench/load.mjs --tier smoke1k --resume
+          else
+            node experiments/recall-bench/load.mjs --tier smoke1k
+            node .github/ci/smoke-vectors.mjs save
+          fi
 
       - name: Verify the oracle
         run: node experiments/recall-bench/load.mjs --tier smoke1k --verify-oracle
@@ -128,6 +160,6 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - run: npm ci
+      - run: npm ci --prefer-offline
 
       - run: RECALL_BENCH_HEAVY=1 node --test tests/recall-bench-corpus.test.mjs
