@@ -529,8 +529,17 @@ A match past the initial 4,000 UTF-16 units moves the excerpt to the first match
 The hit's `text_offset` is relative to the original passage.
 Use `read_evidence` with an earlier offset for preceding text inside the same message.
 
-The [optional index and synthetic measurements](../experiments/memory-bench/exact.md) describe costs on a large archive.
-Exact mode works without that addition.
+Fresh empty archives pair the prefix trigram index with an index of potentially long passages.
+Run `node scripts/tbrain.mjs status` or call `status` via MCP.
+Under `exact_search_indexes`, `quote_prefix` and `long_quotes` indicate whether the corresponding named indexes on this schema's evidence table are valid and ready.
+These flags do not verify custom index definitions, planner choices or answer completeness.
+Missing indexes can slow searches without disabling them.
+
+If `long_quotes` is false on an older archive, rehearse the additive upgrade with `BRAIN_SCHEMA=brain_dev npm run search:exact-index` on a disposable database.
+Only with explicit production approval, use `BRAIN_SCHEMA=public npm run search:exact-index -- --authorize-production`.
+The build reads the table and blocks writes, so schedule it for a maintenance window.
+Do not replay historical schema changes to upgrade a populated database.
+The [measurements](../experiments/memory-bench/exact.md) show why long-message collections can still be slow.
 For IDs such as `Build012345`, an unfiltered search can use a shorter index lookup when the prefix is common.
 The complete ID still has to match, including case and leading zeros.
 A rare query can require a large scan on an unindexed installation.

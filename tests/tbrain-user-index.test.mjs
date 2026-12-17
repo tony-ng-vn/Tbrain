@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { importTransfer, searchArchive } from "../scripts/lib/tbrain-store.mjs";
+import { archiveStatus, importTransfer, searchArchive } from "../scripts/lib/tbrain-store.mjs";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
 
@@ -49,7 +49,7 @@ test("the optional user index preserves portable and legacy attribution across n
   }
 });
 
-test("the optional exact index preserves matches crossing the trigram prefix",async t=>{
+test("fresh archives have both exact indexes and populated archives keep explicit upgrades",async t=>{
   const {client,url}=await isolatedDatabase(t);
   const install=schema=>execFileSync(process.execPath,["scripts/exact-search-migrate.mjs"],{
     env:{...process.env,DATABASE_URL:url,BRAIN_SCHEMA:schema},encoding:"utf8",stdio:"pipe",
@@ -57,6 +57,9 @@ test("the optional exact index preserves matches crossing the trigram prefix",as
   assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));
   const source=randomUUID();
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  const status=async()=> (await archiveStatus(client,"brain_dev")).exact_search_indexes;
+  const both={quote_prefix:true,long_quotes:true};
+  assert.deepEqual(await status(),both);
   const query="A_!%\\alpha";
   const texts=[query,"x".repeat(1999)+query,"x".repeat(3000)+query,"A0!ok\\alpha"];
   const ids=[];
@@ -70,8 +73,17 @@ test("the optional exact index preserves matches crossing the trigram prefix",as
   const search=()=>searchArchive(client,"brain_dev",{mode:"exact",query});
   const before=await search();
   assert.deepEqual(before.hits.map(h=>h.id),ids.slice(0,3).sort());
+  // Simulate a populated installation created before the default changed.
+  await client.query("drop index brain_dev.evidence_long_quote_idx");
+  const {readFile}=await import("node:fs/promises");
+  await client.query("begin; set local search_path=brain_dev,public");
+  await client.query(await readFile(new URL("../scripts/schema.sql",import.meta.url),"utf8"));
+  await client.query("commit");
+  assert.deepEqual(await status(),{quote_prefix:true,long_quotes:false});
+  assert.deepEqual(await search(),before);
   for (let i=0;i<2;i++) assert.equal(JSON.parse(install("brain_dev")).state,"migrated");
   const {rows}=await client.query("select indexdef from pg_indexes where schemaname='brain_dev' and indexname='evidence_long_quote_idx'");
+  assert.deepEqual(await status(),both);
   assert.match(rows[0].indexdef,/octet_length\(quote\) > 2000/);
   assert.deepEqual(await search(),before);
   const {readEvidence}=await import("../scripts/lib/tbrain-store.mjs");

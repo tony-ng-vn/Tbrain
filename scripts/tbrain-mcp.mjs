@@ -129,7 +129,7 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
     });
   };
   register("index_status", "Count stored evidence for a source_id or receipt_id, or all evidence and approved nodes. Counts include stored rows, not just visible search matches.", indexScopeShape, input => services.indexStatus(input));
-  register("status", "Report archive availability, coverage, and whether capture is enabled in this server.", {}, async () => ({
+  register("status", "Report archive availability, exact search indexes, coverage, and whether capture is enabled in this server.", {}, async () => ({
     ...await services.archiveStatus(), capture_enabled: allowCapture === true,
     authorized_source_ids: [...allowed],
   }));
