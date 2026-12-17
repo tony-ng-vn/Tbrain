@@ -328,3 +328,43 @@ test("only idle exclusive connections can omit the transaction check while ranki
     assert.equal(!/set_config|pg_current_xact_id_if_assigned/.test(rank),parallel);
   }
 });
+
+test("recommendation pages consider forty on short reads and retain stable cache boundaries",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`with source as (
+      insert into brain_dev.sources(kind,label) values('codex_session','synthetic') returning id
+    ), episodes as (
+      insert into brain_dev.episodes(source_id,raw) select id,'quartz' from source,generate_series(1,12) returning id
+    ), numbered as (
+      select id,i,row_number() over(partition by i order by id) as n
+      from episodes,generate_series(1,5) i
+    ) insert into brain_dev.evidence(id,episode_id,quote,start_offset,end_offset,speaker)
+      select (lpad(i::text,8,'0')||'-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,id,
+        case when i=3 and n in (5,6) then 'I prefer quartz' else 'I review quartz' end,
+        i*20,i*20+15,'tony' from numbered`);
+  const models={embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>{assert.equal(texts.length,20);return texts.map(()=>0);}};
+  const cache=new Map();
+  const read=(offset,limit,options={},saved=cache)=>searchArchive(client,"brain_dev",
+    {query:"Can you recommend quartz for me?",mode:"hybrid",per_episode:5,rerank:true,offset,limit,...options},
+    {...models,cache:saved});
+  await client.query("begin isolation level repeatable read read only");
+  // Equal lengths and deterministic IDs put both preferences beyond the
+  // model batch, inside the second page of ordinary hybrid results.
+  const second=await read(20,20,{rerank:false},null);
+  assert.equal(second.hits.filter(h=>h.text==="I prefer quartz").length,2);
+  const short=await read(0,5);
+  assert.deepEqual(short.hits.slice(3).map(h=>h.text),["I prefer quartz","I prefer quartz"]);
+  const hits=[];
+  for (const offset of [0,20,40]) hits.push(...(await read(offset,20)).hits);
+  assert.equal(new Set(hits.map(h=>h.id)).size,60);
+  assert.deepEqual(short.hits,hits.slice(0,5));
+  for (const offset of [0,4,9,19,34,39,40]) {
+    assert.deepEqual((await read(offset,7,{},null)).hits,hits.slice(offset,offset+7));
+  }
+  assert.deepEqual((await read(0,5,{role:"assistant"})).hits,[]);
+  await client.query("commit");
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[short.hits[3].id]);
+  assert.ok(!(await read(0,5)).hits.some(h=>h.id===short.hits[3].id));
+});

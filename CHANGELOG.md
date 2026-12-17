@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.99.0
+
+2026-12-17
+
+**API**
+
+- Use up to forty eligible messages to find user preferences for personal recommendation requests with multiple local hybrid citations per conversation.
+- Keep the first three citations fixed and score at most twenty messages with the local model.
+
+**Tools**
+
+- Compare early coverage with both indexing budgets and citation caps, including the original ranks of promoted messages.
+
+**Docs**
+
+- Document recommendation ranking, pagination and the cost of reading a wider candidate pool.
+
 ## v0.98.0
 
 2026-12-17

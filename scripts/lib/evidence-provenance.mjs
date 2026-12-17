@@ -12,6 +12,11 @@ export function legacyEvidenceProvenance({ source_id, source_kind, source_locato
   };
 }
 
+// Use the same attribution for ranking and for the returned citation.
+export function archiveEvidenceRole(row) {
+  return row.message?.role ?? legacyEvidenceProvenance({...row,source_kind:row.kind}).role;
+}
+
 // Every portable importer stores message.role in evidence.speaker. Only a
 // linked archive message has this contract. Names still come from the bundle.
 export function evidenceRoleSql({ sourceKind, sourceLocator, speaker, archiveId }) {

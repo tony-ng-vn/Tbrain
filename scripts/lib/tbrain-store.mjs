@@ -1,12 +1,12 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, eventQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, eventQuestion, recommendationQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { archiveScope, episodePage, episodeParams, episodeTerms, historyPreference, searchBreadthSql } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { schemaTables, insertEvidenceRows } from "../brain.mjs";
 import { prepareTransfer, sourceIsAllowed } from "./tbrain-transfer.mjs";
-import { archiveAttributionSql, evidenceRoleSql, legacyEvidenceProvenance } from "./evidence-provenance.mjs";
+import { archiveAttributionSql, archiveEvidenceRole, evidenceRoleSql, legacyEvidenceProvenance } from "./evidence-provenance.mjs";
 
 export function archiveError(code) { return Object.assign(new Error(`Tbrain ${code}`), { code }); }
 const safeCodes = new Set(["invalid", "unauthorized", "excluded", "conflict", "not_found", "unavailable"]);
@@ -433,7 +433,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     ? historyPreference(query,events) : null;
   // Keep role- and time-constrained searches citation-only.
   const withOpenings = wide && events && !role && !from && !until;
-  const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings) : 0;
+  const recommendations = rerank && recommendationQuestion(query,ranking[2],per_episode);
+  const depth = rerank ? candidateDepth(ranking[2],offset,limit,withOpenings || recommendations) : 0;
   const reorder = offset<depth;
   const distances = reorder && events;
   const useOpening = reorder && withOpenings;
@@ -461,8 +462,8 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const local = client.host?.startsWith("/") || ["localhost","127.0.0.1","::1"].includes(client.host);
   const separateBreadth = exclusive && setSearchBreadth && local && !source_id;
   const freshRead = exclusive && idle && (!hybrid || separateBreadth);
-  // Reranked reads start at zero. The first ten are independent of the
-  // personal tail, so a deeper ranking can serve a shallower request.
+  // Reranked reads start at zero. Requests that can promote beyond
+  // the first twenty always take the full window, even on short pages.
   // Keep every other search parameter and the exact model query in the key.
   const identity = cache && reorder ? params.with(3,null) : params;
   const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,setSearchBreadth,wide,blend,history,reorder ? query : null])).digest("hex");
@@ -556,7 +557,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     hits:rows.slice(0,limit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
       speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
-      role:r.message?.role ?? legacyEvidenceProvenance({ ...r, source_kind: r.kind }).role,
+      role:archiveEvidenceRole(r),
       at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
       source:{id:r.source_id,kind:r.kind,label:r.label,locator:r.source_locator,
         occurred_at:r.source_occurred_at??null,occurred_until:r.source_occurred_until??null},ordinal:r.ordinal,
