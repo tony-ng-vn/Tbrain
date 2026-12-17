@@ -743,3 +743,59 @@ test("wide search keeps a leading semantic citation even when the wider keyword 
   assert.ok(later.some(h=>h.id===semantic));
   assert.ok(!later.some(h=>h.id===lexical));
 });
+
+test("wide event ranking uses visible openings without returning them or crossing filters", async t => {
+  const {db,packet,options}=await setup(t,2);
+  const openings=new Map();
+  for (let i=0;i<4;i++) {
+    packet.source_key=randomUUID();
+    packet.messages[0].text="Opening "+i+" "+ "x".repeat(750);
+    packet.messages[1].text="Quartz samples "+i;
+    packet.messages[1].at="2026-09-25T00:00:00.000Z";
+    const {evidence_ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    if (i===0) await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[evidence_ids[0]]);
+    openings.set(packet.messages[1].text,i===0 ? packet.messages[1].text : packet.messages[0].text.slice(0,700));
+  }
+  const calls=[];
+  const deps={cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>{
+      calls.push(texts);
+      return texts.map((_,i)=>calls.length===2 && i===3 ? 12 : 0);
+    }};
+  const input={query:"How many quartz samples did I buy?",mode:"hybrid",wide:true,rerank:true};
+  const search=opts=>searchArchive(db.client,"brain_dev",{...input,...opts},deps);
+  const {hits}=await search({rerank:false});
+  assert.equal(hits.length,4);
+  const page=await search();
+  assert.deepEqual(calls,[hits.map(h=>h.text),hits.map(h=>openings.get(h.text))]);
+  assert.deepEqual(page.hits,[hits[0],hits[3],hits[1],hits[2]]);
+  assert.doesNotMatch(JSON.stringify(page),/Opening/);
+  assert.deepEqual(await search(),page);
+  assert.equal(calls.length,2);
+  for (const opts of [{role:"assistant"},{from:"2026-09-24T12:00:00Z"},{wide:false},{query:"Quartz samples"}]) {
+    calls.length=0;
+    await search(opts);
+    assert.deepEqual(calls,[hits.map(h=>h.text)]);
+  }
+});
+
+test("wide ranking ignores unverified speaker names and redacted openings", async t=>{
+  const {db,packet}=await setup(t,2);
+  for (const [speaker,reason] of [["tony",null],["user",null],["tony","sensitive"]]) {
+    const quote=reason ? "[REDACTED:sensitive]" : "Unknown author";
+    const source=reason
+      ? (await db.client.query("insert into brain_dev.sources(kind,label) values('codex_session',$1) returning id",[randomUUID()])).rows[0].id
+      : packet.source_id;
+    const raw=quote+" quartz";
+    const {rows:[{id}]}=await db.client.query("insert into brain_dev.episodes(source_id,raw) values($1,$2) returning id",[source,raw]);
+    await db.client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,redaction_reason)
+      values ($1,$2,$3,0,$4,$5), ($1,'quartz','assistant',$6,$7,null)`,
+    [id,quote,speaker,quote.length,reason,quote.length+1,raw.length]);
+  }
+  const calls=[];
+  await searchArchive(db.client,"brain_dev",{mode:"hybrid",query:"When did I buy quartz?",wide:true,rerank:true},{
+    embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>{calls.push(texts);return texts.map(()=>0);},
+  });
+  assert.deepEqual(calls,[["quartz","quartz","quartz"]]);
+});

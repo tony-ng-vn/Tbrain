@@ -16,7 +16,7 @@ function checkPairs(pairs,max) {
   assert.equal(new Set(pairs.map(([i])=>i)).size,pairs.length);
 }
 
-export function compareWide(index,rows) {
+function checkedCases(index,rows) {
   assert.ok(["opening","expanded"].includes(index));
   const base=index==="opening" ? openings : users;
   const sessions=keyed(load(index+"-sessions"));
@@ -44,8 +44,17 @@ export function compareWide(index,rows) {
     reads+=standard.length+wide.length*2;
     return {split,gold,supporting,standard,wide,previous:current.map(i=>standard[i]),ranked:order.map(i=>wide[i])};
   });
+  return {cases,reads,ceiling};
+}
+
+export function compareWide(index,rows) {
+  const {cases,reads,ceiling}=checkedCases(index,rows);
+  return {scores:scoreCases(index,cases,[false,true]),reads,ceiling};
+}
+
+function scoreCases(index,cases,settings) {
   const scores=[];
-  for (const unit of ["session","message"]) for (const rerank of [false,true]) {
+  for (const unit of ["session","message"]) for (const rerank of settings) {
     // The previous single-citation reranker has a pinned top ten only.
     for (const k of rerank ? [5,10] : [5,10,20,40,50,80]) {
       const compared=cases.map(({split,gold,supporting,standard,wide,previous,ranked})=>{
@@ -64,7 +73,49 @@ export function compareWide(index,rows) {
       }
     }
   }
-  return {scores,reads,ceiling};
+  return scores;
+}
+
+// Hold every selected passage fixed and compare just the reranking.
+// Preserve one complete permutation per question, even for unchanged rows.
+export function compareOpenings(index,orders,replay) {
+  const baseline=load("wide-"+index);
+  assert.deepEqual(orders.map(r=>r.id),baseline.map(r=>r.id));
+  const rows=baseline.map((r,i)=>({...r,order:orders[i].order}));
+  if (replay) assert.deepEqual(replay,rows);
+  const {cases}=checkedCases(index,rows);
+  let changed=0;
+  for (const [i,{wide,order}] of rows.entries()) {
+    const before=baseline[i].order;
+    if (order.some((pos,j)=>pos!==before[j])) changed++;
+    cases[i].previous=before.map(j=>wide[j]);
+  }
+  return {changed,scores:scoreCases(index,cases,[true])};
+}
+
+// The warm timing sample alternates execution order. Check both readers
+// against their full replays before removing the two model warmups.
+export function openingTimes(rows) {
+  const before=keyed(load("wide-expanded"));
+  const after=keyed(load("openings-expanded"));
+  assert.equal(rows.length,34);
+  assert.equal(keyed(rows).size,34);
+  for (const [i,{n,id,hits,ms}] of rows.entries()) {
+    assert.equal(n,i);
+    const {wide,order}=before.get(id);
+    assert.deepEqual(hits,[order,after.get(id).order].map(o=>o.slice(0,5).map(j=>wide[j])));
+    assert.ok(ms.length===2 && ms.every(x=>Number.isFinite(x) && x>0));
+  }
+  const {n,median,wideMedian,p95,wideP95}=times(rows.slice(2));
+  return {n,median,openingMedian:wideMedian,p95,openingP95:wideP95};
+}
+
+function times(pairs) {
+  const at=(column,q)=>{
+    const ms=pairs.map(row=>row.ms[column]).sort((a,b)=>a-b);
+    return +ms[Math.ceil(q*ms.length)-1].toFixed(2);
+  };
+  return {n:pairs.length,median:at(0,.5),wideMedian:at(1,.5),p95:at(0,.95),wideP95:at(1,.95)};
 }
 
 export function scaleTimes(rows) {
@@ -77,28 +128,25 @@ export function scaleTimes(rows) {
       assert.deepEqual(r.hits,[20,20]);
       assert.ok(r.ms.length===2 && r.ms.every(x=>Number.isFinite(x) && x>0));
     }
-    const pairs=group.slice(2);
-    const at=(column,q)=>{
-      const ms=pairs.map(row=>row.ms[column]).sort((a,b)=>a-b);
-      return +ms[Math.ceil(q*ms.length)-1].toFixed(2);
-    };
-    return {key,n:pairs.length,median:at(0,.5),wideMedian:at(1,.5),p95:at(0,.95),wideP95:at(1,.95)};
+    return {key,...times(group.slice(2))};
   });
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   console.table(scaleTimes(load("wide-scale")));
+  console.table([openingTimes(load("openings-times"))]);
   const files=process.argv.slice(2);
   assert.ok(files.length===0 || files.length===2,"Supply opening and expanded replays together");
   for (const [i,index] of ["opening","expanded"].entries()) {
     const rows=load("wide-"+index);
-    if (files.length) {
-      const replay=readFileSync(files[i],"utf8").trim().split("\n").map(JSON.parse);
-      assert.deepEqual(replay,rows);
-    }
+    const replay=files.length ? readFileSync(files[i],"utf8").trim().split("\n").map(JSON.parse) : null;
+    const update=compareOpenings(index,load("openings-"+index),replay);
     const {scores,reads,ceiling}=compareWide(index,rows);
     console.log({index,reads,ceiling});
     console.table(scores.filter(r=>r.group==="overall" || (r.unit==="session" && r.k===20))
       .map(r=>r.k===20 && r.group==="overall" ? {...r,paired95:interval(r).join(" to ")} : r));
+    console.log({index,changedOrders:update.changed});
+    console.table(update.scores.filter(r=>r.group==="overall" || r.unit==="session")
+      .map(r=>r.group==="overall" ? {...r,paired95:interval(r).join(" to ")} : r));
   }
 }

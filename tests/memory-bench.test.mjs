@@ -380,3 +380,31 @@ test("large archive comparisons check both warm configurations and every query",
     assert.throws(()=>scaleTimes(bad));
   }
 });
+
+test("scoring openings changes only wide ordering and audits both timing arms",async()=>{
+  const {compareOpenings,openingTimes}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const [index,after,reserved] of [["opening",440,2],["expanded",442,1]]) {
+    const orders=load("openings-"+index);
+    const rows=load("wide-"+index).map((row,i)=>({...row,order:orders[i].order}));
+    const {scores}=compareOpenings(index,orders,rows);
+    const five=scores.filter(s=>s.k===5 && s.unit==="session");
+    const all=five.find(s=>s.group==="overall");
+    assert.deepEqual([all.after,all.gains,all.losses],[after,4,0]);
+    assert.equal(five.find(s=>s.group==="reserved").gains,reserved);
+    rows[0].wide[1][1]++;
+    assert.throws(()=>compareOpenings(index,orders,rows));
+    for (const mutate of [a=>a.pop(),a=>a[1]=a[0],a=>a[0].order[2]=0,
+      a=>[a[0].order[0],a[0].order[1]]=[a[0].order[1],a[0].order[0]]]) {
+      const bad=structuredClone(orders);
+      mutate(bad);
+      assert.throws(()=>compareOpenings(index,bad));
+    }
+  }
+  const times=load("openings-times");
+  assert.equal(openingTimes(times).n,32);
+  for (const mutate of [a=>a.pop(),a=>a[0].ms[1]=0,a=>a[3].hits[0][1][1]++]) {
+    const bad=structuredClone(times);
+    mutate(bad);
+    assert.throws(()=>openingTimes(bad));
+  }
+});

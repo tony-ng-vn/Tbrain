@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.85.0
+
+2026-12-17
+
+**API**
+
+- Use eligible user openings to rank counts and timelines in wide local hybrid searches with reranking and no role or date filter.
+- Keep the first hit, selected citations and default search unchanged.
+
+**Tools**
+
+- Compare the updated order with the previous wide reader while checking that every selected citation stays the same.
+
+**Docs**
+
+- Report how the extra local scoring pass affects coverage and latency.
+
 ## v0.84.0
 
 2026-12-17

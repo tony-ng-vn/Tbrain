@@ -132,6 +132,13 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
   // Keep the original first hit. Blend question/passage relevance with the
   // original reciprocal rank and a preference for the requested speaker.
   const events = eventQuestion(query,intent);
+  // Score the conversation topic separately so a long opening never
+  // displaces the cited message. Preserve batch positions on missing text.
+  let openings;
+  if (events && head.some(r=>r.opening)) {
+    openings = await scorePassages(query,head.map(r=>(r.opening || r.quote).slice(0,700)));
+    checkScores(openings,head.length);
+  }
   const weights = perEpisode===1 ? conversationWeights : messageWeights;
   const ranked = head.map((row,i)=>{
     if (i===0) return {row,score:Infinity};
@@ -139,6 +146,7 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
     const preferred = intent==="assistant" ? row.speaker==="assistant" : intent==="personal" && user;
     let score = logits[i]/4 - Math.log(i+1) + (preferred ? weights.speaker : 0);
     if (events) {
+      if (openings) score += 0.33*openings[i];
       // Reward similarity above the hybrid cutoff. Missing and zero vectors
       // have no usable distance and must never receive a perfect score.
       if (Number.isFinite(row.distance)) score += weights.similarity*Math.max(0,0.55-row.distance);

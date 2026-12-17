@@ -108,3 +108,24 @@ test("a single citation carries less speaker and event weight when ranking whole
   assert.deepEqual(await order("When was my trip?",6,2),[first,note,reply]);
   assert.deepEqual(await order("When was my trip?",0,1),[first,note,reply]);
 });
+
+test("opening scores stay within the citation window and fail closed on malformed output",async()=>{
+  const rows=Array.from({length:41},(_,i)=>({quote:"Reply "+i,opening:"Topic "+i,speaker:"assistant"}));
+  const calls=[];
+  const score=async(_,texts)=>{
+    calls.push(texts);
+    return texts.map(()=>0);
+  };
+  const query="When did I travel?";
+  await rerankArchive(rows,query,"personal",score);
+  assert.deepEqual(calls,[rows.slice(0,20).map(r=>r.quote),rows.slice(0,20).map(r=>r.opening)]);
+  for (const intent of ["assistant","discussion"]) {
+    calls.length=0;
+    await rerankArchive(rows,query,intent,score);
+    assert.equal(calls.length,1);
+  }
+  for (const invalid of [[],Array(20).fill(NaN)]) {
+    await assert.rejects(rerankArchive(rows,query,"personal",async(_,texts)=>
+      texts[0]==="Topic 0" ? invalid : texts.map(()=>0)),/Invalid ranking scores/);
+  }
+});

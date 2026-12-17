@@ -28,6 +28,8 @@ See [single-citation reranking](sessions.md) for conversation coverage, exact me
 
 See [wider hybrid search](wide.md) for candidate coverage through exhaustion, exact supporting messages and the effect on reranking.
 
+See [conversation openings](openings.md) for the change in top-five coverage and latency when wide reranking also scores the opening user message.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

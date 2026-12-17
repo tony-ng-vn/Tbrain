@@ -1,5 +1,8 @@
 # Wider search across conversations
 
+This comparison records v0.84.0.
+See [conversation openings](openings.md) for the subsequent change to reranking.
+
 With all user turns indexed, wide hybrid search returned all required conversations by position 40 for every one of the 470 cleaned LongMemEval-S retrieval questions.
 That includes one additional development and one additional reserved question.
 At five, the best reranked count stayed at 438.
@@ -96,7 +99,8 @@ These results apply only to warmed lookups and establish no competitive speedup.
 
 Use the [pinned cleaned LongMemEval-S input and loopback database setup](README.md#how-to-run-it).
 The first command summarizes the stored data offline.
-The other commands run the reader and compare every result with the saved [opening](data/wide-opening.jsonl) and [all-user](data/wide-expanded.jsonl) rankings.
+The other commands run the current reader and check every result against the saved [opening](data/wide-opening.jsonl) and [all-user](data/wide-expanded.jsonl) citations with the [updated order](openings.md).
+Use commit `1a1bb6b` for both the reader and comparator to reproduce the original order.
 
 ```sh
 node experiments/memory-bench/compare-wide.mjs
