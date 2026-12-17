@@ -496,3 +496,36 @@ test("count ranking changes only the order within the first ten",async()=>{
     assert.throws(()=>compareCounts(index,rows));
   }
 });
+
+test("LoCoMo scores fractional recall, first relevance and standard logarithmic discounts",async()=>{
+  const {locomoMetrics}=await import("../experiments/memory-bench/compare-blend.mjs");
+  assert.deepEqual(locomoMetrics([1],[1]),[1,1,1,1,1]);
+  assert.deepEqual(locomoMetrics([1],[2]),[0,0,0,0,0]);
+  const [first,three,five,mrr,ndcg]=locomoMetrics([1,2],[7,1,6,2]);
+  assert.deepEqual([first,three,five,mrr],[0,0.5,1,0.5]);
+  assert.ok(Math.abs(ndcg-(1/Math.log2(3)+1/Math.log2(5))/(1+1/Math.log2(3)))<1e-10);
+  assert.throws(()=>locomoMetrics([1,2],[1,1,2]));
+  assert.throws(()=>locomoMetrics([],[]));
+});
+
+test("blend replays keep a complete citation permutation and preserve the new lead during reranking",async()=>{
+  const {compareBlend}=await import("../experiments/memory-bench/compare-wide.mjs");
+  const {compareLocomo}=await import("../experiments/memory-bench/compare-blend.mjs");
+  const locomo=load("locomo");
+  const first=compareLocomo(locomo).find(r=>r.group==="overall" && r.metric==="hit1");
+  assert.equal(first.wide,70.07);
+  assert.ok(first.gains>first.losses && first.losses>0);
+  locomo[0].order[1]=locomo[0].order[0];
+  assert.throws(()=>compareLocomo(locomo));
+  for (const index of ["opening","expanded"]) {
+    const rows=load("blend-"+index);
+    const scores=compareBlend(index,rows);
+    const leads=scores.filter(r=>r.group==="overall" && r.k===1 && r.unit==="session");
+    assert.equal(leads.length,2);
+    assert.equal(leads[0].anyAfter,leads[1].anyAfter);
+    assert.ok(rows.some(r=>r.mixed[0]!==0));
+    const {order}=rows.find(r=>r.order.length>1);
+    [order[0],order[1]]=[order[1],order[0]];
+    assert.throws(()=>compareBlend(index,rows));
+  }
+});
