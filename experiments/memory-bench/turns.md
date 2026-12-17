@@ -24,7 +24,7 @@ Attemory reports 81.70% at five with its 9B configuration.
 Halving its error rate requires 427 of 470.
 With the current five sessions and one citation per episode, even an ideal selector could cover only 412.
 Some questions require several messages from one session.
-A future test should let those messages compete for the same five slots.
+The [multiple citation experiment](multiple.md) lets those messages compete for the same five slots.
 
 ## What the runs establish
 

@@ -17,7 +17,8 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
   "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442");
 const cases = JSON.parse(bytes).filter(row => !row.question_id.endsWith("_abs"));
 assert.equal(cases.length,470);
-const turnsOnly = process.argv.includes("--turns");
+const multiple = process.argv.includes("--multiple");
+const turnsOnly = multiple || process.argv.includes("--turns");
 const hybrid = turnsOnly || process.argv.includes("--hybrid");
 const modes = turnsOnly ? ["hybrid"] : hybrid ? ["episodes","hybrid"] : ["literal","episodes"];
 const vectors = hybrid ? await (await import("./hybrid-fixture.mjs")).prepare(cases) : null;
@@ -62,11 +63,17 @@ try {
       const citations = [];
       for (const mode of modes) {
         const query = mode==="literal" ? episodeTerms(row.question).join(" OR ") : row.question;
-        const limit = mode==="literal" ? 10 : 20;
+        const depth = multiple ? 50 : mode==="literal" ? 10 : 20;
         const order = [];
         let offset = 0;
         do {
-          const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset});
+          const limit = Math.min(20,depth-order.length);
+          const page = await searchArchive(client,"brain_dev",{query,mode,limit,offset,
+            ...(multiple ? {per_episode:3} : {})});
+          if (multiple && offset===0) {
+            const five = await searchArchive(client,"brain_dev",{query,mode,limit:5,per_episode:3});
+            assert.deepEqual(five.hits,page.hits.slice(0,5));
+          }
           for (const hit of page.hits) {
             const passage = byId.get(hit.id);
             assert.equal(hit.read.arguments.id,hit.id);
@@ -82,8 +89,8 @@ try {
             order.push(passage.i);
           }
           offset = page.next_offset;
-        } while (offset!==null && new Set(order).size<limit);
-        result[mode] = order.slice(0,limit);
+        } while (offset!==null && (multiple ? order.length : new Set(order).size)<depth);
+        result[mode] = order.slice(0,depth);
         if (mode==="literal") result.distinct = [...new Set(order)].slice(0,10);
       }
       const id = row.question_id;
