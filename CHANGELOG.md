@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.58.0
+
+2026-12-16
+
+**API**
+
+- Retire the experimental Rust database switches. Keep approved writes and fresh reads on PostgreSQL and return the saved story JSON directly.
+
 ## v0.57.0
 
 2026-12-16
