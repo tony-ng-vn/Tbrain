@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.61.1
+
+2026-12-16
+
+**Tools**
+
+- Reuse a role-scoped archive availability result for provenance in the same recall request.
+
 ## v0.61.0
 
 2026-12-16

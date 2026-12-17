@@ -467,6 +467,12 @@ function buildFusedSql(tables, ctx, laneJobs, edgeModes) {
   return { sql: `with ${ctes.join(",\n")}\n${arms.join("\nunion all\n")}`, values: p.values };
 }
 
+async function archiveMetadataReady(client, tables) {
+  const result = await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready",
+    [tables.archiveRecords, tables.archiveMessages]);
+  return result.rows[0]?.ready === true;
+}
+
 async function findCandidates(client, tables, question, queryVec, notes, scope, vocab, trace) {
   const features = parseQueryFeatures(question, vocab, cfg);
   const explicitDates = Boolean(scope.from || scope.until);
@@ -485,12 +491,10 @@ async function findCandidates(client, tables, question, queryVec, notes, scope, 
       to: explicitDates ? scope.until : dayInstant(features.dateRange.to), bounds: explicitDates ? "[]" : "[)" }
     : null;
 
-  let archiveRoles = false;
-  if (scope.role) {
-    archiveRoles = (await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready",
-      [tables.archiveRecords, tables.archiveMessages])).rows[0]?.ready === true;
-    if (!archiveRoles) notes.push("archive role metadata unavailable; archive roles remain unknown");
-  }
+  // Only role filtering needs this check before retrieval. Reuse the result
+  // for provenance in this request, never across connections or questions.
+  const archiveRoles = scope.role ? await archiveMetadataReady(client, tables) : null;
+  if (archiveRoles === false) notes.push("archive role metadata unavailable; archive roles remain unknown");
 
   const ctx = {
     question,
@@ -1073,8 +1077,8 @@ async function attachArchiveProvenance(client, tables, hits, ctx, notes) {
   for (const hit of archived) hit.archive = {};
   const { archiveRecords: records, archiveMessages: messages } = tables;
   try {
-    const ready = await client.query("select to_regclass($1) is not null and to_regclass($2) is not null as ready", [records, messages]);
-    if (!ready.rows[0]?.ready) throw new Error("archive metadata unavailable");
+    const ready = ctx.archiveRoles ?? await archiveMetadataReady(client, tables);
+    if (!ready) throw new Error("archive metadata unavailable");
     const p = paramBag();
     const ids = p.bind(archived.map(hit => hit.row.id));
     const date = ctx.explicitDates ? "v.occurred_at" : "coalesce(v.occurred_at, e.occurred_at)";
