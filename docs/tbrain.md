@@ -433,6 +433,8 @@ Within those ten, [count ranking](../experiments/memory-bench/counts.md) puts mo
 It keeps the first hit fixed and preserves relative order within the new first five and within the next five.
 Even a short first page can require reading up to 40 candidates before scoring 20.
 For personal questions containing "ago", a user opening such as "I just finished the course" can move a conversation up among the scored results below the first five.
+If the same opening also mentions "today", "this morning", "this afternoon" or "this evening", the conversation can move from the next five into the first five.
+This preference requires one citation per conversation and keeps the first result, the same ten conversations and their original citations.
 This [recent action preference](../experiments/memory-bench/actions.md) uses English wording only.
 It does not check when the event happened.
 Opening text never replaces the cited passage.

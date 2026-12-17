@@ -55,7 +55,7 @@ export function compareWide(index,rows) {
   return {scores:scoreCases(index,cases,[false,true]),reads,ceiling};
 }
 
-function scoreCases(index,cases,settings,rankedDepths=[5,10],plainDepths=[5,10,20,40,50,80]) {
+export function scoreCases(index,cases,settings,rankedDepths=[5,10],plainDepths=[5,10,20,40,50,80]) {
   const scores=[];
   for (const unit of ["session","message"]) for (const rerank of settings) {
     // The v0.83 single-citation reranker has a pinned top ten only.

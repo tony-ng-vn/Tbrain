@@ -599,3 +599,35 @@ test("parallel scan comparisons preserve response identity across execution orde
   original.at(-1).digest=original[0].digest;
   assert.throws(()=>scanTimes(original));
 });
+
+test("timeline records can only move conversations between the first two groups of five",async()=>{
+  const {timelineOrder}=await import("../experiments/memory-bench/compare-timeline.mjs");
+  const before=[2,1,0,3,4,6,5,7,8,9,10];
+  assert.deepEqual(timelineOrder(before,[2,1,0,6,7]),[2,1,0,6,7,3,4,5,8,9,10]);
+  for (const invalid of [[1,0,3,4,5],[2,1,0,3,10],[2,0,1,3,6],[2,1,0,3,3],
+    [2,1,0,3,4],[2,1,0,3]]) assert.throws(()=>timelineOrder(before,invalid));
+});
+
+test("timeline comparisons keep top-ten evidence and measure both indexes and modes",async()=>{
+  const {compareTimeline}=await import("../experiments/memory-bench/compare-timeline.mjs");
+  for (const mode of ["wide","blend"]) for (const index of ["opening","expanded"]) {
+    const {changed,ceiling,scores}=compareTimeline(mode,index);
+    const expected={
+      "wide-opening":[14,450,466],"wide-expanded":[14,452,465],
+      "blend-opening":[16,448,465],"blend-expanded":[13,451,466],
+    };
+    assert.equal(ceiling,index==="opening" ? 459 : 464);
+    for (const r of scores) {
+      assert.equal(r.n,{overall:470,dev:237,reserved:233}[r.group]);
+      if (r.k===10) {
+        assert.equal(r.gains+r.losses,0);
+        assert.equal(r.anyBefore,r.anyAfter);
+      }
+      if (r.unit==="session" && r.k===5 && r.group==="overall") {
+        assert.deepEqual([changed,r.after,r.anyAfter],expected[mode+"-"+index]);
+        assert.equal(r.losses,0);
+        assert.ok(r.after<=ceiling && r.ndcgAfter>r.ndcgBefore);
+      }
+    }
+  }
+});

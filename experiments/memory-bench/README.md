@@ -46,6 +46,8 @@ See [keyword ranking costs](reuse.md) for paired response checks and timing on L
 
 See [parallel keyword scans](scans.md) for broad search latency, execution order and transaction boundaries.
 
+See [same-day action reports](timeline.md) for the latest wide hybrid and blend reranking results on LongMemEval-S.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

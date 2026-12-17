@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.92.0
+
+2026-12-17
+
+**API**
+
+- Favor same-day action reports in the first five results for personal questions containing "ago" when reranking wide hybrid or blend searches.
+- Keep the first result, the ten selected conversations and their citations unchanged.
+
+**Tools**
+
+- Compare wide hybrid and blend reranking on cleaned LongMemEval-S histories using both opening and expanded user indexes.
+
+**Docs**
+
+- Explain the limits of using same-day wording to retrieve past events.
+
 ## v0.91.2
 
 2026-12-17

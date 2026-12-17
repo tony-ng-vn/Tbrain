@@ -100,6 +100,8 @@ The small sample and cache effects make the tail estimates uncertain.
 ## Reproduction
 
 Run `node experiments/memory-bench/compare-adjacent.mjs` for the offline report.
+For the live comparison below, use commit `5d723f3`.
+See [the timeline replay](timeline.md#reproduce) for the current reranked orders.
 The [LoCoMo](data/adjacent-locomo.jsonl), [opening](data/adjacent-opening.jsonl) and [expanded](data/adjacent-expanded.jsonl) files store only changed permutations relative to v0.90.0.
 Each permutation indexes the original wide citation list.
 For a live replay use the [same database, inputs and three reader commands](blend.md#reproduction) on this version, then replace the last comparison command with the following.

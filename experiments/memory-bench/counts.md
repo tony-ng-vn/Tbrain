@@ -71,3 +71,4 @@ It does not establish answer quality or approximate-index performance at scale.
 Run `node experiments/memory-bench/compare-wide.mjs` offline to compare the [opening](data/counts-opening.jsonl) and [expanded](data/counts-expanded.jsonl) permutations with commit `877a93c`.
 The comparator checks that the entire suffix after ten stays fixed, which also protects top-ten membership because each ordering is a full permutation.
 Providing both replay files additionally checks the queries' full lists of selected citations.
+Use commit `5d723f3` for those replays or [compare current rankings](timeline.md#reproduce).
