@@ -1163,3 +1163,41 @@ test("personal money questions prefer explicit currency on later pages only",asy
   assert.deepEqual(await pages(query,13),ranked);
   assert.deepEqual(await pages("How much time did I get for a quartz order?"),control);
 });
+
+test("a timeline can add one eligible dated report after forty without crowding out an opening",async t=>{
+  const {db,packet,options}=await setup(t,12);
+  const embed=(id,x)=>db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+    [JSON.stringify([x,Math.sqrt(1-x*x),...Array(766).fill(0)]),id]);
+  const pages=historyPages(db.client);
+  const expected=[],weak=[];
+  for (let i=0;i<10;i++) {
+    packet.source_key="date-"+i;
+    packet.messages.forEach((m,j)=>{
+      m.text=["unrelated","yesterday","arrived today","now","last week"][j] ?? "quartz";
+      m.at=j<5 ? "2026-09-24T00:00:00Z" : "2026-09-25T00:00:00Z";
+    });
+    const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    if (i!==1) await embed(ids[6],0.7);
+    if (i===0) await embed(ids[0],0.36);
+    weak.push([ids[1],0.44]);
+    weak.push([ids[2],i===2 ? 0.39 : 0.43]);
+    weak.push([ids[4],i===2 ? 0.36 : 0.42]);
+    if (i>2) expected.push(ids[2]);
+  }
+  const ordinary="Did I buy quartz?";
+  const timeline="When did I buy quartz?";
+  const control=await pages(timeline);
+  for (const [id,x] of weak) await embed(id,x);
+  const other=await pages(ordinary);
+  assert.equal(other.length,71);
+  assert.equal(control.length,71);
+  const ranked=await pages(timeline);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual(ranked.filter(id=>!expected.includes(id)),control);
+  assert.deepEqual(ranked.filter(id=>expected.includes(id)).sort(),expected.sort());
+  assert.deepEqual(await pages(timeline,13),ranked);
+  assert.deepEqual(await pages(ordinary),other);
+  for (const extra of [{per_episode:7},{role:"assistant"},{from:"2026-09-25T00:00:00Z"}]) {
+    assert.ok(!(await pages(timeline,20,extra)).some(id=>expected.includes(id)));
+  }
+});
