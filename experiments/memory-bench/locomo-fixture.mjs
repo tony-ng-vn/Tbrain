@@ -6,12 +6,12 @@ function uuid(label) {
   return [hex.slice(0,8),hex.slice(8,12),"4"+hex.slice(13,16),"8"+hex.slice(17,20),hex.slice(20,32)].join("-");
 }
 
-export async function seed(client,index,conversation) {
+export async function seed(client,index,conversation,format=(t)=>t.speaker+": "+(t.text||"")) {
   const source=uuid("source-"+index);
   const sessions=[],passages=[];
   for (const key of Object.keys(conversation).filter(k=>/^session_\d+$/.test(k))) {
     const i=Number(key.slice(8)),id=uuid("episode-"+i);
-    const texts=conversation[key].map(t=>t.speaker+": "+(t.text||""));
+    const texts=conversation[key].map(t=>format(t,key));
     sessions.push({id,raw:texts.join("\n")});
     let pos=0;
     for (const [j,text] of texts.entries()) {

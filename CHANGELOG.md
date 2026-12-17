@@ -15,6 +15,7 @@ Changes to Tbrain.
 
 **Tools**
 
+- Replay the 120 Agent Memory Bench questions and track six published configurations for answer quality, refusal, timing and context size.
 - Measure time and model calls for one, two and four requests retrieving the same twenty positions.
 
 **Docs**

@@ -1338,3 +1338,24 @@ test("overlapping pages require full ranked evidence, valid timing and matched s
     assert.throws(()=>pageTimes(samples.with(0,{...row,...change})));
   }
 });
+
+test("agent probes keep judgment, costs, and citation coverage separate",async()=>{
+  const {probeSummary,tokens}=await import("../experiments/memory-bench/probe-bench.mjs");
+  assert.deepEqual([2,6,10,14,18].map(tokens),[0,2,2,4,4]);
+  const targets=goals().filter(r=>r.group==="Agent Memory Bench conv-26");
+  assert.deepEqual(targets.map(r=>r.goal),[78.8,96.45,19.15,22.15,106,0.138]);
+  assert.equal(load("agent-probes").length,6);
+  const rows=load("probe-results");
+  assert.deepEqual(probeSummary(rows).map(r=>[r.name,r.any,r.all,r.missing]),[
+    ["passages",72,60,2],["brief",67,56,2],["blend",54,41,2],["deep",55,41,2],
+  ]);
+  assert.deepEqual(probeSummary(rows).map(r=>[r.timely,r.fit,r.prefix]),[
+    [60,77,42],[56,77,35],[40,77,35],[0,77,36],
+  ]);
+  assert.throws(()=>probeSummary(rows.slice(1)));
+  const row=rows[0];
+  const hit=row.passages;
+  for (const change of [{ms:-1},{ids:["D999:1"]},{ids:[hit.ids[0],hit.ids[0]]},{chars:hit.chars+1}]) {
+    assert.throws(()=>probeSummary(rows.with(0,{...row,passages:{...hit,...change}})));
+  }
+});
