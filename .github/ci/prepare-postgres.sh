@@ -29,6 +29,21 @@ start_database() {
   return 1
 }
 
+# The app job installs and audits the entire lock. These jobs use only the
+# backend runtime. Keep the same lock and the original manifests at test time.
+install_backend() {
+  local staging
+  staging=$(mktemp -d)
+  cp package-lock.json "$staging/"
+  jq 'del(.devDependencies) | .dependencies |= {
+    "@huggingface/transformers", "@modelcontextprotocol/sdk", "chrono-node", pg, zod
+  }' package.json > "$staging/package.json"
+  npm ci --prefix "$staging" --prefer-offline
+  mv "$staging/node_modules" node_modules
+}
+
+install_backend &
+dependencies=$!
 start_database &
 postgres=$!
 if [[ "$1" == capture ]]; then
@@ -37,7 +52,7 @@ if [[ "$1" == capture ]]; then
 fi
 # Join every worker even on failure so cleanup can see the container ID.
 status=0
-npm ci --prefer-offline || status=$?
+wait "$dependencies" || status=$?
 wait "$postgres" || status=$?
 if [[ "$1" == capture ]]; then
   wait "$rank" || status=$?
