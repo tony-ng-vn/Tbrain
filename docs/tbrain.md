@@ -461,6 +461,32 @@ Use the hit's read instruction to verify the original words and attribution.
 Keep `--contextual` on when following `next_offset`.
 Use it only in blend mode and leave `--rerank` off.
 
+### Returning the messages around a citation
+
+When a match is a short reply, ask local blend search to include the question and nearby replies.
+
+```sh
+node scripts/tbrain.mjs search "Who arranged the reunion?" --mode blend --contextual --context 2 --limit 3
+```
+
+In local MCP use `context: 2` on `search_archive` with `mode: "blend"`.
+`contextual` changes ranking.
+`context` controls what you see and works with or without contextual scoring.
+Omitting it or setting it to zero keeps the original response.
+Positive values from 1 through 12 add `before` and `after` arrays to each hit in source order.
+The limit and continuation offset still count ranked conversations.
+Each side stops at the episode boundary or the first redacted or sender-deleted passage.
+Use a source filter if needed.
+Role and date filters cannot be combined with a positive context size.
+
+Each neighbor has its own ID, attribution, trust markers and read instruction.
+Its source and revision are those of the parent hit.
+Quote the message that actually supports the answer.
+For a truncated neighbor, use its read instruction to go beyond the first 512 characters.
+A page of five hits with context 12 can include up to 125 messages.
+Start with context 2 and expand only when the question needs it.
+See [the LoCoMo measurements](../experiments/memory-bench/windows.md) for the coverage and response size tradeoff.
+
 ## Reranking local hybrid results
 
 When the first results are on topic but the answer is hard to find, try `rerank: true` in local hybrid search.

@@ -23,7 +23,7 @@ async function seed(client,index,conversation) {
     sessions.push({id,raw:texts.join("\n")});
     let pos=0;
     for (const [j,text] of texts.entries()) {
-      passages.push({i,id:uuid(i+":"+pos),episode:id,text,pos,stop:pos+text.length,speaker:conversation[key][j].speaker});
+      passages.push({i,j,id:uuid(i+":"+pos),episode:id,text,pos,stop:pos+text.length,speaker:conversation[key][j].speaker});
       pos+=text.length+1;
     }
   }
@@ -40,6 +40,73 @@ async function seed(client,index,conversation) {
     select id,episode,text,speaker,pos,stop,embedding::vector from jsonb_to_recordset($1)
       x(id uuid,episode uuid,text text,speaker text,pos int,stop int,embedding text)`,[JSON.stringify(passages)]);
   return new Map(passages.map(p=>[p.id,p]));
+}
+
+// Verify the exact messages that reached the reader, then score their
+// identifiers. Never index question labels or conversation turn numbers.
+async function windows(client,known,index,conversation,qa) {
+  const turns=new Map();
+  for (const p of known.values()) {
+    const id=conversation["session_"+p.i][p.j].dia_id;
+    assert.ok(!turns.has(id));
+    turns.set(id,p);
+  }
+  for (const [q,{question,evidence}] of qa.entries()) {
+    const page=await searchArchive(client,"brain_dev",{
+      mode:"blend",query:question,contextual:true,context:12,limit:5,
+    });
+    const hits=page.hits.map(hit=>{
+      const {i,j}=known.get(hit.id);
+      const length=conversation["session_"+i].length;
+      assert.equal(hit.before.length,Math.min(j,12));
+      assert.equal(hit.after.length,Math.min(length-j-1,12));
+      const messages=[...hit.before,hit,...hit.after];
+      for (const [k,message] of messages.entries()) {
+        const source=known.get(message.id);
+        assert.deepEqual([source.i,source.j],[i,j-hit.before.length+k]);
+        assert.equal(message.episode_id,source.episode);
+        assert.equal(message.read.arguments.id,source.id);
+        assert.equal(message.text,source.text);
+        assert.equal(message.text_truncated,false);
+      }
+      return [i,j,length];
+    });
+    const refs=[...new Set(evidence.map(e=>e.trim()))].map(e=>turns.get(e));
+    // Missing or ambiguous references receive no credit on the full set.
+    const gold=refs.length && refs.every(Boolean) ? refs.map(p=>[p.i,p.j]) : null;
+    console.log(JSON.stringify({index,q,gold,hits}));
+  }
+}
+
+// Time the database and response assembly on the same plain blend ranking.
+// Rotate the four arms. The fourth performs separate context reads.
+async function timeWindows(client,known,index,q,question,position) {
+  const vector=await embedQueryCached(question.trim());
+  const ms=[],bytes=[],ids=[],counts=[];
+  const calls=[0,0,0,0];
+  for (let step=0;step<4;step++) {
+    const arm=(position/9+step)%4;
+    const db={query(...args){ calls[arm]++;return client.query(...args); }};
+    const start=performance.now();
+    const page=await searchArchive(db,"brain_dev",{
+      mode:"blend",query:question,limit:5,context:[0,2,12,0][arm],
+    },{embedQuery:async()=>vector});
+    if (arm===3) for (const hit of page.hits) {
+      const {before,after}=await readEvidence(db,"brain_dev",{id:hit.id,context:2});
+      Object.assign(hit,{before,after});
+    }
+    ms[arm]=performance.now()-start;
+    bytes[arm]=Buffer.byteLength(JSON.stringify(page));
+    ids[arm]=page.hits.map(h=>h.id);
+    counts[arm]=page.hits.map(h=>[...(h.before??[]),...(h.after??[])].map(v=>{
+      assert.equal(v.text,known.get(v.id).text);
+      return v.id;
+    }));
+  }
+  for (const arm of [1,2,3]) assert.deepEqual(ids[arm],ids[0]);
+  assert.deepEqual(counts[1],counts[3]);
+  const turns=counts.map(sets=>sets.flat().length+ids[0].length);
+  console.log(JSON.stringify({index,q,position,ms,bytes,turns,calls}));
 }
 
 async function search(client,known,query,mode) {
@@ -71,8 +138,8 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
-  "Supply the LoCoMo file and optionally --contextual, --time-contextual [previous checkout] or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--windows","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --windows, --time-windows, --time-contextual [previous checkout] or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
 const previous=flag==="--time-contextual" && control
   ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
@@ -89,7 +156,17 @@ try {
     await client.query("begin");
     try {
       const known=await seed(client,index,conversation);
+      if (flag==="--windows") {
+        await windows(client,known,index,conversation,qa);
+        n+=qa.length;
+        continue;
+      }
       for (const [q,{question,evidence,category}] of qa.entries()) {
+        if (flag==="--time-windows") {
+          if (n%9===0) await timeWindows(client,known,index,q,question,n);
+          n++;
+          continue;
+        }
         const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
         if (!refs.length) continue;
         if (flag==="--time-contextual") {
@@ -129,5 +206,5 @@ try {
       }
     } finally { await client.query("rollback"); }
   }
-  assert.equal(n,1978);
+  assert.equal(n,["--windows","--time-windows"].includes(flag)?1986:1978);
 } finally { await close(); }
