@@ -198,7 +198,8 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid rgba(120,150,220,0.2)",
     borderRadius: 6,
     outline: "none",
-    fontFamily: "inherit",
+    // Avoid repeated webfont fallback during native layout of long Vietnamese drafts.
+    fontFamily: "system-ui, sans-serif",
   },
   connection: {
     display: "flex",
