@@ -1,7 +1,10 @@
+import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { pool } from "@/lib/db";
 import { graphSnapshot, readGraph, readGraphDetail } from "@/lib/read-graph";
 
 export async function GET(request: Request) {
+  const denied = cloudAuth().deny(request);
+  if (denied) return denied;
   try {
     const params = new URL(request.url).searchParams;
     const headers = { "Cache-Control": "private, no-store", Vary: "X-Tbrain-View" };

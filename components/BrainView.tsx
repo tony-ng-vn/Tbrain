@@ -18,7 +18,7 @@ type Mode = "face" | "map";
 
 // Owns the single GET /api/graph read plus the header, mode toggle, and shared
 // panels; the face and map views are pure renderers of the data it hands down.
-export default function BrainView() {
+export default function BrainView({ hosted = false }: { hosted?: boolean }) {
   const [{ nodes, edges }, setGraph] = useState<GraphData>({ nodes: [], edges: [] });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,9 +217,10 @@ export default function BrainView() {
         >
           talk
         </button>
+        {hosted ? <form action="/api/auth/logout" method="post"><button style={styles.addButton}>sign out</button></form> :
         <button style={styles.addButton} disabled={ingesting} onClick={runIngest}>
           {ingesting ? "syncing sessions..." : "sync sessions"}
-        </button>
+        </button>}
       </header>
 
       {loaded && !error && nodes.length === 0 && (
