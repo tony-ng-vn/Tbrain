@@ -101,10 +101,13 @@ test("measure a date-filtered approximate vector scan against exact distances", 
   const params = [JSON.stringify(vector(0)), NODE_EMBEDDING_CONFIG];
   const approximate = sql + "embedding <=> $1::vector limit 10";
   const exact = sql + "(embedding <=> $1::vector) + 0 limit 10";
-  await client.query("set enable_seqscan=off; set jit=off");
+  // Isolate the HNSW diagnostic from the competing date index plus a sort.
+  // Restore normal planning for the exact oracle and the product query.
+  await client.query("begin; set local enable_seqscan=off; set local enable_sort=off; set local jit=off");
   const plan = await client.query("explain (format json) " + approximate, params);
   assert.match(JSON.stringify(plan.rows), /nodes_embedding_idx/);
   const found = (await client.query(approximate, params)).rows.map(row => row.id);
+  await client.query("commit");
   const oracle = (await client.query(exact, params)).rows.map(row => row.id);
   assert.equal(oracle.length, 10);
   const recallAt10 = found.filter(id => oracle.includes(id)).length / oracle.length;

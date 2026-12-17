@@ -92,7 +92,7 @@ test("restore preserves graph history, reminders, receipts, archive permissions 
   try {
     const schema = "brain_dev";
     await source.query("create schema brain_dev; set search_path=brain_dev,public");
-    for (const file of ["schema.sql", "memory-schema.sql", "tbrain-schema.sql", "session-schema.sql", "recall-schema.sql"]) {
+    for (const file of ["schema.sql", "memory-schema.sql", "tbrain-schema.sql", "session-schema.sql", "recall-schema.sql", "page-indexes.sql"]) {
       await source.query(await readFile(new URL("../scripts/" + file, import.meta.url), "utf8"));
     }
     await source.query("create table backup_future_table (raw text, embedding vector(3))");
