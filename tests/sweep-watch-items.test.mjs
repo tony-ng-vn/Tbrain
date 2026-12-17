@@ -3,12 +3,7 @@
 // writes -- matching the seams sweep-clippings' tests already use.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..");
-const {
+import {
   chunkTranscript,
   pendingWatchItemsSql,
   processWatchItems,
@@ -16,8 +11,8 @@ const {
   resolveNpxPath,
   watchLocator,
   writeBackSql,
-} = await import(pathToFileURL(join(root, "scripts", "sweep-watch-items.mjs")));
-const { scrubSensitivePatterns } = await import(pathToFileURL(join(root, "scripts", "brain.mjs")));
+} from "../scripts/sweep-watch-items.mjs";
+import { scrubSensitivePatterns } from "../scripts/brain.mjs";
 
 const ITEM_ID = "11111111-2222-3333-4444-555555555555";
 const EPISODE_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -195,34 +190,6 @@ test("resolveNpxPath: prefers a real executable over a bare name launchd cannot 
   assert.throws(() => resolveNpxPath({ candidates: ["/nope"], isExecutable: () => false }), /no executable npx/);
 });
 
-function fakeDeps({ rows = [], existing = [], exclusions = [], submitChunk } = {}) {
-  const submitted = [];
-  const updates = [];
-  const source = { id: "source-yt-1", exclusions };
-  return {
-    submitted,
-    updates,
-    deps: {
-      ensureSource: () => source,
-      findSource: () => source,
-      listExisting: () => existing,
-      submitChunk:
-        submitChunk ??
-        ((chunk) => {
-          submitted.push(...chunk);
-          return chunk.map((e) => ({ id: EPISODE_ID, source_locator: e.source_locator, evidence_count: e.evidence.length }));
-        }),
-      query: (sql) => {
-        if (sql.trimStart().startsWith("update")) {
-          updates.push(sql);
-          return { rows: [{ id: ITEM_ID }] };
-        }
-        return { rows };
-      },
-    },
-  };
-}
-
 const PENDING_ROW = {
   id: ITEM_ID,
   video_id: "abc123",
@@ -234,159 +201,67 @@ const PENDING_ROW = {
   completed_at: "2026-08-10T21:30:00.000Z",
 };
 
-test("processWatchItems: lands a pending item and stamps the row with its episode", () => {
-  const { deps, submitted, updates } = fakeDeps({ rows: [PENDING_ROW] });
+const existing = [{ id: EPISODE_ID, source_locator: PENDING_ROW.url }];
+const landed = { ingested: 1, evidenceRows: 2 };
+const noWrites = { submitted: 0, updates: 0 };
+const retry = { submitted: 1, updates: 0 };
 
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.pending, 1);
-  assert.equal(counts.ingested, 1);
-  assert.equal(counts.evidenceRows, 2);
-  assert.equal(counts.failed, 0);
-  assert.equal(submitted.length, 1);
-  assert.equal(submitted[0].source_locator, "https://youtu.be/abc123");
-  assert.equal(submitted[0].source_id, "source-yt-1");
-  assert.equal(submitted[0].occurred_at, "2026-08-10T21:30:00.000Z");
-  assert.equal(updates.length, 1);
-  assert.match(updates[0], new RegExp(`brain_episode_id = '${EPISODE_ID}'`));
-  assert.match(updates[0], new RegExp(`where id = '${ITEM_ID}'`));
-});
-
-test("processWatchItems: an hour with nothing pasted does not touch the brain at all", () => {
-  let brainCalls = 0;
-  const { deps, submitted, updates } = fakeDeps({ rows: [] });
-  deps.ensureSource = () => {
-    brainCalls++;
-    return { id: "source-yt-1", exclusions: [] };
-  };
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.pending, 0);
-  assert.equal(brainCalls, 0, "an idle run should not even register the source row");
-  assert.equal(submitted.length, 0);
-  assert.equal(updates.length, 0);
-});
-
-test("processWatchItems: an item already captured is stamped, not ingested twice", () => {
-  const { deps, submitted, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    existing: [{ id: EPISODE_ID, source_locator: "https://youtu.be/abc123" }],
+for (const [name, options, expected, writes] of [
+  ["lands and stamps an episode", {}, landed, { submitted: 1, updates: 1 }],
+  ["idle does not register a source", { rows: [] }, { pending: 0 }, noWrites],
+  ["stamps a previous capture", { listExisting: () => existing }, { alreadyCaptured: 1 }, { submitted: 0, updates: 1 }],
+  ["recovers a duplicate key", { error: "duplicate key", listExisting: n => n ? existing : [] },
+    { alreadyCaptured: 1 }, { submitted: 1, updates: 1 }],
+  ["retries a failed submit", { error: "connection died" }, { failed: 1 }, retry],
+  ["retries a thrown submit", { throws: true }, { failed: 1 }, retry],
+  ["reports a deleted row", { deleted: true }, { ...landed, failed: 1 }, { submitted: 1, updates: 1 }],
+  ["previews without writing", { dryRun: true, listExisting: () => [{ id: EPISODE_ID, source_locator: "other" }] }, landed, noWrites],
+  ["excludes the entire episode", { exclusions: [{ kind: "topic", value: "compilers" }] }, { excluded: 1 }, noWrites],
+  ["lands an empty transcript", { rows: [{ ...PENDING_ROW, transcript: "", notes: null }] },
+    { ingested: 1 }, { submitted: 1, updates: 1 }],
+  ["scrubs before computing offsets", { rows: [{ ...PENDING_ROW,
+    transcript: "[0:00:00] the number 123-45-6789 was on screen", notes: "ssn 123-45-6789" }] },
+    landed, { submitted: 1, updates: 1 }],
+]) {
+  test("processWatchItems: " + name, () => {
+    const { rows = [PENDING_ROW], exclusions = [], listExisting = () => [], dryRun = false } = options;
+    const source = { id: "source-yt-1", exclusions };
+    const updates = [], submitted = [];
+    let listed = 0, registered = 0;
+    const counts = processWatchItems({ dryRun }, {
+      ensureSource() { registered++; return source; },
+      findSource: () => source,
+      listExisting: () => listExisting(listed++),
+      query(sql) {
+        if (!sql.trimStart().startsWith("update")) return { rows };
+        updates.push(sql);
+        return { rows: options.deleted ? [] : [{ id: ITEM_ID }] };
+      },
+      submitChunk(chunk) {
+        submitted.push(...chunk);
+        if (options.throws) throw new Error("EPIPE");
+        if (options.error) return [{ error: options.error }];
+        return chunk.map(e => ({ id: EPISODE_ID, source_locator: e.source_locator, evidence_count: e.evidence.length }));
+      },
+    });
+    assert.deepEqual(counts, { pending: 1, ingested: 0, evidenceRows: 0, alreadyCaptured: 0, excluded: 0, failed: 0, ...expected });
+    assert.equal(registered, rows.length && !dryRun ? 1 : 0);
+    assert.deepEqual({ submitted: submitted.length, updates: updates.length }, writes);
+    for (const sql of updates) {
+      assert.ok(sql.includes("brain_episode_id = '" + EPISODE_ID + "'"));
+      assert.ok(sql.includes("where id = '" + ITEM_ID + "'"));
+    }
+    for (const episode of submitted) {
+      assert.equal(episode.source_locator, PENDING_ROW.url);
+      assert.equal(episode.source_id, source.id);
+      assert.equal(episode.occurred_at, PENDING_ROW.completed_at);
+      assert.ok(episode.raw.includes(PENDING_ROW.url));
+      assert.ok(!episode.raw.includes("123-45-6789"));
+      assert.equal(episode.evidence.length, rows[0].transcript ? 2 : 0);
+      for (const span of episode.evidence) {
+        assert.equal(episode.raw.slice(span.start_offset, span.end_offset), span.quote);
+        assert.equal(scrubSensitivePatterns(span.quote).redactions.length, 0);
+      }
+    }
   });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.alreadyCaptured, 1);
-  assert.equal(counts.ingested, 0);
-  assert.equal(submitted.length, 0);
-  assert.equal(updates.length, 1, "the missing half of an interrupted run is the write-back");
-});
-
-test("processWatchItems: a duplicate-key result recovers the episode id and still stamps", () => {
-  let listed = 0;
-  const { deps, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    submitChunk: () => [{ error: 'duplicate key value violates unique constraint "episodes_source_locator_idx"' }],
-  });
-  deps.listExisting = () => (listed++ === 0 ? [] : [{ id: EPISODE_ID, source_locator: "https://youtu.be/abc123" }]);
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.alreadyCaptured, 1);
-  assert.equal(counts.failed, 0);
-  assert.equal(updates.length, 1);
-});
-
-test("processWatchItems: a real failure leaves the row pending for the next run", () => {
-  const { deps, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    submitChunk: () => [{ error: "connection died" }],
-  });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.failed, 1);
-  assert.equal(counts.ingested, 0);
-  assert.equal(updates.length, 0, "an unstamped row is what makes the retry happen");
-});
-
-test("processWatchItems: a thrown submit fails the whole chunk without stamping anything", () => {
-  const { deps, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    submitChunk: () => {
-      throw new Error("EPIPE");
-    },
-  });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.failed, 1);
-  assert.equal(updates.length, 0);
-});
-
-test("processWatchItems: a row deleted mid-run fails loudly instead of silently no-oping", () => {
-  const { deps } = fakeDeps({ rows: [PENDING_ROW] });
-  deps.query = (sql) => (sql.trimStart().startsWith("update") ? { rows: [] } : { rows: [PENDING_ROW] });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.ingested, 1, "the episode did land in the brain");
-  assert.equal(counts.failed, 1, "but the stamp did not, so the run reports it");
-});
-
-test("processWatchItems: a dry run writes nothing at all", () => {
-  const { deps, submitted, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    existing: [{ id: EPISODE_ID, source_locator: "https://youtu.be/other" }],
-  });
-
-  const counts = processWatchItems({ dryRun: true }, deps);
-
-  assert.equal(counts.pending, 1);
-  assert.equal(counts.ingested, 1);
-  assert.equal(counts.evidenceRows, 2);
-  assert.equal(submitted.length, 0);
-  assert.equal(updates.length, 0);
-});
-
-test("processWatchItems: a DB exclusion skips the whole episode, zero rows", () => {
-  const { deps, submitted, updates } = fakeDeps({
-    rows: [PENDING_ROW],
-    exclusions: [{ kind: "topic", value: "compilers" }],
-  });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.excluded, 1);
-  assert.equal(counts.ingested, 0);
-  assert.equal(submitted.length, 0);
-  assert.equal(updates.length, 0);
-});
-
-test("processWatchItems: an empty transcript still lands so the row leaves the queue", () => {
-  const { deps, submitted, updates } = fakeDeps({
-    rows: [{ ...PENDING_ROW, transcript: "", notes: null }],
-  });
-
-  const counts = processWatchItems({}, deps);
-
-  assert.equal(counts.ingested, 1);
-  assert.equal(submitted[0].evidence.length, 0);
-  assert.ok(submitted[0].raw.includes("https://youtu.be/abc123"));
-  assert.equal(updates.length, 1);
-});
-
-test("processWatchItems: the scrub runs before offsets, so stored spans stay exact", () => {
-  const { deps, submitted } = fakeDeps({
-    rows: [{ ...PENDING_ROW, transcript: "[0:00:00] the number 123-45-6789 was on screen", notes: "ssn 123-45-6789" }],
-  });
-
-  processWatchItems({}, deps);
-
-  const episode = submitted[0];
-  assert.ok(!episode.raw.includes("123-45-6789"));
-  for (const span of episode.evidence) {
-    assert.equal(episode.raw.slice(span.start_offset, span.end_offset), span.quote);
-    assert.equal(scrubSensitivePatterns(span.quote).redactions.length, 0);
-  }
-});
+}

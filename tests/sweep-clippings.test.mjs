@@ -4,40 +4,10 @@
 // listExisting, submitChunk) match ingest-sessions' test style exactly.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..");
-const { parseClipping, renderClipping, processClippings, clippingLocator, loadClippingsConfig } = await import(
-  pathToFileURL(join(root, "scripts", "sweep-clippings.mjs"))
-);
-
-function tempInbox() {
-  return mkdtempSync(join(tmpdir(), "fuzzy-clippings-"));
-}
-
-function fakeDeps(overrides = {}) {
-  const submitted = [];
-  return {
-    submitted,
-    deps: {
-      ensureSource: () => ({ id: "source-clip-1", exclusions: [] }),
-      listExisting: () => [],
-      submitChunk: (chunk) => {
-        submitted.push(...chunk);
-        return chunk.map((e) => ({
-          id: "ep-x",
-          source_locator: e.source_locator,
-          evidence_count: e.evidence.length,
-        }));
-      },
-      ...overrides,
-    },
-  };
-}
+import { join } from "node:path";
+import { parseClipping, renderClipping, processClippings, clippingLocator, loadClippingsConfig } from "../scripts/sweep-clippings.mjs";
 
 test("loadClippingsConfig: env override wins, default lands in iCloud Drive", () => {
   const saved = process.env.FUZZY_BRAIN_CLIPPINGS_DIR;
@@ -123,128 +93,61 @@ test("renderClipping: a note-only clip still renders, a link-only clip has no sp
   assert.ok(linkOnly.raw.includes("https://example.com"));
 });
 
-test("processClippings: ingests, archives, and reports", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "article.json"), JSON.stringify({ url: "https://example.com", note: "keep this" }));
-  writeFileSync(join(inbox, "thought.txt"), "half-formed idea");
-  writeFileSync(join(inbox, ".article.json.icloud"), "placeholder");
-  mkdirSync(join(inbox, "processed"));
-  const { deps, submitted } = fakeDeps();
+const note = text => JSON.stringify({ note: text });
+const twin = note("same clip twice"), old = note("already stored");
 
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.scanned, 2);
-  assert.equal(counts.ingested, 2);
-  assert.equal(counts.evidenceRows, 2);
-  assert.equal(counts.failed, 0);
-  assert.equal(submitted.length, 2);
-  assert.ok(submitted.every((e) => e.source_id === "source-clip-1"));
-  assert.ok(submitted.every((e) => e.occurred_at)); // mtime fallback fills it
-  // inbox drained into processed/, the iCloud placeholder left alone
-  const left = readdirSync(inbox).filter((n) => !n.startsWith("."));
-  assert.deepEqual(left.sort(), ["processed"]);
-  assert.equal(readdirSync(join(inbox, "processed")).length, 2);
-});
-
-test("processClippings: dedupes against the store and within a run", () => {
-  const inbox = tempInbox();
-  const content = JSON.stringify({ note: "same clip twice" });
-  writeFileSync(join(inbox, "a.json"), content);
-  writeFileSync(join(inbox, "b.json"), content);
-  writeFileSync(join(inbox, "old.json"), JSON.stringify({ note: "already stored" }));
-  const oldLocator = clippingLocator(JSON.stringify({ note: "already stored" }));
-  const { deps, submitted } = fakeDeps({ listExisting: () => [oldLocator] });
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.scanned, 3);
-  assert.equal(counts.ingested, 1);
-  assert.equal(counts.alreadyIngested, 2);
-  assert.equal(submitted.length, 1);
-  // duplicates are archived, not left to retry forever
-  assert.equal(readdirSync(inbox).filter((n) => !n.startsWith(".")).length, 1); // just processed/
-  assert.equal(readdirSync(join(inbox, "processed")).length, 3);
-});
-
-test("processClippings: a failed submit leaves the file in the inbox for the next run", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "flaky.json"), JSON.stringify({ note: "try me again" }));
-  const { deps } = fakeDeps({
-    submitChunk: (chunk) => chunk.map((e) => ({ error: "connection died", source_locator: e.source_locator })),
+for (const [name, files, options, expected] of [
+  ["ingests and archives with an iCloud placeholder",
+    { "article.json": JSON.stringify({ url: "https://example.com", note: "keep this" }), "thought.txt": "half-formed idea",
+      ".article.json.icloud": "placeholder" }, { processed: true }, { scanned: 2, ingested: 2, evidenceRows: 2 }],
+  ["dedupes against the store and within a run", { "a.json": twin, "b.json": twin, "old.json": old },
+    { existing: [clippingLocator(old)] }, { scanned: 3, ingested: 1, evidenceRows: 1, alreadyIngested: 2 }],
+  ["keeps rejected clips for retry", { "flaky.json": note("try me again") }, { reject: true }, { failed: 1 }],
+  ["keeps the whole chunk after a thrown submit",
+    { "boom.json": note("kaboom"), "other.txt": "another" }, { throws: true }, { scanned: 2, failed: 2 }],
+  ["honors DB exclusions", { "secret.json": note("lunch with Voldemort next week") },
+    { exclusions: [{ kind: "person", value: "voldemort" }] }, { excluded: 1 }],
+  ["sets blanks aside", { "empty.txt": "   \n" }, {}, { empty: 1 }],
+  ["scrubs before computing offsets", { "ssn.json": note("my ssn is 123-45-6789 remember it") },
+    { redacted: true }, { ingested: 1, evidenceRows: 1 }],
+  ["creates a missing inbox", {}, { missing: true }, { scanned: 0 }],
+]) {
+  test("processClippings: " + name, t => {
+    const dir = mkdtempSync(join(tmpdir(), "fuzzy-clippings-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const inboxDir = options.missing ? join(dir, "new", "inbox") : dir;
+    if (options.processed) mkdirSync(join(dir, "processed"));
+    for (const [file, content] of Object.entries(files)) writeFileSync(join(dir, file), content);
+    const submitted = [];
+    const counts = processClippings({ inboxDir, sourceKind: "clipping", sourceLabel: "share-sheet" }, {
+      ensureSource: () => ({ id: "source-clip-1", exclusions: options.exclusions ?? [] }),
+      listExisting: () => options.existing ?? [],
+      submitChunk(chunk) {
+        submitted.push(...chunk);
+        if (options.throws) throw new Error("EPIPE");
+        return chunk.map(e => options.reject
+          ? { error: "connection died", source_locator: e.source_locator }
+          : { id: "ep-x", source_locator: e.source_locator, evidence_count: e.evidence.length });
+      },
+    });
+    assert.deepEqual(counts, { scanned: 1, ingested: 0, evidenceRows: 0, alreadyIngested: 0, empty: 0, excluded: 0, failed: 0, ...expected });
+    assert.equal(submitted.length, counts.ingested + counts.failed);
+    assert.ok(existsSync(inboxDir));
+    for (const file of Object.keys(files)) {
+      assert.equal(existsSync(join(inboxDir, file)), !!expected.failed || file.startsWith("."));
+    }
+    for (const [folder, total] of [["processed", counts.ingested + counts.alreadyIngested], ["skipped", counts.empty + counts.excluded]]) {
+      const path = join(inboxDir, folder);
+      assert.equal(existsSync(path) ? readdirSync(path).length : 0, total);
+    }
+    for (const episode of submitted) {
+      assert.equal(episode.source_id, "source-clip-1");
+      assert.ok(episode.occurred_at);
+      assert.ok(!episode.raw.includes("123-45-6789"));
+      if (options.redacted) assert.ok(episode.raw.includes("[REDACTED:ssn_pattern]"));
+      for (const span of episode.evidence) {
+        assert.equal(episode.raw.slice(span.start_offset, span.end_offset), span.quote);
+      }
+    }
   });
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.failed, 1);
-  assert.equal(counts.ingested, 0);
-  assert.ok(existsSync(join(inbox, "flaky.json")));
-});
-
-test("processClippings: a thrown submit counts the whole chunk failed and retries later", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "boom.json"), JSON.stringify({ note: "kaboom" }));
-  const { deps } = fakeDeps({
-    submitChunk: () => {
-      throw new Error("EPIPE");
-    },
-  });
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.failed, 1);
-  assert.ok(existsSync(join(inbox, "boom.json")));
-});
-
-test("processClippings: honors DB exclusions with a whole-episode skip", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "secret.json"), JSON.stringify({ note: "lunch with Voldemort next week" }));
-  const { deps, submitted } = fakeDeps({
-    ensureSource: () => ({ id: "source-clip-1", exclusions: [{ kind: "person", value: "voldemort" }] }),
-  });
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.excluded, 1);
-  assert.equal(submitted.length, 0);
-  assert.ok(!existsSync(join(inbox, "secret.json")));
-  assert.equal(readdirSync(join(inbox, "skipped")).length, 1);
-});
-
-test("processClippings: blank clips are set aside, not submitted", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "empty.txt"), "   \n");
-  const { deps, submitted } = fakeDeps();
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.empty, 1);
-  assert.equal(submitted.length, 0);
-  assert.equal(readdirSync(join(inbox, "skipped")).length, 1);
-});
-
-test("processClippings: the sensitive-pattern scrub runs before offsets are computed", () => {
-  const inbox = tempInbox();
-  writeFileSync(join(inbox, "ssn.json"), JSON.stringify({ note: "my ssn is 123-45-6789 remember it" }));
-  const { deps, submitted } = fakeDeps();
-
-  processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(submitted.length, 1);
-  const episode = submitted[0];
-  assert.ok(!episode.raw.includes("123-45-6789"));
-  assert.ok(episode.raw.includes("[REDACTED:ssn_pattern]"));
-  const span = episode.evidence[0];
-  assert.equal(episode.raw.slice(span.start_offset, span.end_offset), span.quote);
-  assert.ok(!span.quote.includes("123-45-6789"));
-});
-
-test("processClippings: a missing inbox is created empty rather than erroring", () => {
-  const inbox = join(tempInbox(), "not-there-yet", "inbox");
-  const { deps, submitted } = fakeDeps();
-
-  const counts = processClippings({ inboxDir: inbox, sourceKind: "clipping", sourceLabel: "share-sheet" }, deps);
-
-  assert.equal(counts.scanned, 0);
-  assert.equal(submitted.length, 0);
-  assert.ok(existsSync(inbox));
-});
+}
