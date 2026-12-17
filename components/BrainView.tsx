@@ -2,15 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import FaceView from "@/components/FaceView";
 import AddNodePanel from "@/components/AddNodePanel";
 import CompanionPanel from "@/components/CompanionPanel";
 import NodeDetailPanel from "@/components/NodeDetailPanel";
 import type { BrainEdge, BrainNode } from "@/components/types";
 import { addSavedNode, fetchGraphData, reuseGraph, type GraphData, type SavedNode } from "@/lib/graph-client";
 
-// Both views touch window and WebGL at import or mount time, so neither may
-// ever server-render; BrainMap imports react-force-graph-3d at the top level.
-const FaceView = dynamic(() => import("@/components/FaceView"), { ssr: false });
+// The initial face creates its WebGL canvas only once its asset loads in an effect.
+// The map imports react-force-graph-3d, which needs a window even at import time.
 const BrainMap = dynamic(() => import("@/components/BrainMap"), { ssr: false });
 
 type Mode = "face" | "map";

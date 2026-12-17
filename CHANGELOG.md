@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.60.4
+
+2026-12-16
+
+**UI**
+
+- Preload the portrait and start the default view with the page.
+
 ## v0.60.3
 
 2026-12-16
