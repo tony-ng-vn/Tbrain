@@ -8,7 +8,7 @@ import {evidenceExcerpt} from "./retrieval/excerpt.mjs";
 const search=z.strictObject(archiveSearchShape)
   .omit({context:true,context_limit:true,focus:true,view:true})
   .extend({
-    limit:z.number().int().min(1).max(10).default(4),
+    limit:z.number().int().min(1).max(40).default(4),
     min_relative_score:z.number().positive().max(1).optional().describe("Messages only. Defer matches below this fraction of the first score on this page. Continue with next_offset. This is not a probability."),
   });
 export const explorationShape={
@@ -47,7 +47,10 @@ export function parseExploration(input) {
 function rankedQueries(t,searches,params,budget) {
   if (!searches.length) return "select null::uuid id,0 probe,0 pos,false more where false";
   const allocate=budget || searches.some(s=>s.min_relative_score!==undefined);
-  const branches=searches.map((options,i)=>{
+  const branches=searches.map((search,i)=>{
+    // No single query can consume more than the shared budget, even
+    // when all others are empty. Keep one lookahead for continuation.
+    const options=budget && search.limit>budget ? {...search,limit:budget} : search;
     const floor=options.min_relative_score;
     const weighted=Boolean((budget || floor) && options.mode==="messages");
     const plan=archiveRanking(t,options,false,weighted);
