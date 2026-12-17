@@ -51,17 +51,22 @@ export function episodePage(t, eligible, {mode,per_episode}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
-  const citationScore = `p.score * case
+  // Message candidates already carry speaker and indexed words. Only
+  // personal questions about a user's turn need the original quotation.
+  const quote = messages ? `(select quote from ${t.evidence} where id=e.id)` : "e.quote";
+  const citationScore = `${messages ? "e" : "p"}.score * case
         when $10='assistant' and e.speaker='assistant' then 9
         when $10='discussion' and e.speaker='assistant' then 3
         when $10='personal' and e.speaker in ('tony','user')
-          and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
+          and left(${quote},2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
           then 1.5
         else 1 end`;
+  // Importance is constant for a term across all episodes. Only the
+  // episode totals need the count of mentions within each episode.
   const shared=`candidates as materialized (
       ${eligible}
     ), ${weightedTerms}, matches as materialized (
-      select e.id,e.episode_id,t.term,t.weight,
+      select e.id,e.episode_id,t.term,t.weight,${messages ? 'e.speaker,' : ''}
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
         least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency,
         ${messages ? "0" : "length(e.fts)"} as size
@@ -74,32 +79,31 @@ export function episodePage(t, eligible, {mode,per_episode}) {
       select term,max(weight) * ln(1 +
         (select count(distinct episode_id) from matches)::numeric / count(*)) as importance
       from counts group by term
-    ), weights as materialized (
-      select episode_id,term,mentions,importance
-      from counts join rarity using(term)
     ), passages as (
-      select m.episode_id,m.id,sum(w.importance * m.strength * m.frequency /
+      select m.episode_id,m.id,${messages ? 'm.speaker,' : ''}sum(w.importance * m.strength * m.frequency /
         (2+m.frequency)) / (1+m.size/200.0) as score
-      from matches m join weights w using(episode_id,term)
-      group by m.episode_id,m.id,m.size
+      from matches m join rarity w using(term)
+      group by m.episode_id,m.id,m.size${messages ? ',m.speaker' : ''}
     )`;
   // Only reorder the first five dialogue matches. A reply with more
   // distinct indexed words can beat a short echo, but repeated words
   // add no detail. Compute the same order before every LIMIT/OFFSET.
-  if (messages) return `${shared}, scored as (
-      select p.id,${citationScore} as relevance,e.speaker,e.fts
-      from passages p join ${t.evidence} e on e.id=p.id
+  // Materialize relevance once. PostgreSQL can otherwise repeat the
+  // citation lookup in both the window ordering and the final score.
+  if (messages) return `${shared}, scored as materialized (
+      select e.id,${citationScore} as relevance,e.speaker
+      from passages e
     ), page as materialized (
       select id,relevance * case
         when row_number() over (order by relevance desc,id)<=5
           and speaker in ('user','tony','assistant')
-        then least(24,greatest(12,length(fts)))
+        then least(24,greatest(12,(select length(fts) from ${t.evidence} where id=scored.id)))
         else 12 end as score
       from scored order by score desc,id limit $4 offset $5
     )`;
   return `${shared}, totals as (
       select episode_id,sum(importance * mentions / (2+mentions)) as score
-      from weights group by episode_id
+      from counts join rarity using(term) group by episode_id
     ), best as (
       select distinct on (episode_id) episode_id,id,score
       from passages order by episode_id,score desc,id
