@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.59.0
+
+2026-12-16
+
+**Tools**
+
+- Commit MCP trace events to a private daily SQLite journal with full synchronization and retain JSON readback.
+
 ## v0.58.0
 
 2026-12-16

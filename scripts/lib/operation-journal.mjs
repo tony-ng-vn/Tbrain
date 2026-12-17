@@ -1,3 +1,5 @@
+import { isBuiltin } from "node:module";
+import { events } from "./operation-sqlite.mjs";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, link, unlink, readdir } from "node:fs/promises";
@@ -54,9 +56,13 @@ async function privateDirectory(path) {
   }
 }
 
-async function durableCreate(directory, filename, value) {
+async function durableCreate(directory, filename, value, compact = false) {
   const text = JSON.stringify(value);
   if (Buffer.byteLength(text) > MAX_EVENT_BYTES) throw failure("invalid");
+  if (compact) {
+    if (!await events(directory, { kind: value.event, id: value.id, text })) throw failure("unavailable");
+    return;
+  }
   const temporary = join(directory, `.${randomUUID()}.tmp`);
   let handle;
   try {
@@ -101,7 +107,7 @@ async function readPage(ids, reader) {
   return results;
 }
 
-export function createOperationJournal({ directory, enabled = true } = {}) {
+export function createOperationJournal({ directory, enabled = true, format = process.env.TBRAIN_TRACE_FORMAT } = {}) {
   const root = directory ? resolve(directory) : null;
   let writes = 0, failures = 0, timeouts = 0;
   const status = () => ({ state: !enabled ? "disabled" : failures || timeouts ? "degraded" : writes ? "ready" : "unverified", recorded_events: writes, failed_events: failures, unconfirmed_events: timeouts, storage: "local_private_files", content: "metadata_only" });
@@ -114,11 +120,21 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
     await check(path);
     return path;
   };
+  const compact = new WeakSet();
   const read = async id => {
     const { day } = parseId(id);
     try {
       const path = await folder(day);
-      const start = await readEvent(join(path, `${id}.start.json`));
+      let start;
+      try { start = await readEvent(join(path, `${id}.start.json`)); }
+      catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        const row = await events(path, { id });
+        if (!row?.start) throw error;
+        const trace = { id, state: row.finish ? "finished" : "incomplete", input: null, finish: null, delivery: null, ...row };
+        compact.add(trace);
+        return trace;
+      }
       let finish = null;
       try { finish = await readEvent(join(path, `${id}.finish.json`)); } catch (error) { if (error.code !== "ENOENT") throw error; }
       let input = null;
@@ -136,8 +152,14 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
   const listEvents = async ({ day, limit, after = null }, kind, reader, matches = () => true) => {
     try {
       const suffix = `.${kind}.json`;
-      const ids = (await readdir(await folder(day))).filter(name => name.endsWith(suffix))
+      const path = await folder(day);
+      const names = await readdir(path);
+      const ids = names.filter(name => name.endsWith(suffix))
         .map(name => name.slice(0, -suffix.length)).filter(id => idPattern.test(id) && (!after || id > after)).sort();
+      if (kind === "start" && names.includes("events.sqlite")) {
+        ids.push(...await events(path, { after, limit: limit + 1 }));
+        ids.sort();
+      }
       const selected = ids.slice(0, limit);
       // The cursor advances through inspected records, including those a filter excludes.
       return { day, items: (await readPage(selected, reader)).filter(matches), scanned_count: selected.length, has_more: ids.length > limit,
@@ -166,7 +188,7 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
           parent_id: typeof parent_id === "string" && idPattern.test(parent_id) ? parent_id : null,
           protocol_request_id: Number.isSafeInteger(protocol_request_id) ? protocol_request_id : null,
         };
-        await durableCreate(await folder(at.slice(0, 10), true), `${id}.start.json`, event);
+        await durableCreate(await folder(at.slice(0, 10), true), `${id}.start.json`, event, format !== "json" && isBuiltin("node:sqlite") && event.entry_point.endsWith("_mcp"));
         writes++;
         return { id, recorded: true };
       } catch { return failed(); }
@@ -175,10 +197,10 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
       if (!enabled) return { recorded: false, disabled: true };
       try {
         const { day } = parseId(id);
-        await read(id);
+        const saved = await read(id);
         await durableCreate(await folder(day), `${id}.input.json`, {
           format: "tbrain.operation.v1", event: "input", id, at: new Date().toISOString(), input: inputMetadata(input),
-        });
+        }, compact.has(saved));
         writes++;
         return { id, recorded: true };
       } catch { return failed(); }
@@ -187,7 +209,7 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
       if (!enabled) return { recorded: false, disabled: true };
       try {
         const { day } = parseId(id);
-        await read(id);
+        const saved = await read(id);
         const reportedError = resultErrorCode(result);
         const unsuccessful = Boolean(error || is_error || reportedError);
         const event = {
@@ -198,7 +220,7 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
           delivery: ["not_attempted", "sent", "failed", "unknown"].includes(delivery) ? delivery : "unknown",
           output: outputMetadata(result),
         };
-        await durableCreate(await folder(day), `${id}.finish.json`, event);
+        await durableCreate(await folder(day), `${id}.finish.json`, event, compact.has(saved));
         writes++;
         return { id, recorded: true };
       } catch { return failed(); }
@@ -212,7 +234,7 @@ export function createOperationJournal({ directory, enabled = true } = {}) {
         await durableCreate(await folder(day), `${id}.delivery.json`, {
           format: "tbrain.operation.v1", event: "delivery", id, at: new Date().toISOString(), state,
           note: "Sent means the transport accepted the reply, not that the caller read or used it.",
-        });
+        }, compact.has(saved));
         writes++;
         return { id, recorded: true };
       } catch { return failed(); }

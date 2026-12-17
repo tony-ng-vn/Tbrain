@@ -200,6 +200,12 @@ Set `TBRAIN_TRACE_RECEIPT=1` to print a separate trace receipt to stderr after a
 Set `TBRAIN_WORKFLOW_ID` to a workflow UUID when a command should belong to a known workflow.
 
 The default journal is `~/.fuzzy-brain/operation-traces`, grouped by UTC day.
+On Node 22.13 or newer, MCP events share a private daily SQLite database with a write-ahead log and full synchronization.
+The worker waits for each commit before acknowledging the event.
+Back up the whole directory with the servers stopped, including the journal sidecars.
+The same tools read existing JSON files, CLI events and caller reports alongside SQLite events.
+Set `TBRAIN_TRACE_FORMAT=json` and restart to write new MCP events in the previous format.
+Older releases cannot see SQLite events.
 Directories require mode 0700 and files require mode 0600.
 Existing directories with broader permissions or a symbolic link are rejected.
 `TBRAIN_TRACE_DIR` selects a different private directory.

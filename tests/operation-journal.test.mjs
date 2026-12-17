@@ -261,3 +261,40 @@ test("disabling new recording still allows inspection of existing private record
   assert.equal((await disabled.read(saved.id)).id, saved.id);
   assert.equal((await disabled.list()).traces.length, 1);
 });
+
+test("a daily journal mixes legacy records and durable MCP events without replay", async t => {
+  const { directory, store } = await journal(t);
+  const legacy = createOperationJournal({ directory, format: "json" });
+  const a = await legacy.start(details);
+  const b = await store.start(details);
+  const day = b.id.slice(0, 10);
+  const path = join(directory, day, "events.sqlite");
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.ok((await legacy.finish(b.id, { result: { hits: [] } })).recorded);
+  assert.ok((await store.finish(a.id, { result: {} })).recorded);
+  await store.recordDelivery(b.id, "sent");
+  assert.equal((await store.recordDelivery(b.id, "failed")).recorded, false);
+  const reopened = createOperationJournal({ directory, enabled: false });
+  const first = await reopened.list({ day, limit: 1 });
+  const second = await reopened.list({ day, after: first.next_after });
+  assert.deepEqual([...first.traces, ...second.traces].map(row => row.id), [a.id,b.id].sort());
+  assert.equal((await reopened.read(b.id)).delivery.state, "sent");
+  await chmod(path, 0o644);
+  assert.equal((await store.start(details)).recorded, false);
+  await assert.rejects(reopened.read(b.id), { code: "unavailable" });
+});
+
+test("a committed MCP start survives abrupt process exit and cannot be finished twice", async t => {
+  const { directory, store } = await journal(t);
+  const { execFileSync } = await import("node:child_process");
+  const code = `
+    import { createOperationJournal } from "./scripts/lib/operation-journal.mjs";
+    const journal = createOperationJournal({directory: process.argv[1]});
+    const result = await journal.start({entry_point:"tbrain_mcp",operation:"recall"});
+    process.stdout.write(result.id, () => process.exit(0));`;
+  const id = execFileSync(process.execPath, ["--input-type=module", "-e", code, directory], { encoding: "utf8" });
+  assert.equal((await store.read(id)).state, "incomplete");
+  const attempts = await Promise.all([store.finish(id), store.finish(id)]);
+  assert.equal(attempts.filter(event => event.recorded).length, 1);
+  assert.equal((await store.read(id)).state, "finished");
+});
