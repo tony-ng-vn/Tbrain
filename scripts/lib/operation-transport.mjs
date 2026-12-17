@@ -61,8 +61,9 @@ export function traceTransport(transport, { journal, entryPoint, release }) {
           connection_id: connectionId, protocol_request_id: message.id, workflow_id: message.params?._meta?.["tbrain/workflow_id"],
         }));
         if (closed) return;
-        pending.set(JSON.stringify(message.id), { ...start, receivedAt, tool: message.method === "tools/call" });
-        operationContext.run({ journal, id: start.id, workflowId: message.params?._meta?.["tbrain/workflow_id"] },
+        const timings = process.env.TBRAIN_TIMING === "1" ? { traceStart: performance.now() - receivedAt } : undefined;
+        pending.set(JSON.stringify(message.id), { ...start, receivedAt, timings, tool: message.method === "tools/call" });
+        operationContext.run({ journal, timings, id: start.id, workflowId: message.params?._meta?.["tbrain/workflow_id"] },
           () => traced.onmessage?.(message, extra));
       };
       const receive = transport.onmessage;
@@ -77,14 +78,20 @@ export function traceTransport(transport, { journal, entryPoint, release }) {
       if (!operation) return transport.send(message, options);
       const value = toolValue(message.result);
       const error = resultError(message, value);
+      const { timings } = operation;
+      const finishStart = performance.now();
       const finished = operation.recorded ? await safely(() => journal.finish(operation.id, {
         duration_ms: performance.now() - operation.receivedAt, result: value, error,
         is_error: message.result?.isError === true,
       })) : { recorded: false, ...(operation.disabled ? { disabled: true } : { error_code: "trace_unavailable" }) };
       const trace = { ...(operation.id ? { id: operation.id } : {}), ...finished };
+      if (timings) {
+        timings.handler = finishStart - operation.receivedAt - timings.traceStart;
+        timings.traceFinish = performance.now() - finishStart;
+      }
       let outgoing = message;
       if (operation.tool && message.result) {
-        const result = { ...message.result, _meta: { ...message.result._meta, "tbrain/trace": trace } };
+        const result = { ...message.result, _meta: { ...message.result._meta, "tbrain/trace": trace, ...(timings && { "tbrain/timing_ms": timings }) } };
         if (value && typeof value === "object" && !Array.isArray(value)) {
           result.structuredContent = { ...value, trace };
           result.content = [{ type: "text", text: JSON.stringify(result.structuredContent) }];

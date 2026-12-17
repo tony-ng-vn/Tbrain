@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { safeErrorCode } from "./lib/operation-metadata.mjs";
 import { configuredOperationJournal, registerTraceTools } from "./lib/operation-tools.mjs";
+import { operationContext } from "./lib/operation-context.mjs";
 import { traceTransport } from "./lib/operation-transport.mjs";
 import { indexStatus, indexScopeShape } from "./lib/index-status.mjs";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -77,7 +78,10 @@ export function residentPool({ open = () => makePool(POOL_OPTIONS), logError = (
       lastUse = Date.now();
       startHeartbeat();
       const deadline = Date.now() + timeout;
+      const timing = operationContext.getStore()?.timings;
+      const start = timing && performance.now();
       const client = await pool.connect();
+      if (timing) timing.checkout = performance.now() - start;
       // pg removes its idle error listener during checkout.
       client.on("error", logError);
       let timer, discard = write;

@@ -35,6 +35,7 @@
 //   missing      nothing relevant at all
 import { emitTracedOutput, runTracedCli } from "./lib/operation-cli.mjs";
 import { readFileSync } from "node:fs";
+import { operationContext } from "./lib/operation-context.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { schemaTables, makeClient } from "./brain.mjs";
@@ -1156,15 +1157,21 @@ async function answerQuestion(client, question, schema, embedQuery, scope, inspe
   const notes = [];
   // Start the independent database probe before local inference. Wait for
   // both even on failure so the caller can safely dispose of the model.
+  const timing = operationContext.getStore()?.timings;
+  const start = timing && performance.now();
+  const measure = (key, promise) => timing ? promise.finally(() => { timing[key] = performance.now() - start; }) : promise;
   const [probe, embedding] = await Promise.allSettled([
-    loadQueryVocab(client, tables, question),
-    Promise.resolve().then(() => embedQuery(question)),
+    measure("vocabulary", loadQueryVocab(client, tables, question)),
+    measure("embedding", Promise.resolve().then(() => embedQuery(question))),
   ]);
+  const ready = timing && performance.now();
+  if (timing) timing.parallel = ready - start;
   if (probe.status === "rejected") throw probe.reason;
   if (embedding.status === "rejected") notes.push("vector lane unavailable; text lanes only");
   const queryVec = embedding.status === "fulfilled" ? embedding.value : null;
   const trace = inspect ? {} : null;
   const { hits, span, explicitDates, incomplete } = await findCandidates(client, tables, question, queryVec, notes, scope, probe.value, trace);
+  if (timing) timing.candidates = performance.now() - ready;
   const classified = classifyState(hits);
   const state = incomplete && classified === "supported" ? "partial" : classified;
   if (trace) inspect({ ...trace, elapsed: (performance.now() - trace.started) * 1000 });
