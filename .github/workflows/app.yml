@@ -12,9 +12,19 @@ name: app
 # tsc catches it without a database.
 on:
   pull_request:
+    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'BACKLOG.md', 'FEEDBACK.md']
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'BACKLOG.md', 'FEEDBACK.md']
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The CPU runtime is bundled. Avoid downloading optional CUDA binaries.
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
   check:
@@ -28,8 +38,10 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - run: npm ci
+      - run: npm ci --prefer-offline
 
       - run: npm run lint
 
       - run: npm run typecheck
+
+      - run: npm run test:recall

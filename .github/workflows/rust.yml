@@ -1,8 +1,15 @@
 name: Rust ranking replay
 on:
   pull_request:
+    paths: ['crates/**', 'Cargo.*', '.cargo/**', 'rust-toolchain*', '.github/workflows/rust.yml']
   push:
     branches: [main]
+    paths: ['crates/**', 'Cargo.*', '.cargo/**', 'rust-toolchain*', '.github/workflows/rust.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
