@@ -69,12 +69,12 @@ export async function loadReranker(workerSetting=process.env.TBRAIN_RERANK_WORKE
   return {tokenizer,network,workers};
 }
 
-async function scoreLocalPassages(query,texts) {
+async function scoreLocalPassages(query,texts,contextual) {
   clearTimeout(idle);
   active++;
   try {
     runtime ??= loadReranker().catch(error=>{ runtime=undefined; throw error; });
-    return await scoreBatches(await runtime,query,texts);
+    return await scoreBatches(await runtime,query,texts,contextual);
   } finally {
     if (--active===0 && runtime) {
       idle = setTimeout(()=>{
@@ -90,10 +90,12 @@ async function scoreLocalPassages(query,texts) {
   }
 }
 
-// Preserve the five-passage batches. Moving even one pair between batches
-// can change quantized scores. Wait for sibling cleanup before releasing
-// the shared model on a failure.
-export async function scoreBatches({tokenizer,network,workers},query,texts) {
+// Quantized scores depend on batch membership. Keep the original groups of
+// five for reranking. Contextual search pairs the four longest excerpts and
+// scores the shorter ones in threes, independent of available workers.
+export async function scoreBatches({tokenizer,network,workers},query,texts,contextual=false) {
+  const order=texts.map((_,i)=>i);
+  if (contextual) order.sort((a,b)=>texts[b].length-texts[a].length);
   const score=async (batch,worker)=>{
     const inputs=tokenizer(batch.map(()=>query),{
       text_pair:batch,padding:true,truncation:true,max_length:192,
@@ -113,15 +115,23 @@ export async function scoreBatches({tokenizer,network,workers},query,texts) {
   const scores=[];
   for (let i=0;i<texts.length;) {
     const group=[];
-    for (let lane=0;lane<=workers.length && i<texts.length;lane++,i+=5) {
-      group.push(score(texts.slice(i,i+5),i+5<texts.length ? workers[lane] : null));
+    for (let lane=0;lane<=workers.length && i<texts.length;lane++) {
+      const size=contextual ? (i<4 ? 2 : 3) : 5;
+      const batch=order.slice(i,i+size).map(j=>texts[j]);
+      i+=size;
+      group.push(score(batch,i<texts.length ? workers[lane] : null));
     }
+    // Wait for sibling cleanup before releasing the model on a failure.
     for (const result of await Promise.allSettled(group)) {
       if (result.status==="rejected") throw result.reason;
       scores.push(...result.value);
     }
   }
-  return scores;
+  if (!contextual) return scores;
+  checkScores(scores,texts.length);
+  const restored=[];
+  order.forEach((original,i)=>{ restored[original]=scores[i]; });
+  return restored;
 }
 
 function checkScores(logits,length) {
@@ -144,6 +154,8 @@ export function cachedScorer(score,capacity=32) {
 }
 
 const local = cachedScorer(scoreLocalPassages);
+// The same texts can have different logits under the two batching rules.
+const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,texts,true));
 
 // Counts and timelines often need several indirect mentions of one event.
 // Explicit questions about a previous reply keep the advice ranking.
@@ -384,7 +396,7 @@ function excerpt({quote,preceding,following}) {
   return before+center+after;
 }
 
-export async function rankContext(rows,query,scorePassages=local) {
+export async function rankContext(rows,query,scorePassages=contextualLocal) {
   if (rows.length<2) return rows;
   const head=rows.slice(0,CONTEXT_DEPTH);
   const logits=await scorePassages(query,head.map(excerpt));
