@@ -760,18 +760,23 @@ test("wide event ranking uses visible openings without returning them or crossin
   const deps={cache:new Map(),embedQuery:async()=>[1,...Array(767).fill(0)],
     scorePassages:async(_,texts)=>{
       calls.push(texts);
-      return texts.map((_,i)=>calls.length===2 && i===3 ? 12 : 0);
+      const openingPass=texts.some(text=>text.startsWith("Opening "));
+      return texts.map((_,i)=>openingPass && i===3 ? 12 : 0);
     }};
   const input={query:"How many quartz samples did I buy?",mode:"hybrid",wide:true,rerank:true};
   const search=opts=>searchArchive(db.client,"brain_dev",{...input,...opts},deps);
   const {hits}=await search({rerank:false});
   assert.equal(hits.length,4);
+  // The cache key includes transaction state, and unrelated commits can
+  // advance pg_current_snapshot() between autocommit statements.
+  await db.client.query("begin isolation level repeatable read read only");
   const page=await search();
   assert.deepEqual(calls,[hits.map(h=>h.text),hits.map(h=>openings.get(h.text))]);
   assert.deepEqual(page.hits,[hits[0],hits[3],hits[1],hits[2]]);
   assert.doesNotMatch(JSON.stringify(page),/Opening/);
   assert.deepEqual(await search(),page);
   assert.equal(calls.length,2);
+  await db.client.query("rollback");
   for (const opts of [{role:"assistant"},{from:"2026-09-24T12:00:00Z"},{wide:false},{query:"Quartz samples"}]) {
     calls.length=0;
     await search(opts);
@@ -798,4 +803,58 @@ test("wide ranking ignores unverified speaker names and redacted openings", asyn
     scorePassages:async(_,texts)=>{calls.push(texts);return texts.map(()=>0);},
   });
   assert.deepEqual(calls,[["quartz","quartz","quartz"]]);
+});
+
+test("wide event ranking compares user openings to the first five other than self", async t=>{
+  const {db,packet,options}=await setup(t,2);
+  const ids=new Map();
+  for (let i=0;i<8;i++) {
+    packet.source_key=randomUUID();
+    packet.messages[0].text="Topic "+i;
+    packet.messages[1].text="Quartz collection "+i;
+    const {evidence_ids}=await importTransfer(db.client,"brain_dev",packet,options);
+    ids.set(evidence_ids[1],evidence_ids[0]);
+  }
+  const input={query:"How many quartz samples did I buy?",mode:"hybrid",wide:true,rerank:true};
+  const vector=(x,y,z)=>[x,y,z,...Array(765).fill(0)];
+  const deps={embedQuery:async()=>vector(1,0,0),scorePassages:async(_,texts)=>texts.map(()=>0)};
+  const {hits}=await searchArchive(db.client,"brain_dev",input,deps);
+  assert.equal(hits.length,8);
+  const setVector=(i,v)=>db.client.query("update brain_dev.evidence set embedding=$1 where id=$2",
+    [JSON.stringify(v),ids.get(hits[i].id)]);
+  // Query and openings are orthogonal. Opening vectors alone establish
+  // similarity. The zero vector and missing embedding must be ignored.
+  await setVector(0,vector(0,2,0));
+  await setVector(1,vector(0,0,1));
+  await setVector(2,vector(0,1,0));
+  await setVector(3,vector(0,0,0));
+  await setVector(5,vector(0,3,0));
+  await setVector(6,vector(0,0,1));
+  await setVector(7,vector(0,0,1));
+  const scored=[];
+  const measured={query:async(...args)=>{
+    const result=await db.client.query(...args);
+    scored.push(...result.rows.map(r=>r.opening_similarity));
+    return result;
+  }};
+  const ranked=await searchArchive(measured,"brain_dev",input,deps);
+  assert.deepEqual(ranked.hits,[0,5,1,2,3,4,6,7].map(i=>hits[i]));
+  assert.deepEqual(scored,[0.5,0,0.5,null,null,2/3,1/3,1/3]);
+  const cache=new Map();
+  const scoped={...input,source_id:packet.source_id};
+  for (const limit of [5,3]) {
+    const page=await searchArchive(db.client,"brain_dev",{...scoped,limit},{...deps,cache});
+    assert.deepEqual(page.hits,ranked.hits.slice(0,limit));
+  }
+  for (const opts of [{role:"assistant"},{wide:false},{query:"quartz samples"}]) {
+    const page=await searchArchive(db.client,"brain_dev",{...input,...opts},deps);
+    assert.deepEqual(page.hits,hits);
+  }
+  // One comparable opening cannot establish a shared topic.
+  await setVector(1,vector(0,0,0));
+  await setVector(2,vector(0,0,0));
+  scored.length=0;
+  const sparse=await searchArchive(measured,"brain_dev",input,deps);
+  assert.deepEqual(scored,Array(8).fill(null));
+  assert.deepEqual(sparse.hits,hits);
 });

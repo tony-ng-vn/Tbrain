@@ -86,6 +86,11 @@ Coding resource tiers are ordinal and cannot support a numeric speedup claim.
   Attemory reports fractions for all supporting sessions at five and all supporting turns at five and fifty.
   We keep the published precision and compare only the session score with other session runs.
   Its report names the cleaned split and denominator without a file digest.
+  [Grove](https://x-arc.ai/releases/grove/benchmark/grove-longmemeval-xarc.pdf?v=20261022) reports 452 complete hits at five on 470 non-abstention questions.
+  We inferred any-hit counts by multiplying each published percentage by 470 and rounding to the only compatible integer.
+  Tables 2 and 4 and the extraction comparison give 99.36% for hybrid, 96.17% and 97.02% for dense small and large, and 98.94% with GPT-4o mini extraction at five.
+  The abstract gives 99.79% for hybrid at ten.
+  These reported results were not independently reproduced.
   MemoryHub's majority-of-five figure must be kept separate from single-run results.
   The 94.87 Mastra figure is a reported score and must not be reverse-engineered into a count out of 500.
 

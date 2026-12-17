@@ -75,7 +75,8 @@ test("episode results preserve paired labels, ranking order and strict coverage"
 test("the strongest cleaned retrieval targets count complete and partial hits separately", () => {
   const rows = goals().filter(g=>g.group==="LongMemEval-S cleaned retrieval");
   const targetCount = key => Math.ceil(rows.find(r=>r.metric===key).goal*470/100-1e-7);
-  assert.deepEqual(["all5","any5","all10"].map(targetCount),[462,470,467]);
+  assert.deepEqual(["all5","any5","all10","any10"].map(targetCount),[462,470,467,470]);
+  assert.deepEqual(rows.find(r=>r.metric==="any10").names,["Grove hybrid"]);
   assert.equal(rows.find(r=>r.metric==="all5").names[0],"Attemory large Qwen3.5 9B");
   assert.equal(rows.find(r=>r.metric==="turnAll50").goal,99.575);
   assert.equal(rows.find(r=>r.metric==="ndcg10").goal,98.47);
@@ -407,4 +408,24 @@ test("scoring openings changes only wide ordering and audits both timing arms",a
     mutate(bad);
     assert.throws(()=>openingTimes(bad));
   }
+});
+
+test("topic similarity measures gains and losses against the previous opening order",async()=>{
+  const {compareSimilarity,similarityTimes}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const [index,before,gains,losses] of [["opening",440,7,1],["expanded",442,4,0]]) {
+    const orders=load("similarity-"+index);
+    const {scores}=compareSimilarity(index,orders);
+    const sessions=scores.filter(s=>s.group==="overall" && s.unit==="session");
+    const five=sessions.find(s=>s.k===5);
+    assert.deepEqual([five.before,five.gains,five.losses],[before,gains,losses]);
+    const forty=sessions.find(s=>s.k===40);
+    assert.deepEqual([forty.gains,forty.losses],[0,0]);
+    assert.throws(()=>compareSimilarity(index,orders,load("wide-"+index)));
+    orders[0].order[1]=orders[0].order[0];
+    assert.throws(()=>compareSimilarity(index,orders));
+  }
+  const timings=load("similarity-times");
+  assert.equal(similarityTimes(timings).n,32);
+  timings[2].hits[1][0][1]++;
+  assert.throws(()=>similarityTimes(timings));
 });

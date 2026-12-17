@@ -4,6 +4,24 @@ Changes to Tbrain.
 
 ---
 
+## v0.86.0
+
+2026-12-17
+
+**API**
+
+- Use existing opening embeddings to promote related conversations in local wide event searches with reranking enabled.
+- Keep the same first result and eligible citations without adding a model call.
+
+**Tools**
+
+- Compare reranked pages through position 40 under both indexing budgets and verify the paired timing sample on the expanded index.
+
+**Docs**
+
+- Record Grove retrieval results and track finding any supporting conversation at ten separately from finding every one.
+- Report topic similarity gains and losses for complete conversations and exact supporting messages.
+
 ## v0.85.0
 
 2026-12-17

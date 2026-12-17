@@ -350,6 +350,34 @@ function rankingStamp(t) {
       current_setting('search_path'),pg_current_snapshot()::text)::text end)`;
 }
 
+// page.score is the negative position before reranking. Resolve at most
+// one eligible opening per candidate and keep its vector inside PostgreSQL.
+function openingContext(t) {
+  return `, openings as materialized (
+    select p.id,p.score,op.opening,op.embedding
+    from page p join ${t.evidence} hit on hit.id=p.id
+    join ${t.episodes} ep on ep.id=hit.episode_id join ${t.sources} s on s.id=ep.source_id
+    cross join lateral (
+      select left(v.quote,700) as opening,v.embedding from ${t.evidence} v
+      left join ${t.messages} om on om.evidence_id=v.id
+      where v.episode_id=ep.id and v.start_offset=0
+        and v.sender_deleted_at is null and v.redaction_reason is null
+        and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
+          speaker:"v.speaker", archiveId:"om.archive_id" })})='user'
+      order by v.end_offset limit 1
+    ) op where p.score >= -${RERANK_DEPTH}
+  )`;
+}
+
+// Exclude the candidate itself. Missing and zero vectors have no cosine
+// similarity. Require two usable comparisons before rewarding agreement.
+const openingScores = `o.opening,(
+  select avg(similarity) from (
+    select nullif(1 - (o.embedding <=> ref.embedding),'NaN'::float8) as similarity
+    from openings ref where ref.score >= -5 and ref.id<>o.id
+  ) pairs having count(similarity)>=2
+) as opening_similarity,`;
+
 export async function searchArchive(client, schema, input, { cache = null, embedQuery = embedQueryCached, scorePassages } = {}) {
   const { query, from, until, limit, offset, source_id, role, mode, per_episode, rerank, wide = false } = z.object(localArchiveSearchShape).parse(input);
   if (mode==="literal" && per_episode!==undefined) throw archiveError("invalid");
@@ -430,18 +458,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     )`;
   const sql = (projection, warm) => `${warm ? reuse : rank}, matched as materialized (
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
-    )
+    )${useOpening && !warm ? openingContext(t) : ""}
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
       ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
-      ${useOpening && !warm ? `case when p.score >= -${RERANK_DEPTH} then (
-        select left(op.quote,700) from ${t.evidence} op
-        left join ${t.messages} om on om.evidence_id=op.id
-        where op.episode_id=e.episode_id and op.start_offset=0
-          and op.sender_deleted_at is null and op.redaction_reason is null
-          and (${evidenceRoleSql({ sourceKind:"s.kind", sourceLocator:"ep.source_locator",
-            speaker:"op.speaker", archiveId:"om.archive_id" })})='user'
-        order by op.end_offset limit 1
-      ) end as opening,` : ""}
+      ${useOpening && !warm ? openingScores : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
@@ -449,6 +469,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       exists(select 1 from ${t.records} child where child.parent_id=a.archive_id) as has_later_revision
     from page p join ${t.evidence} e on e.id=p.id
     join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
+    ${useOpening && !warm ? "left join openings o on o.id=p.id" : ""}
     left join (${archiveAttributionSql(t.records, projection)}) a on a.evidence_id=e.id
     order by p.score desc,p.id`;
   const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
