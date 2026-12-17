@@ -1,0 +1,8 @@
+{"mode":"episodes","kind":"topic","pairs":20,"faster":10,"verified":800,"short":{"calls":80,"bytes":211903,"ms":984,"median":14.896,"p95":86.953},"wide":{"calls":20,"bytes":196423,"ms":742,"median":4.453,"p95":75.503}}
+{"mode":"episodes","kind":"item","pairs":20,"faster":10,"verified":20,"short":{"calls":20,"bytes":10299,"ms":28,"median":1.099,"p95":1.836},"wide":{"calls":20,"bytes":10299,"ms":29,"median":1.255,"p95":1.871}}
+{"mode":"messages","kind":"topic","pairs":20,"faster":20,"verified":800,"short":{"calls":80,"bytes":211903,"ms":233,"median":11.671,"p95":12.199},"wide":{"calls":20,"bytes":196423,"ms":65,"median":3.27,"p95":3.462}}
+{"mode":"messages","kind":"item","pairs":20,"faster":9,"verified":20,"short":{"calls":20,"bytes":10299,"ms":18,"median":0.89,"p95":0.968},"wide":{"calls":20,"bytes":10299,"ms":18,"median":0.886,"p95":0.978}}
+{"mode":"literal","kind":"topic","pairs":20,"faster":20,"verified":800,"short":{"calls":80,"bytes":218760,"ms":101,"median":4.873,"p95":5.855},"wide":{"calls":20,"bytes":203280,"ms":35,"median":1.47,"p95":2.371}}
+{"mode":"literal","kind":"item","pairs":20,"faster":8,"verified":20,"short":{"calls":20,"bytes":10299,"ms":14,"median":0.658,"p95":0.951},"wide":{"calls":20,"bytes":10299,"ms":14,"median":0.666,"p95":0.76}}
+{"mode":"exact","kind":"topic","pairs":20,"faster":10,"verified":800,"short":{"calls":80,"bytes":218760,"ms":15249,"median":397.272,"p95":1076.107},"wide":{"calls":20,"bytes":203280,"ms":8573,"median":101.508,"p95":760.69}}
+{"mode":"exact","kind":"item","pairs":20,"faster":10,"verified":20,"short":{"calls":20,"bytes":10299,"ms":163,"median":7.391,"p95":11.418},"wide":{"calls":20,"bytes":10299,"ms":159,"median":7.165,"p95":10.227}}

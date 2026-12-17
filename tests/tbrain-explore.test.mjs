@@ -450,3 +450,40 @@ test("relative score floors require ranked messages and a fraction in (0,1]",asy
     ...[0,-1,1.1,"0.5",null].map(min_relative_score=>({mode:"messages",query,min_relative_score})),
   ]) await assert.rejects(exploreArchive(db,"brain_dev",{searches:[search]}),{code:"invalid"});
 });
+
+test("one search can spend all forty slots without changing rank, visibility or continuation",async t=>{
+  const {client,explore,source_id}=await setup(t);
+  const episodes=Array.from({length:44},()=>randomUUID());
+  await client.query("insert into brain_dev.episodes(id,source_id,raw) select id,$1,'topaz' from unnest($2::uuid[]) e(id)",[source_id,episodes]);
+  await client.query(`insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset,sender_deleted_at)
+    select id,'topaz','tony',0,5,case when id=$2 then now() end from unnest($1::uuid[]) e(id)`,[episodes,episodes[0]]);
+  for (const mode of ["exact","literal","episodes","messages"]) {
+    const search={query:"topaz",source_id,mode};
+    const get=async (limit,offset=0)=>explore({searches:[{...search,limit,offset}],view:"cited",text_limit:200});
+    const wide=await get(40);
+    const ids=page=>page.pages[0].matches.map(k=>page.passages[k].id);
+    const expected=[];
+    for (let n=0;n<40;n+=10) expected.push(...ids(await get(10,n)));
+    assert.deepEqual(ids(wide),expected);
+    assert.equal(wide.pages[0].next_offset,40);
+    const tail=await get(40,40);
+    assert.equal(tail.pages[0].next_offset,null);
+    assert.equal(new Set([...expected,...ids(tail)]).size,43);
+    for (const result of [wide,tail]) for (const p of result.passages) {
+      assert.equal(p.text,"topaz");
+      assert.notEqual(result.episodes[p.episode].episode_id,episodes[0]);
+    }
+    const shared=await explore({searches:[{...search,limit:40},{...search,limit:40}],hit_budget:20});
+    assert.deepEqual(shared.pages.map(p=>p.next_offset),[10,10]);
+    assert.deepEqual(ids(shared),expected.slice(0,10));
+  }
+});
+
+test("a wider query still respects query, response and cited text limits",async()=>{
+  const db={query(){assert.fail("oversized exploration reached storage");}};
+  const search={query:"topaz",limit:40};
+  for (const input of [{searches:[{...search,limit:41}],hit_budget:1},
+    {searches:[search,{query:"topaz"}]},{searches:[search],view:"cited",text_limit:1601}]) {
+    await assert.rejects(exploreArchive(db,"brain_dev",input),{code:"invalid"});
+  }
+});

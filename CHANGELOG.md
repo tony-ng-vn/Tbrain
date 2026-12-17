@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.143.0
+
+2026-12-17
+
+**Tools**
+
+- Let one search use all forty result slots in `explore_archive` so an agent can inspect deeper matches in a single snapshot.
+  The default stays at four per search and the total response limits still apply.
+
 ## v0.142.0
 
 2026-12-17

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createTbrainTestDatabase } from "../../tests/helpers/tbrain-database.mjs";
 import { readEvidence, searchArchive } from "../../scripts/lib/tbrain-store.mjs";
+import { compareDepth, summarizeQuestions } from "./deep-pages.mjs";
 import { refine } from "./refine.mjs";
 import { episodeTerms } from "../../scripts/lib/episode-search.mjs";
 
@@ -24,7 +25,9 @@ const refinement=retry || process.argv[3]==="--refine";
 const follow=process.argv[3]==="--follow";
 const first=follow && new Map(readFileSync(new URL("./data/episodes.jsonl",import.meta.url),"utf8").trim().split("\n")
   .map(line=>{const r=JSON.parse(line);return [r.id,r.episodes[0]];}));
-const agent=retry || process.argv[3]==="--agent-hints";
+const deep=process.argv[3]==="--deep";
+const measurements=[];
+const agent=deep || retry || process.argv[3]==="--agent-hints";
 const expanded=agent || process.argv[3]==="--hints";
 const alternatives=agent ? JSON.parse(readFileSync(new URL("./data/agent-hints.json",import.meta.url))) : {};
 assert.equal(process.argv.length,expanded || follow || refinement ? 4 : 3);
@@ -69,6 +72,26 @@ try {
       const id = row.question_id;
       const split = createHash("sha256").update(id).digest()[0]<128 ? "dev" : "reserved";
       const hints=agent && split==="reserved" ? alternatives[id] : vocabulary.filter(([pattern])=>pattern.test(row.question)).map(([,words])=>words).join(" ");
+      if (deep) {
+        const search={mode:"episodes",query:row.question,...(hints && {hints})};
+        const pair=await compareDepth(client,search,measurements.length,async hit=>{
+          const p=byId.get(hit.id);
+          assert.equal(hit.episode_id,p.episode);
+          assert.equal(hit.speaker,p.speaker);
+          assert.equal(hit.text,p.content.slice(hit.text_offset,hit.text_offset+hit.text.length));
+          const {evidence}=await readEvidence(client,"brain_dev",{id:hit.id,text_offset:hit.text_offset,context:0,text_limit:180});
+          assert.equal(evidence.id,hit.id);
+          assert.equal(evidence.role,hit.role);
+          assert.equal(evidence.episode_id,hit.episode_id);
+          assert.equal(evidence.text,hit.text);
+          return p.i;
+        });
+        const gold=row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
+        assert.ok(gold.every(i=>i>=0));
+        assert.equal(new Set(pair.positions).size,pair.positions.length);
+        measurements.push({id,split,gold,...pair});
+        continue;
+      }
       if (refinement) {
         const ranks=await refine(client,byId,row.question,retry ? {hints} : null);
         const gold=row.answer_session_ids.map(key=>row.haystack_session_ids.indexOf(key));
@@ -131,3 +154,5 @@ try {
     } finally { await client.query("rollback"); }
   }
 } finally { await close(); }
+
+if (deep) summarizeQuestions(measurements);
