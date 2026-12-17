@@ -1,5 +1,5 @@
 import { embedQueryCached, EMBEDDING_DIM } from "./embeddings.mjs";
-import { candidateDepth, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
+import { candidateDepth, eventQuestion, RERANK_DEPTH, rerankArchive } from "./archive-rerank.mjs";
 import { archiveScope, episodePage, episodeParams, episodeTerms } from "./episode-search.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -374,6 +374,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const ranking = terms && episodeParams(terms,query);
   const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
   const reorder = offset<depth;
+  const distances = reorder && eventQuestion(query,ranking[2]);
   const take = reorder ? Math.max(depth,offset+limit+1) : limit+1;
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
@@ -419,6 +420,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
       select m.evidence_id, m.archive_id, m.ordinal from page p join ${t.messages} m on m.evidence_id=p.id
     )
     select ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+      ${distances && !warm ? "e.embedding <=> $11::vector as distance," : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
