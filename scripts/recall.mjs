@@ -276,7 +276,9 @@ function buildLaneSql(mode, layer, tables, ctx, p = paramBag()) {
       laneScore = `case when ${exactTitle} then 1 else ${laneScore} end`;
       where = `(${where} or (${exactTitle}))`;
     }
-    orderBy = "lane_score desc";
+    // A one-word title can score 1 even when its punctuation differs.
+    // Prioritize literals before LIMIT so the ranker can see the exact match.
+    orderBy = isEvidence ? "lane_score desc" : "exact_title desc, lane_score desc";
   } else if (mode === "or") {
     const q = p.bind(ctx.orQuery);
     laneScore = `ts_rank_cd(${a}.fts, to_tsquery('english', ${q}), ${TEXT_LENGTH_NORMALIZATION})`;

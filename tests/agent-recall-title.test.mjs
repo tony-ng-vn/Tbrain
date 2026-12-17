@@ -41,3 +41,22 @@ test("an exact node title is admitted before many incidental body matches", asyn
   const result = await recall("walnut repair", { client: db.client, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
   assert.equal(result.hits[0].node_id, id);
 });
+
+test("a literal title survives the lexical lane cap when punctuation variants tie its score", async t => {
+  const { client } = await isolatedDatabase(t);
+  for (const title of ["Lighthouse", "Qu\u00e1n"]) {
+    await client.query(`insert into brain_dev.nodes(type,title,raw,body)
+      select 'note', $1 || repeat('!', i), 'the', 'the' from generate_series(1,35) i`, [title]);
+    const id = randomUUID();
+    await client.query("insert into brain_dev.nodes(id,type,title,raw,body) values($1,'note',$2,'the','the')", [id,title]);
+    for (const fallback of [false, true]) {
+      const db = { query(sql, values) {
+        if (fallback && / as lane\b/.test(sql)) throw new Error("Synthetic fused query failure");
+        return client.query(sql, values);
+      } };
+      const answer = await recall(title, { client: db, schema: "brain_dev", layer: "nodes", embedQuery: async () => null });
+      assert.equal(answer.hits[0]?.node_id, id, title);
+      assert.equal(answer.degraded, fallback);
+    }
+  }
+});
