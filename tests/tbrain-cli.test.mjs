@@ -64,7 +64,7 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   for(const flags of [["--context","13"],["--context","2","--role","user"]])
     assert.throws(()=>portable(["search",query,"--mode","blend",...flags],unavailable),e=>/invalid/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","blend","--contextual"],unavailable),e=>/unavailable/.test(e.stderr));
-  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual","--rerank"],unavailable),e=>/invalid/.test(e.stderr));
+  assert.throws(()=>portable(["search",query,"--mode","blend","--contextual","--rerank"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","passages","--brief"],unavailable),e=>/unavailable/.test(e.stderr));
   assert.throws(()=>portable(["search",query,"--mode","hybrid","--brief"],unavailable),e=>/invalid/.test(e.stderr));

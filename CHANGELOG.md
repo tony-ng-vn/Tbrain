@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.110.0
+
+2026-12-17
+
+**API**
+
+- Let local contextual blend search combine two sizes of citation context when reranking is also enabled.
+- Skip scoring passes that cannot change a single requested first result and keep later pages fully ranked.
+
+**Tools**
+
+- Support `--contextual --rerank` together in blend mode.
+- Compare first hits, model calls and latency on LoCoMo and check coverage on LongMemEval-S.
+- Track seven Hebb Mind configurations and distinguish session hits from fractional recall.
+
+**Docs**
+
+- Explain when extra scoring can help, what it costs and how filters limit the evidence it can use.
+
 ## v0.109.0
 
 2026-12-17

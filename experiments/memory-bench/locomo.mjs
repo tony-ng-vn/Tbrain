@@ -154,9 +154,11 @@ async function search(client,known,query,mode) {
   const ids=[];
   let offset=0;
   do {
-    const input={mode,wide:mode==="hybrid",query,contextual:flag==="--contextual" && mode==="blend"};
+    const input={mode,wide:mode==="hybrid",query,contextual:["--contextual","--combined"].includes(flag) && mode==="blend",rerank:flag==="--combined" && mode==="blend"};
     const page=await searchArchive(client,"brain_dev",{...input,limit:20,offset});
     if (input.contextual && !offset) {
+      const single=await searchArchive(client,"brain_dev",{...input,limit:1});
+      assert.deepEqual(single.hits,page.hits.slice(0,1));
       const short=await searchArchive(client,"brain_dev",{...input,limit:5});
       assert.deepEqual(short.hits,page.hits.slice(0,5));
     }
@@ -179,18 +181,29 @@ async function search(client,known,query,mode) {
 }
 
 const [file,flag,control]=process.argv.slice(2);
-assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual"].includes(flag)),
-  "Supply the LoCoMo file and optionally --contextual, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout] or --time-against <previous checkout>");
+assert.ok(process.argv.length===3 || (process.argv.length===4 && ["--contextual","--combined","--windows","--focus","--time-focus","--time-windows","--time-contextual"].includes(flag)) || (process.argv.length===5 && ["--time-against","--time-contextual","--time-leader"].includes(flag)),
+  "Supply the LoCoMo file and optionally --contextual, --combined, --windows, --focus, --time-focus, --time-windows, --time-contextual [previous checkout], --time-leader <previous checkout> or --time-against <previous checkout>");
 const compare=flag==="--time-against" ? await (await import("./compare-reuse.mjs")).pairedSearch(control) : null;
-const previous=flag==="--time-contextual" && control
+const previous=(flag==="--time-contextual" || flag==="--time-leader") && control
   ? (await import(pathToFileURL(resolve(control,"scripts/lib/tbrain-store.mjs")))).searchArchive : null;
 if (previous) assert.notEqual(previous,searchArchive);
 const bytes=readFileSync(file);
 assert.equal(createHash("sha256").update(bytes).digest("hex"),"79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4");
 assert.equal(WEIGHTS_DTYPE,"q8");
 const {client,close}=await createTbrainTestDatabase();
-let n=0;
+let n=0,scorer;
 try {
+  if (flag==="--time-leader") {
+    const {loadReranker,scoreBatches}=await import("../../scripts/lib/archive-rerank.mjs");
+    const model=await loadReranker();
+    scorer={
+      score:(query,texts)=>scoreBatches(model,query,texts,true),
+      async close(){
+        for (const worker of model.workers) worker.close();
+        await model.network.dispose();
+      },
+    };
+  }
   await client.query("set search_path=brain_dev,public");
   await client.query("drop index brain_dev.evidence_embedding_idx");
   for (const [index,{conversation,qa}] of JSON.parse(bytes).entries()) {
@@ -215,6 +228,30 @@ try {
         }
         const refs=evidence.map(e=>/^D(\d+):\d+$/.exec(e.trim())).filter(Boolean);
         if (!refs.length) continue;
+        if (flag==="--time-leader") {
+          const position=n++;
+          if (position%9) continue;
+          const vector=await embedQueryCached(question.trim());
+          const ids=[],ms=[],calls=[0,0,0];
+          // Rotate first position and bypass score memoization in all three arms.
+          for (let step=0;step<3;step++) {
+            const j=(position/9+step)%3;
+            const reader=j===0?previous:searchArchive;
+            const input={mode:"blend",query:question,contextual:true,rerank:j===2,limit:1};
+            const deps={embedQuery:async()=>vector,scorePassages:(query,texts)=>{
+              calls[j]++;
+              return scorer.score(query,texts);
+            }};
+            const start=performance.now();
+            const page=await reader(client,"brain_dev",input,deps);
+            ms[j]=performance.now()-start;
+            ids[j]=known.get(page.hits[0].id).i;
+            assert.equal(page.next_offset,1);
+          }
+          assert.equal(ids[0],ids[1]);
+          console.log(JSON.stringify({index,q,ids,ms,calls}));
+          continue;
+        }
         if (flag==="--time-contextual") {
           // Sample every ninth eligible question. Compute the embedding
           // before timing either search and alternate their order.
@@ -253,4 +290,6 @@ try {
     } finally { await client.query("rollback"); }
   }
   assert.equal(n,["--windows","--focus","--time-focus","--time-windows"].includes(flag)?1986:1978);
-} finally { await close(); }
+} finally {
+  try { await scorer?.close(); } finally { await close(); }
+}

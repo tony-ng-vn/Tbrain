@@ -1,0 +1,7 @@
+{"config":"bge-large__norerank","sha256":"4d737745c2ea1f08bb79950e8ad57dbc6f7921facf174eda5d920d8c90ffb72f","hits":1862,"meanRecall":0.8988544625804484,"avgRetrievalMs":1157.4340804753338}
+{"config":"bge-large__rerank","sha256":"c55bb203a198320bd4f6a6a9ce88713d31720ce01258eb3597b6ba2e9c4e2716","hits":1894,"meanRecall":0.916696558974112,"avgRetrievalMs":1792.014302957696}
+{"config":"e5small__norerank","sha256":"b501d4f0348c7f333144d6ae73af8be92ef8265efc5739b530589d33cf77452b","hits":1820,"meanRecall":0.8697654356653345,"avgRetrievalMs":1026.0213641435018}
+{"config":"e5small__rerank","sha256":"29473e3069a0d4cc24eb5f33880abd0d5fd98ef814aaba6e18c164d720106e9b","hits":1868,"meanRecall":0.9028835042611585,"avgRetrievalMs":2518.0787172244873}
+{"config":"jinav3__norerank","sha256":"ebabd7a4db377fc060d5ca287827eafced0b3c925d3f7b105f508d2538de54d0","hits":1820,"meanRecall":0.8697654356653345,"avgRetrievalMs":1049.9195633267582}
+{"config":"minilm__norerank","sha256":"35c86498fbc18fbc42fadbe8f1853f7d95773d1bced03af57c997563c0f25f34","hits":1808,"meanRecall":0.8653465902707561,"avgRetrievalMs":1103.6767870352203}
+{"config":"minilm__rerank","sha256":"9cd6f7405447a0b158e53623c223b5ac4799735bdd689558270b9819623ccf9c","hits":1873,"meanRecall":0.9017072720561092,"avgRetrievalMs":1765.5870004446197}

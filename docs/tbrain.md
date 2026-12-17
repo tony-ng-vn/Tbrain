@@ -430,7 +430,7 @@ The default search and hosted tools are unchanged.
 
 Blend accepts only one citation per conversation.
 It uses the same local embedding model and supports the same optional reranking as wide hybrid search.
-The `--rerank` option keeps blend's first result.
+On its own, `--rerank` keeps blend's first result.
 Keep the mode unchanged between pages.
 See the [LoCoMo and LongMemEval comparisons](../experiments/memory-bench/blend.md) for the tradeoffs.
 
@@ -459,7 +459,20 @@ It never changes the cited passage chosen for a conversation.
 An adjacent message can explain why the conversation ranked highly.
 Use the hit's read instruction to verify the original words and attribution.
 Keep `--contextual` on when following `next_offset`.
-Use it only in blend mode and leave `--rerank` off.
+Use it only in blend mode.
+
+For an additional scoring pass, combine `--contextual` with `--rerank` or set both fields to true in local MCP.
+The wider view can include two messages per side, with up to 300 preceding characters and the same 700-character total budget.
+A redacted or deleted message blocks that direction.
+The model scores the wider view first and gives it more weight than the narrower one.
+When both sets of excerpts are identical, including under role or date filters, it scores just once.
+This combination can change the first result.
+Keep both flags on subsequent pages.
+It adds no extra text to the reply.
+
+With either contextual setting, `--limit 1` at offset zero skips a scoring pass if the largest possible remaining score change cannot alter the winner.
+Later pages still require a full ranking.
+See [measurements and tradeoffs](../experiments/memory-bench/combined.md) before paying for a second pass.
 
 ### Returning the messages around a citation
 

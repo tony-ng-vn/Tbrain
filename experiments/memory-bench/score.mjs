@@ -74,6 +74,12 @@ export function goals() {
       record("MemoryTax "+row.model,key,row.name,row[key],["build","query"].includes(key)?"lower":"score");
     }
   }
+  for (const row of load("hebb")) {
+    const group="LoCoMo Hebb Mind v4";
+    record(group,"hit10",row.config,100*row.hits/1978);
+    record(group,"recall10",row.config,100*row.meanRecall);
+    record(group,"avgRetrievalMs",row.config,row.avgRetrievalMs,"lower");
+  }
   for (const row of load("studies")) {
     for (const [key,value] of Object.entries(row.scores)) record(row.group,key,row.name,value);
   }
