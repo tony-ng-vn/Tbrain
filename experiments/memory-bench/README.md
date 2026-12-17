@@ -6,7 +6,8 @@ There are 606 external result rows, including variants and controls, with 9,440 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
-See [individual messages](messages.md) for the 52 ConvoMem comparisons and four additional samples.
+See [individual messages](messages.md) for the 52 ConvoMem comparisons and five additional samples.
+See [continuing a search](continuation.md) for the cost of requesting two hits and then eight more.
 See [shared context limits](context-limit.md) for citation coverage and cost on ten public conversations.
 See [compact citation pages](compact.md) for the token cost of searching and verifying the first citation.
 See [episode follow-ups](episode-scope.md) for paired timings of two searches and a citation read on ten million passages.

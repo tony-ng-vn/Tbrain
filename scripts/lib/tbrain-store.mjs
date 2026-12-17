@@ -98,7 +98,8 @@ export async function readReceipt(client, schema, id) {
   return row.receipt;
 }
 
-const page = { offset: z.number().int().min(0).max(100000).default(0), limit: z.number().int().min(1).max(20).default(10) };
+const maxPageSize=20;
+const page = { offset: z.number().int().min(0).max(100000).default(0), limit: z.number().int().min(1).max(maxPageSize).default(10) };
 export const evidenceReadShape = {
   // Imported PostgreSQL UUIDs can predate the RFC version/variant bits.
   id: z.guid(),
@@ -484,7 +485,12 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     ? "and (e.speaker=$7::text or ($7='user' and e.speaker='tony'))" : "";
   const exact=mode==="exact";
   const terms = mode==="literal" || exact ? null : episodeTerms(query);
-  const params=[terms ? terms.join(" OR ") : query,from,until,limit+1,offset,source_id,role];
+  // A ranked block covers offsets 0..20 plus a full page and one
+  // continuation ID. Only bounded question searches rank ahead.
+  const block=Boolean(cache && terms);
+  const skip=block ? offset%(maxPageSize+1) : 0;
+  const take=block ? 2*maxPageSize+1 : limit+1;
+  const params=[terms ? terms.join(" OR ") : query,from,until,take,offset-skip,source_id,role];
   // Keep filtered searches on the original pattern. For unscoped serial
   // IDs, also bind a suffix with both letter/digit boundary trigrams.
   const serial=exact && !episode_id && !source_id && !role && !from && !until
@@ -550,7 +556,16 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     order by r.score desc,r.id ${terms ? "limit 512" : "limit $4 offset $5"}`);
   const page = terms ? episodePage(t,eligible,options)
     : `page as materialized (${eligible})`;
-  const rank = `with ${prefix}${page}`;
+  // Keep page bounds outside the cache key. Hydrate only the requested
+  // slice and its lookahead row, even when reading an uncached block.
+  const rank = block ? `with ${prefix}ranked_block as materialized (
+      with ${page} select id,score from page
+    ), page as materialized (
+      select id,score from ranked_block order by score desc,id
+      limit $${params.push(limit+1)} offset $${params.push(skip)}
+    )` : `with ${prefix}${page}`;
+  const blockIds = `case when p.id=(select id from page order by score desc,id limit 1)
+      then array(select id from ranked_block order by score desc,id) end as ranked_ids,`;
   const reuse = `with page as materialized (
       select id, -position as score from unnest($1::uuid[]) with ordinality ids(id,position)
       where ${rankingStamp(t)}=$2
@@ -564,6 +579,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     )${context ? `, attributed as materialized (${archiveAttributionSql(t.records,projection)})` : ""}
     select ${context ? "around.neighbors," : ""}
       ${cache && !warm ? stamp + " as ranking_stamp," : ""}
+      ${block && !warm ? blockIds : ""}
       e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
@@ -574,7 +590,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
     ${citationJoins(t,projection,context)}
     order by p.score desc,p.id`;
   const read = (warm, args) => projectedRead(client, sql(t,warm), sql(null,warm), args, true);
-  const ids=entry?.ids;
+  const ids=entry?.ids.slice(skip,skip+limit+1);
   let rows = ids?.length ? (await read(true,[ids,entry.stamp])).rows : null;
   const cold = !rows || rows.length!==ids.length;
   if (cold) ({ rows } = await read(false, params));
@@ -582,7 +598,7 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const version=rows[0]?.ranking_stamp;
   if (cold && cache && version && version.length<=2048) {
     cache.delete(key);
-    cache.set(key,{stamp:version,ids:rows.map(r=>r.id)});
+    cache.set(key,{stamp:version,ids:block ? rows[0].ranked_ids : rows.map(r=>r.id)});
     if (cache.size>128) cache.delete(cache.keys().next().value);
   }
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,

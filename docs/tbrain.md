@@ -345,7 +345,10 @@ All four modes work without local inference.
    Search filters select the matched passage.
    A separate context read can include other roles and dates.
    Keep `context: 0` when only the filtered passage is needed.
-4. Continue each query with its own `next_offset` and unchanged options.
+4. Continue each query with its own `next_offset`, keeping the query, mode, filters and `per_episode` unchanged.
+   You can start with two matches and ask for eight more by passing the returned offset and `limit: 8`.
+   A server can reuse nearby message or episode rankings while the database snapshot is unchanged.
+   Each call still reads the passages and citation details.
    Exact results use stable ID order within a snapshot.
    A new write between calls can shift offsets.
    Check the original source, revision and speaker before drawing a conclusion.
