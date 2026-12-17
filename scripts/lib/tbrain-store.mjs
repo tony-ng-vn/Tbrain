@@ -588,7 +588,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     key=hash.update(JSON.stringify([schema,mode,...identity,setSearchBreadth,wide,blend,history,brief,brief && rerank,contextual,extended,expand,reorder ? query : null])).digest("hex");
   }
   const saved = cache?.get(key);
-  const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
+  const entry = reorder && saved && !saved.complete && (saved.pending?.ids ?? saved.ids).length<take ? null : saved;
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.
   const stamp = cache && rankingStamp(t,freshRead);
@@ -655,31 +655,43 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // Never use a partial page, even if just the lookahead disappeared.
   // An empty slice cannot prove snapshot equality. Recheck it with a cold
   // read so newly available results cannot be hidden by an old short page.
-  const ids = reorder ? entry?.ids.slice(offset,offset+limit+1) : entry?.ids;
+  // Short brief pages need just the visible IDs and one lookahead.
+  // Beyond the protected pair, validate the entire original shortlist
+  // before scoring it. The lookahead itself is never a ranked third hit.
+  const cachedLimit = brief && !offset && entry?.firstPageSize ? Math.min(limit,entry.firstPageSize) : limit;
+  const resume = offset+cachedLimit>2 ? entry?.pending : null;
+  const ids = resume ? resume.ids : reorder ? entry?.ids.slice(offset,offset+cachedLimit+1) : entry?.ids;
   let rows = ids?.length ? (await read(true,[ids,entry.stamp])).rows : null;
   const cold = !rows || rows.length!==ids.length;
   if (cold) ({ rows } = await read(false, params));
   if (role && rows.some(r => r.archive_id && r.message?.role !== role)) throw archiveError("unavailable");
   let firstPageSize = cold ? null : entry.firstPageSize;
-  if (cold) {
-    const version = rows[0]?.ranking_stamp;
-    let partial=false;
+  if (cold || resume) {
+    const version = cold ? rows[0]?.ranking_stamp : entry.stamp;
+    let partial=false, pending;
     if (brief && reorder) {
-      const result=briefPassages(rows,query,ranking[2]);
+      const result=cold ? briefPassages(rows,query,ranking[2])
+        : {rows,firstPageSize:resume.firstPageSize,gap:resume.gap};
       try {
         ({rows,firstPageSize,partial=false}=rerank && ranking[2]==="neutral"
           ? await rerankBrief(result,query,scorePassages,{wide,offset,limit}) : result);
       } catch { throw archiveError("unavailable"); }
+      if (partial && cache) {
+        pending={ids:result.rows.map(r=>r.id),firstPageSize:result.firstPageSize,gap:result.rows[0].gap};
+      }
     } else if (reorder) {
       try {
         if (contextual) ({rows,partial}=await contextPage(rows,query,scorePassages,{extended,deep:expand,firstOnly:offset===0 && limit===1}));
         else rows=await rerankArchive(rows,query,ranking[2],scorePassages,per_episode);
       } catch { throw archiveError("unavailable"); }
     }
-    // A decisive first hit gives no guarantee about later pages.
-    if (cache && !partial && version && version.length <= 2048) {
+    // Only wide brief search supplies a resumable order. A decisive
+    // first hit in contextual search still cannot populate the cache.
+    if (cache && (!partial || pending) && version && version.length <= 2048) {
       cache.delete(key);
-      cache.set(key, { stamp: version, ids: rows.map(r => r.id), ...(reorder && {complete:rows.length<take}), ...(brief && reorder && {firstPageSize}) });
+      const ids=(pending ? rows.slice(0,3) : rows).map(r=>r.id);
+      cache.set(key, { stamp:version, ids, ...(pending && {pending}),
+        ...(reorder && {complete:rows.length<take}), ...(brief && reorder && {firstPageSize}) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }
     if (reorder) rows = rows.slice(offset);

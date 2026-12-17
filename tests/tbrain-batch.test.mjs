@@ -1938,17 +1938,16 @@ test("wide brief reranking moves a later citation across page ten without losing
     assert.equal(first.next_offset,2);
     assert.equal(calls.length,2);
     assert.deepEqual(calls[0],calls[1]);
-    // The default page also ends at two. It cannot populate the cache
-    // with the still unranked tail.
+    // A repeated short page reuses the pair. Only continuation ranks the tail.
     assert.deepEqual((await load()).hits,first.hits);
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,2);
     const middle=await load({offset:2,limit:8});
-    assert.equal(calls.length,5);
-    assert.deepEqual(calls[4],raw.hits.slice(10).map(h=>h.text));
+    assert.equal(calls.length,4);
+    assert.deepEqual(calls[3],raw.hits.slice(10).map(h=>h.text));
     assert.deepEqual(middle.hits[0],later);
     const end=await load({offset:10,limit:10});
     assert.equal(end.next_offset,20);
-    assert.equal(calls.length,5);
+    assert.equal(calls.length,4);
     const joined=[...first.hits,...middle.hits,...end.hits];
     assert.deepEqual(new Set(joined.map(h=>h.id)),new Set(raw.hits.map(h=>h.id)));
     assert.deepEqual((await load({offset:10,limit:10},null)).hits,end.hits);
@@ -1966,5 +1965,100 @@ test("wide brief reranking moves a later citation across page ten without losing
       return texts.map(()=>1);
     });
     assert.deepEqual(batches,[10,3]);
+  } finally {await client.query("rollback");}
+});
+
+test("wide brief search resumes a verified shortlist but rejects a stale or incomplete read",async t=>{
+  const {db:{client},packet,options}=await setup(t,26);
+  for (const m of packet.messages) m.speaker="Lin";
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  const vector=[1,...Array(767).fill(0)];
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
+  const input={mode:"passages",brief:true,wide:true,rerank:true,query:"What did Lin say about the synthetic archive message?"};
+  const cache=new Map(),reads=[],batches=[];
+  let truncate=false;
+  const db={async query(sql,args){
+    const rank=sql.includes("ts_rank_cd");
+    reads.push(rank?"rank":args[0].length);
+    const result=await client.query(sql,args);
+    if (truncate && !rank) result.rows.pop();
+    return result;
+  }};
+  const score=async(_,texts)=>texts.map((_,i)=>i===6?15:10-i);
+  const models={embedQuery:async()=>vector,scorePassages:score};
+  const read=async(offset,limit)=>{
+    const opts={...input,offset,limit};
+    const result=await searchArchive(db,"brain_dev",opts,{...models,cache,scorePassages:(q,texts)=>{
+      batches.push(texts);
+      return score(q,texts);
+    }});
+    assert.deepEqual(result,await searchArchive(client,"brain_dev",opts,models));
+    return result;
+  };
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    await read(0,1);
+    await read(1,1);
+    await read(0,10);
+    assert.deepEqual(reads,["rank",2,3]);
+    assert.equal(batches.length,1);
+    assert.ok(!JSON.stringify([...cache]).includes("synthetic"));
+    await read(1,2);
+    assert.deepEqual(batches[1],batches[0]);
+    assert.equal(batches.length,3);
+    await read(2,8);
+    await read(0,10);
+    assert.deepEqual(reads.slice(3),[21,9,3]);
+    assert.equal(batches.length,3);
+    cache.clear();
+    await read(0,1);
+    truncate=true;
+    await read(2,10);
+    assert.deepEqual(reads.slice(-2),[21,"rank"]);
+    truncate=false;
+    cache.clear();
+    await read(0,2);
+    await read(19,5);
+    assert.equal(reads.at(-1),"rank");
+    cache.clear();
+    await read(0,2);
+  } finally {await client.query("rollback");}
+  await client.query("update brain_dev.sources set label='New label' where id=$1",[packet.source_id]);
+  const next=await read(2,8);
+  assert.equal(next.hits[0].source.label,"New label");
+  assert.deepEqual(reads.slice(-2),[21,"rank"]);
+});
+
+test("a short caller limit cannot cap the resumed wide first page",async t=>{
+  const {db:{client},packet,options}=await setup(t,14);
+  for (const m of packet.messages) m.speaker="Lin";
+  const {evidence_ids:ids}=await importTransfer(client,"brain_dev",packet,options);
+  const vector=[1,...Array(767).fill(0)];
+  await client.query("update brain_dev.evidence set embedding=$1 where id=any($2)",[JSON.stringify(vector),ids]);
+  const input={mode:"passages",brief:true,wide:true,rerank:true,query:"Which messages did Lin send?"};
+  const cache=new Map(),reads=[];
+  let rejectTail=false;
+  const db={query(sql,args){
+    reads.push(sql.includes("ts_rank_cd")?"rank":args[0].length);
+    return client.query(sql,args);
+  }};
+  const models={embedQuery:async()=>vector,scorePassages:async(_,texts)=>{
+    if (texts.length===4 && rejectTail) return [];
+    return texts.map((_,j)=>texts.length===4?20-j:1);
+  }};
+  const load=limit=>searchArchive(db,"brain_dev",{...input,limit},{cache,...models});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const short=await load(2);
+    rejectTail=true;
+    await assert.rejects(load(10),{code:"unavailable"});
+    assert.deepEqual(await load(2),short);
+    rejectTail=false;
+    const full=await load(10);
+    assert.deepEqual(full,await searchArchive(client,"brain_dev",{...input,limit:10},models));
+    assert.ok(full.hits.length>2);
+    assert.deepEqual(full.hits.slice(0,2),short.hits);
+    assert.deepEqual(await load(10),full);
+    assert.deepEqual(reads,["rank",14,3,14,full.hits.length+1]);
   } finally {await client.query("rollback");}
 });

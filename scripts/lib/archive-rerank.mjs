@@ -161,8 +161,8 @@ const contextualLocal = cachedScorer((query,texts)=>scoreLocalPassages(query,tex
 // Keep the same ten candidates and batch order at every offset. A
 // partial embedding index does not support the brief page cutoff.
 export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide=false,offset=0,limit=20}={}) {
-  const {rows,firstPageSize}=page;
-  if (rows.length<2 || rows[0].gap!==0) return page;
+  const {rows,firstPageSize,gap=rows[0]?.gap}=page;
+  if (rows.length<2 || gap!==0) return page;
   const head=rows.slice(0,BRIEF_DEPTH);
   const match=speakerMatch(query);
   // Scoring generic user/assistant exchanges can bury preferences and
@@ -203,7 +203,7 @@ export async function rerankBrief(page,query,scorePassages=contextualLocal,{wide
   // overcome that penalty. Later offsets must see the same permutation.
   const extend=wide && rows.length>BRIEF_DEPTH;
   // A request ending inside the protected pair cannot see a promotion.
-  // Do not cache the partially ordered IDs for a later page.
+  // Flag the unfinished tail so only the leading pair can be served directly.
   const partial=extend && (offset+limit<=2 || (offset===0 && size===2));
   if (extend && !partial) {
     const extra=rows.slice(BRIEF_DEPTH,WIDE_BRIEF_DEPTH);
