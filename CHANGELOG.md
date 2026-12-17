@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.60.0
+
+2026-12-16
+
+**UI**
+
+- Search and page connection targets while preserving the selected node and verbatim draft.
+
 ## v0.59.2
 
 2026-12-16
