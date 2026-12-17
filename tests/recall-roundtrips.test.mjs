@@ -184,3 +184,12 @@ test("hop attachment preserves parallel edges and returns a self-loop once", asy
   assert.deepEqual(reasons(NODE_A), [hopRows[0].why, "another reason", "self"]);
   assert.deepEqual(reasons(NODE_B), [hopRows[0].why, "another reason"]);
 });
+
+test("fragment filtering leaves no per-row query parser in the fused plan", async () => {
+  for (const words of ["kite", "kite festival", "kite festival fireworks"]) {
+    const client = stubClient();
+    await recall(words, { client, schema: "brain_dev", embedQuery });
+    const { sql } = client.calls.find(({ sql }) => / as lane\b/.test(sql));
+    assert.doesNotMatch(sql, /from unnest\(.*\) ql/);
+  }
+});
