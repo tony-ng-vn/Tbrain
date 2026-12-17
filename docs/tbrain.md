@@ -270,7 +270,7 @@ It treats terms as alternatives and ignores Boolean, exclusion and phrase syntax
 Use literal mode when those operators matter.
 It filters by source, time and role before rescoring up to 512 matching passages.
 It favors rare terms, user messages and clues that occur together.
-It returns one original passage per episode and the usual `read_evidence` instructions.
+By default it returns one original passage per episode and the usual `read_evidence` instructions.
 Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
@@ -283,6 +283,19 @@ For personal questions, a number or time reference can help distinguish similar 
 These English cues can be ambiguous.
 Use the role filter when the speaker is essential.
 The original attribution stays attached and matches found only by vector similarity keep their matching passage.
+
+If the answer needs several messages from one conversation, set `per_episode` in episode or hybrid mode.
+For example, this command allows up to three matching passages from any one episode within five total results.
+
+```sh
+node scripts/tbrain.mjs search "Which glazes did I try and which one cracked?" --mode episodes --per-episode 3 --limit 5
+```
+
+The cap accepts integers from 1 through 5.
+Extra keyword matches compete for space according to their strength and the episode rank.
+An episode found only by vector similarity still contributes one passage.
+Leave the default of 1 for wider coverage across conversations.
+Literal mode does not accept this option.
 
 ## Finding paraphrases locally
 
@@ -310,7 +323,7 @@ Check the cited text and surrounding context, especially if no words matched.
 
 `search_archive` and the portable `search` command accept the returned `next_offset`, including positions beyond 100,000 matches in literal mode.
 Each response still returns at most 20 hits.
-Keep the same mode, query and filters on later pages.
+Keep the same mode, query, per-episode cap and filters on later pages.
 Concurrent captures can change search order, so pagination is not a fixed snapshot of the archive.
 
 ## One Tbrain connection
