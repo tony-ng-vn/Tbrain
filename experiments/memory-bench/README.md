@@ -6,6 +6,7 @@ There are 613 external result rows, including variants and controls, with 9,538 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [shared focus](shared-focus.md) for the evidence gained and lost by prioritizing replies within ten passages.
 See [short serial numbers](short-serials.md) for exact lookup gains on common prefixes and regressions on rare public IDs.
 See [opening the first passage](opening.md) for labeled turn coverage, token use and withdrawal checks.
 See [inspecting up to forty leads](deep-pages.md) for the cost of deeper searches and the top-five limit on LongMemEval-S.
