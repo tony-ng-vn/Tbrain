@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.62.0
+
+2026-12-16
+
+**Tools**
+
+- Page long archive records and related revisions and rank search hits before loading their metadata.
+
 ## v0.61.3
 
 2026-12-16

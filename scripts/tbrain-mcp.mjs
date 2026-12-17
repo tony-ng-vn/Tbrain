@@ -10,7 +10,7 @@ import { connectStdio, productionServices, residentPool } from "./fuzzy-brain-mc
 import { loadEnvLocal } from "./recall.mjs";
 import { importArchive } from "./brain.mjs";
 import { transferSchema, validateTransfer, captureShape, prepareCapture, inspectTransfer, MAX_TRANSFER_BYTES, sourceIsAllowed } from "./lib/tbrain-transfer.mjs";
-import { errorCode, evidenceReadShape, archiveSearchShape, sourceReadShape } from "./lib/tbrain-store.mjs";
+import { errorCode, evidenceReadShape, archiveSearchShape, sourceReadShape, archiveReadShape } from "./lib/tbrain-store.mjs";
 import { SourceTextCache } from "./lib/source-text-cache.mjs";
 
 const FAILURE_MESSAGES = Object.freeze({
@@ -117,8 +117,6 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
       }
     });
   };
-  const offset = z.number().int().min(0).max(100_000).default(0);
-  const limit = z.number().int().min(1).max(20).default(10);
   register("index_status", "Count stored and pending semantic vectors across memory or for one source_id or receipt_id. A committed receipt proves persistence, not semantic readiness or useful results.", indexScopeShape, input => services.indexStatus(input));
   register("status", "Report archive availability, coverage, and whether capture is enabled in this server.", {}, async () => ({
     ...await services.archiveStatus(), capture_enabled: allowCapture === true,
@@ -133,11 +131,7 @@ export function createTbrainServer(services, { allowCapture = false, allowedSour
   register("read_receipt", "Verify one saved archive receipt, its provenance, coverage, and persistence identifiers.", {
     id: z.uuid(),
   }, ({ id }) => services.readReceipt(id));
-  register("read_archive", "Read a bounded page of original archive passages with source and authorship metadata.", {
-    id: z.uuid(), offset, limit,
-    text_offset:z.number().int().min(0).max(200000).default(0),
-    text_limit:z.number().int().min(1).max(8000).default(4000),
-  }, input => services.readArchive(input));
+  register("read_archive", "Read a bounded page of original archive passages with source and authorship metadata.", archiveReadShape, input => services.readArchive(input));
   register("read_source", "Inspect provided source export text or an episode rendering in bounded chunks. Works with archive receipt or legacy episode identifiers. Follow next_offset with the same id to continue long source text.",
     sourceReadShape, input => services.readSource(input));
   register("transfer_format", "Read the portable transfer JSON schema and configured source identities, including when direct capture is disabled. A file is prepared, not saved.", {}, async()=>({

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { isolatedDatabase } from "./helpers/tbrain-database.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
-import { importTransfer, readArchive, readReceipt } from "../scripts/lib/tbrain-store.mjs";
+import { importTransfer, readArchive, readReceipt, searchArchive } from "../scripts/lib/tbrain-store.mjs";
 
 async function setup(t, count) {
   const db = await isolatedDatabase(t);
@@ -53,4 +53,53 @@ test("archive association failure rolls back every earlier evidence batch and re
   for (const table of ["episodes", "evidence", "archive_records", "archive_messages"]) {
     assert.equal((await db.client.query(`select count(*)::int n from brain_dev.${table}`)).rows[0].n, 0);
   }
+});
+
+test("one archive page does not transfer unrelated messages or the original export", async t => {
+  const { db, packet, options } = await setup(t, 500);
+  packet.coverage.kind = "source_export";
+  packet.original = { media_type: "text/plain", text: "private original ".repeat(64000) };
+  const saved = await importTransfer(db.client, "brain_dev", packet, options);
+  let bytes = 0;
+  const measured = { query: async (...args) => {
+    const result = await db.client.query(...args);
+    bytes += Buffer.byteLength(JSON.stringify(result.rows));
+    return result;
+  } };
+  const page = await readArchive(measured, "brain_dev", { id: saved.episode_id, offset: 497, limit: 2 });
+  assert.equal(page.original_available, true);
+  assert.equal(page.next_offset, 499);
+  assert.equal(page.total_messages, 500);
+  assert.deepEqual(page.messages.map(row => row.evidence_id), saved.evidence_ids.slice(497, 499));
+  assert.deepEqual(page.messages.map(row => row.text), packet.messages.slice(497, 499).map(row => row.text));
+  assert.ok(bytes < 5000, `read downloaded ${bytes} bytes`);
+  const last = await readArchive(db.client, "brain_dev", { id: saved.id, offset: page.next_offset, limit: 2 });
+  assert.equal(last.next_offset, null);
+  assert.deepEqual(last.messages.map(row => row.ordinal), [499]);
+  const beyond = await readArchive(db.client, "brain_dev", { id: saved.id, offset: 501, limit: 2 });
+  assert.deepEqual(beyond.messages, []);
+});
+
+test("search applies role and source filters before paging and preserves message attribution", async t => {
+  const { db, packet, options } = await setup(t, 52);
+  const saved = await importTransfer(db.client, "brain_dev", packet, options);
+  const query = { query: "synthetic", source_id: packet.source_id, role: "user", limit: 10 };
+  const seen = [];
+  let offset = 0;
+  do {
+    const page = await searchArchive(db.client, "brain_dev", { ...query, offset });
+    for (const hit of page.hits) {
+      const message = packet.messages[hit.ordinal];
+      assert.equal(hit.id, saved.evidence_ids[hit.ordinal]);
+      assert.equal(hit.speaker, message.speaker);
+      assert.equal(hit.text, message.text);
+      assert.equal(hit.role, "user");
+      assert.equal(hit.at, message.at);
+      seen.push(hit.id);
+    }
+    offset = page.next_offset;
+  } while (offset !== null);
+  assert.deepEqual(seen, saved.evidence_ids.filter((_, i) => i % 2 === 0).sort());
+  const absent = await searchArchive(db.client, "brain_dev", { ...query, source_id: randomUUID() });
+  assert.equal(absent.state, "no_matches");
 });

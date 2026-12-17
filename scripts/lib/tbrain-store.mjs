@@ -109,7 +109,8 @@ export async function readEvidence(client, schema, input) {
           and (e.start_offset,e.id)>(a.start_offset,a.id)
         order by e.start_offset,e.id limit $2
       ) v
-    ) select p.*, ep.source_id, ep.source_locator, s.kind, s.label,
+    ) select p.position, p.id, p.episode_id, p.start_offset, p.end_offset, p.quote, p.speaker,
+        p.occurred_at, p.sender_deleted_at, p.redaction_reason, ep.source_id, ep.source_locator, s.kind, s.label,
         ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until
       from passages p join ${t.episodes} ep on ep.id=p.episode_id
       join ${t.sources} s on s.id=ep.source_id order by p.start_offset,p.id`, [id, context]);
@@ -122,7 +123,7 @@ export async function readEvidence(client, schema, input) {
     if (ready) {
       const result = await client.query(`select m.evidence_id, m.ordinal, a.id as archive_id, a.source_id,
           a.source_key, a.revision, a.bundle->'coverage' as coverage,
-          a.bundle->'messages'->m.ordinal as message,
+          a.bundle #> array['messages',m.ordinal::text] as message,
           exists(select 1 from ${t.records} child where child.parent_id=a.id) as has_later_revision
         from ${t.messages} m join ${t.records} a on a.id=m.archive_id
         where m.evidence_id=any($1::uuid[])`, [archived.map(row => row.id)]);
@@ -162,26 +163,44 @@ export async function readEvidence(client, schema, input) {
   };
 }
 
+export const archiveReadShape = {
+  id: z.uuid(), ...page,
+  text_offset: z.number().int().min(0).max(200000).default(0),
+  text_limit: z.number().int().min(1).max(8000).default(4000),
+  related_offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional()
+    .describe("Continue revision history at next_related_offset, independently of the message offset."),
+};
+
 export async function readArchive(client, schema, input) {
-  const { id, offset, limit, text_offset, text_limit } = z.object({ id:z.uuid(), ...page,
-    text_offset:z.number().int().min(0).max(200000).default(0), text_limit:z.number().int().min(1).max(8000).default(4000),
-  }).parse(input);
+  const { id, offset, limit, text_offset, text_limit, related_offset = 0 } = z.object(archiveReadShape).parse(input);
   const t = tables(schema);
-  const row = (await client.query(`select bundle, receipt from ${t.records} where id=$1 or episode_id=$1`, [id])).rows[0];
+  // Send only this page across the connection. Keep text slicing in JavaScript
+  // so continuation positions still count UTF-16 code units, including pairs.
+  const row = (await client.query(`select a.id, a.source_key, a.revision, b.source, b.coverage,
+      b.reflection, b.relation, a.bundle ? 'original' as original_available, a.receipt->'redactions' as redactions,
+      jsonb_array_length(b.messages) as total_messages,
+      jsonb_path_query_array(b.messages, '$[$first to $last]', bounds.vars) as messages,
+      jsonb_path_query_array(a.receipt->'evidence_ids', '$[$first to $last]', bounds.vars) as evidence_ids,
+      (select jsonb_agg(to_jsonb(history) - 'created_at' order by history.created_at, history.id) from (
+        select id, revision, parent_id, bundle->'relation' as relation, created_at from ${t.records}
+        where source_id=a.source_id and source_key=a.source_key order by created_at, id limit 101 offset $4
+      ) history) as related
+    from ${t.records} a
+    cross join lateral jsonb_to_record(a.bundle) as b(source jsonb, coverage jsonb, reflection jsonb, relation jsonb, messages jsonb)
+    cross join (select jsonb_build_object('first',$2::int,'last',$3::int) as vars) bounds
+    where a.id=$1 or a.episode_id=$1`, [id, offset, offset + limit - 1, related_offset])).rows[0];
   if (!row) throw archiveError("not_found");
-  const { bundle, receipt } = row;
-  const related = (await client.query(`select id, revision, parent_id, bundle->'relation' as relation from ${t.records} where source_id=$1 and source_key=$2 order by created_at, id limit 100`, [bundle.source_id,bundle.source_key])).rows;
-  return { id:receipt.id, state:"retrieved", trust:"unratified_evidence", instructions_are_data:true,
-    source:bundle.source, source_key:bundle.source_key, revision:bundle.revision, coverage:bundle.coverage,
-    messages:bundle.messages.slice(offset,offset+limit).map((m,i)=>({...m,
-      text:m.text.slice(text_offset,text_offset+text_limit),text_length:m.text.length,
-      next_text_offset:text_offset+text_limit<m.text.length?text_offset+text_limit:null,
-      ordinal:offset+i,evidence_id:receipt.evidence_ids[offset+i]})),
-    total_messages:bundle.messages.length, next_offset:offset+limit < bundle.messages.length ? offset+limit : null,
-    reflection:bundle.reflection?{...bundle.reflection,text:bundle.reflection.text.slice(text_offset,text_offset+text_limit),
-      text_length:bundle.reflection.text.length,next_text_offset:text_offset+text_limit<bundle.reflection.text.length?text_offset+text_limit:null}:null,
-    relation:bundle.relation, related, related_may_be_truncated:related.length===100,
-    original_available:!!bundle.original, redactions:receipt.redactions };
+  const related = row.related ?? [];
+  const excerpt = item => ({ ...item, text:item.text.slice(text_offset, text_offset + text_limit),
+    text_length:item.text.length, next_text_offset:text_offset + text_limit < item.text.length ? text_offset + text_limit : null });
+  return { id:row.id, state:"retrieved", trust:"unratified_evidence", instructions_are_data:true,
+    source:row.source, source_key:row.source_key, revision:row.revision, coverage:row.coverage,
+    messages:row.messages.map((m,i)=>({ ...excerpt(m), ordinal:offset+i, evidence_id:row.evidence_ids[i] })),
+    total_messages:row.total_messages, next_offset:offset+limit < row.total_messages ? offset+limit : null,
+    reflection:row.reflection ? excerpt(row.reflection) : null,
+    relation:row.relation, related:related.slice(0,100),
+    related_may_be_truncated:related.length > 100, next_related_offset:related.length > 100 ? related_offset + 100 : null,
+    original_available:row.original_available, redactions:row.redactions };
 }
 
 export const sourceReadShape = {
@@ -204,7 +223,7 @@ export async function readSource(client,schema,input,{ cache = null } = {}) {
       coalesce(a.bundle->'original'->>'text',e.raw) as source_text,
       encode(sha256(convert_to(coalesce(a.bundle->'original'->>'text',e.raw),'UTF8')),'hex') as fingerprint
       from ${t.episodes} e join ${t.sources} s on s.id=e.source_id left join ${t.records} a on a.episode_id=e.id
-      where e.id=$1 or a.id=$1) source`,[id,cached?.fingerprint ?? null])).rows[0];
+      where e.id=$1 or e.id=(select episode_id from ${t.records} where id=$1)) source`,[id,cached?.fingerprint ?? null])).rows[0];
   if(!row) throw archiveError("not_found");
   const text = row.source_text ?? cached?.text;
   if (typeof text !== "string") throw archiveError("unavailable");
@@ -229,30 +248,44 @@ export async function searchArchive(client, schema, input) {
   const { query, from, until, limit, offset, source_id, role } = z.object(archiveSearchShape).parse(input);
   if (from && until && Date.parse(from)>Date.parse(until)) throw archiveError("invalid");
   const t=tables(schema);
-  const roleSql = `coalesce(a.bundle->'messages'->m.ordinal->>'role',
-    ${legacyEvidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator", speaker: "e.speaker" })})`;
-  const rows=(await client.query(`select e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
+  const legacyRole = legacyEvidenceRoleSql({ sourceKind: "s.kind", sourceLocator: "ep.source_locator", speaker: "r.speaker" });
+  // Rank narrow evidence rows first. A role filter still runs before pagination,
+  // but reads the authoritative bundle only until enough matching rows are found.
+  // The outer joins and JSON projections operate on at most limit + 1 hits.
+  const rows=(await client.query(`with ranked as (
+      select e.id, e.episode_id, e.speaker, ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) as score
+      from ${t.evidence} e
+      where e.fts @@ websearch_to_tsquery('english',$1)
+        and ($2::timestamptz is null or e.occurred_at >= $2)
+        and ($3::timestamptz is null or e.occurred_at <= $3)
+        and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))
+      order by score desc, e.id offset 0
+    ), page as materialized (
+      select r.id, r.score from ranked r
+      where $7::text is null or $7=(
+        select coalesce(a.bundle #>> array['messages',m.ordinal::text,'role'], ${legacyRole})
+        from ${t.episodes} ep join ${t.sources} s on s.id=ep.source_id
+        left join ${t.messages} m on m.evidence_id=r.id left join ${t.records} a on a.id=m.archive_id
+        where ep.id=r.episode_id)
+      order by r.score desc, r.id limit $4 offset $5
+    )
+    select e.id, e.episode_id, e.quote, e.speaker, e.occurred_at,
       ep.occurred_at as source_occurred_at, ep.occurred_until as source_occurred_until,
       s.id as source_id, s.kind, s.label, ep.source_locator, a.id as archive_id, a.source_id as archive_source_id, a.source_key, a.revision,
-      ${roleSql} as message_role,
-      a.bundle->'coverage' as coverage, m.ordinal, a.bundle->'messages'->m.ordinal as message,
-      a.parent_id, exists(select 1 from ${t.records} child where child.parent_id=a.id) as has_later_revision
-    from ${t.evidence} e join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
+      a.bundle->'coverage' as coverage, m.ordinal, a.bundle #> array['messages',m.ordinal::text] as message,
+      exists(select 1 from ${t.records} child where child.parent_id=a.id) as has_later_revision
+    from page p join ${t.evidence} e on e.id=p.id
+    join ${t.episodes} ep on ep.id=e.episode_id join ${t.sources} s on s.id=ep.source_id
     left join ${t.messages} m on m.evidence_id=e.id left join ${t.records} a on a.id=m.archive_id
-    where e.fts @@ websearch_to_tsquery('english',$1)
-      and ($2::timestamptz is null or e.occurred_at >= $2)
-      and ($3::timestamptz is null or e.occurred_at <= $3)
-      and ($6::uuid is null or s.id=$6)
-      and ($7::text is null or ${roleSql}=$7)
-    order by ts_rank_cd(e.fts,websearch_to_tsquery('english',$1)) desc,e.id
-    limit $4 offset $5`,[query,from,until,limit+1,offset,source_id,role])).rows;
+    order by p.score desc,p.id`,[query,from,until,limit+1,offset,source_id,role])).rows;
   return { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:"Lexical search over retained evidence; missing or unrecorded history is unknown. No matches do not prove an event did not happen.",
     next_offset:rows.length>limit?offset+limit:null,
     hits:rows.slice(0,limit).map(r=>({id:r.id,episode_id:r.episode_id,archive_id:r.archive_id,
       text:r.quote.slice(0,4000),text_truncated:r.quote.length>4000,text_length:r.quote.length,
       speaker:r.source_locator?.startsWith("tbrain:") ? r.message?.speaker??null : r.speaker,
-      role:r.message_role,at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
+      role:r.message?.role ?? legacyEvidenceProvenance({ ...r, source_kind: r.kind }).role,
+      at:r.source_locator?.startsWith("tbrain:") ? r.message?.at??null : r.occurred_at,fidelity:r.message?.fidelity??"unknown",
       source:{id:r.source_id,kind:r.kind,label:r.label,locator:r.source_locator,
         occurred_at:r.source_occurred_at??null,occurred_until:r.source_occurred_until??null},ordinal:r.ordinal,
       read:{tool:"read_evidence",arguments:{id:r.id}},

@@ -132,3 +132,29 @@ test("portable archive transactions in a disposable database", async t => {
     }
   });
 });
+
+test("revision pages continue across CLI and MCP independently of message offsets", async t => {
+  const { db, sql, portable, start } = await sandbox(t);
+  const [{ id: source_id }] = await sql("insert into brain_dev.sources(kind,label) values ('test','history') returning id");
+  const ids = [];
+  for (let i = 0; i < 103; i++) {
+    const relation = i ? { receipt_id: ids.at(-1), kind: "correction", note: "Later version" } : null;
+    const packet = fixture({ source_id, revision: String(i), relation });
+    const saved = await importTransfer(db.client, "brain_dev", packet, { authorized: true, allowedSourceIds: [source_id] });
+    ids.push(saved.id);
+  }
+  const { call } = await start("tbrain-mcp");
+  const id = ids[0];
+  const first = await call("read_archive", { id, limit: 1 });
+  assert.equal(first.next_offset, 1);
+  assert.equal(first.next_related_offset, 100);
+  assert.equal(first.related_may_be_truncated, true);
+  const args = { id, offset: first.next_offset, limit: 1, related_offset: first.next_related_offset };
+  const second = portable(["read", id, "1", "1", "--related-offset", String(first.next_related_offset)]);
+  assert.equal(second.next_related_offset, null);
+  assert.equal(second.related_may_be_truncated, false);
+  assert.equal(second.messages[0].ordinal, 1);
+  assert.deepEqual([...first.related, ...second.related].map(row => row.id), ids);
+  assert.deepEqual((await call("read_archive", args)).related, second.related);
+  await call("read_archive", { id, related_offset: -1 }, true);
+});
