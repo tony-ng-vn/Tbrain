@@ -20,6 +20,8 @@ See [counts and timelines](events.md) for the effect of indexing later user mess
 
 See [shared discussions](discussions.md) for first-message accuracy, complete coverage at five and the remaining misses under both indexing budgets.
 
+See [reranked pages](reranked-pages.md) for mixed page sizes on ten million passages and the latest unsuccessful ranking experiments.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

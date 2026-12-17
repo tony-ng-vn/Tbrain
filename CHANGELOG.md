@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.81.1
+
+2026-12-17
+
+**API**
+
+- Reuse local hybrid rankings across page sizes when the saved results cover the requested page, its lookahead and the necessary reranking depth.
+- Keep the model window, result order, visibility checks and citation readback unchanged.
+
+**Docs**
+
+- Record paired follow-up timings on ten million synthetic passages and ranking trials that lost supporting messages.
+
 ## v0.81.0
 
 2026-12-17

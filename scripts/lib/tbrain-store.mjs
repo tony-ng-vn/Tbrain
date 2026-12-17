@@ -375,7 +375,10 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   const depth = rerank ? candidateDepth(ranking[2],offset,limit) : 0;
   const reorder = offset<depth;
   const distances = reorder && eventQuestion(query,ranking[2]);
-  const take = reorder ? Math.max(depth,offset+limit+1) : limit+1;
+  // Save the lookahead at the end of the ranking window too. Two pages
+  // of twenty can then share one personal ranking, even with more hits.
+  const window = depth + (cache && reorder ? 1 : 0);
+  const take = reorder ? Math.max(window,offset+limit+1) : limit+1;
   const params = [terms ? terms.join(" OR ") : query,from,until,take,reorder ? 0 : offset,source_id,role];
   if (ranking) params.push(...ranking);
   if (hybrid) {
@@ -391,8 +394,13 @@ export async function searchArchive(client, schema, input, { cache = null, embed
   // pg reports I only when idle. Under an existing transaction the caller
   // owns the settings. In autocommit the local change expires after this SQL.
   const widen = hybrid && client.getTransactionStatus?.() === "I";
-  const key = cache && createHash("sha256").update(JSON.stringify([schema,...params,widen,reorder ? query : null])).digest("hex");
-  const entry = cache?.get(key);
+  // Reranked reads start at zero. The first ten are independent of the
+  // personal tail, so a deeper ranking can serve a shallower request.
+  // Keep every other search parameter and the exact model query in the key.
+  const identity = cache && reorder ? params.with(3,null) : params;
+  const key = cache && createHash("sha256").update(JSON.stringify([schema,...identity,widen,reorder ? query : null])).digest("hex");
+  const saved = cache?.get(key);
+  const entry = reorder && saved && !saved.complete && saved.ids.length<take ? null : saved;
   const stamp = cache && rankingStamp(t);
   const {prefix,scan} = archiveScope(t,source_id,hybrid);
   const filters = `${speakerFilter}
@@ -449,7 +457,7 @@ export async function searchArchive(client, schema, input, { cache = null, embed
     }
     if (cache && version && version.length <= 2048) {
       cache.delete(key);
-      cache.set(key, { stamp: version, ids: rows.map(r => r.id) });
+      cache.set(key, { stamp: version, ids: rows.map(r => r.id), ...(reorder && {complete:rows.length<take}) });
       if (cache.size > 128) cache.delete(cache.keys().next().value);
     }
     if (reorder) rows = rows.slice(offset);

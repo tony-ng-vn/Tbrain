@@ -350,7 +350,7 @@ For questions about counts or timelines, reranking also favors close vector matc
 It skips these extra preferences for recognized questions about a previous assistant reply or a shared discussion.
 Messages without an embedding can still match by keyword and receive a model score.
 For personal questions, a second pass favors user accounts of past activity in positions 11 through 40.
-It reads up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.
+It orders up to 40 eligible passages when a page overlaps that range and scores at most 20 with the model.
 The first ten stay in their original reranked order.
 English words like "yesterday" are clues and never supply a date.
 These preferences can be wrong.
@@ -360,6 +360,10 @@ The result count, passage text, permissions and citation IDs are unchanged.
 Scoring can add latency and does not retrieve new candidates.
 The process keeps up to 32 sets of scores keyed by hashes of the exact question and ordered excerpts.
 When the database snapshot allows it, repeated requests reuse the final order of IDs and reread only the requested page plus one lookahead passage.
+The local MCP can reuse that order when you change the page size.
+For example, after asking for the first 20 results of a personal search, you can request the first five or the next 20 without repeating the ranking.
+An initial lookup can read one extra passage to check for another page.
+If the saved IDs do not cover the ranking depth and the page with its lookahead, the reader ranks again unless it already saw the end of the results.
 It rechecks eligibility and reads current text on every request.
 If model loading or scoring fails, the request reports `unavailable`.
 To retry without reranking, start again at offset zero and omit the option.

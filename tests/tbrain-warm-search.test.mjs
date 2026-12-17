@@ -141,3 +141,49 @@ test("warm local reranking reads only the requested page and lookahead with curr
   assert.ok(!changed.hits.some(h=>h.id===first.hits[1].id));
   assert.equal(scores,3);
 });
+
+test("reranked pages share only a sufficient prefix and keep the boundary lookahead",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  await client.query(`with source as (
+      insert into brain_dev.sources(kind,label) values('codex_session','synthetic') returning id
+    ), episodes as (
+      insert into brain_dev.episodes(source_id,raw) select id,'quartz' from source,generate_series(1,12) returning id
+    ) insert into brain_dev.evidence(episode_id,quote,start_offset,end_offset,speaker)
+      select id,'quartz',i*10,i*10+6,case when i=1 then 'assistant' else 'tony' end
+      from episodes,generate_series(1,5) i`);
+  const cache=new Map(),reads=[];
+  let ranks=0;
+  const db={query(sql,args){
+    if (sql.includes("ts_rank_cd")) ranks++;
+    if (sql.includes("unnest($1::uuid[])")) reads.push(args[0].length);
+    return client.query(sql,args);
+  }};
+  const models={embedQuery:async()=>[1,...Array(767).fill(0)],
+    scorePassages:async(_,texts)=>texts.map((_,i)=>i/2)};
+  const read=async(offset,limit,extra={})=>{
+    const input={mode:"hybrid",query:"my quartz",rerank:true,per_episode:5,offset,limit,...extra};
+    const result=await searchArchive(db,"brain_dev",input,{...models,cache});
+    assert.deepEqual(result,await searchArchive(client,"brain_dev",input,models));
+    return result;
+  };
+  await client.query("begin isolation level repeatable read read only");
+  await read(0,5);
+  await read(0,20);
+  assert.equal(ranks,2); // The shallow ranking cannot supply the personal tail.
+  assert.equal((await read(20,20)).next_offset,40);
+  await read(0,5);
+  assert.equal(ranks,2);
+  assert.deepEqual(reads,[21,6]);
+  await read(39,3); // Needs results beyond the saved lookahead.
+  assert.equal(ranks,3);
+  await read(10,20);
+  assert.equal(ranks,3);
+  assert.equal((await read(0,5,{role:"assistant"})).next_offset,5);
+  assert.equal((await read(5,20,{role:"assistant"})).next_offset,null);
+  assert.equal(ranks,4); // All 12 filtered hits fit the original shallow ranking.
+  await client.query("commit");
+  const first=await read(0,20);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[first.hits[0].id]);
+  assert.ok(!(await read(0,5)).hits.some(h=>h.id===first.hits[0].id));
+});
