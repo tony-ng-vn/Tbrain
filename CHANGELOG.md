@@ -4,13 +4,25 @@ Changes to Tbrain.
 
 ---
 
-## v0.129.1
+## v0.130.1
 
 2026-12-17
 
 **Data**
 
-- Reuse verbatim evidence for legacy conversations. On a restored copy, 2,322 of 2,335 episodes compacted from 109.8 MB to 1.34 MB total, with 2,335 exact text matches.
+- Reuse verbatim evidence for legacy conversations.
+  On a restored copy, 2,322 of 2,335 episodes compacted and the table shrank from 109.8 MB to 1.34 MB.
+  All 2,335 source texts matched.
+
+## v0.130.0
+
+2026-12-17
+
+**API**
+
+- Message search breaks score ties using up to 24 distinct indexed words in a dialogue turn.
+  This can change which replies fit on a page.
+  Literal, exact and episode search keep their rankings.
 
 ## v0.129.0
 

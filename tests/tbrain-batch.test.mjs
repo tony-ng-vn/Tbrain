@@ -285,6 +285,45 @@ test("message search promotes detail only within the leading five and keeps pagi
   assert.ok((await search({})).hits.every(h=>h.id!==ids[8]));
 });
 
+test("equally relevant replies compete on distinct words before the page boundary",async t=>{
+  const {db}=await setup(t,1);
+  const source=randomUUID(),episode=randomUUID();
+  await db.client.query("insert into brain_dev.sources(id,kind,label) values($1,'test','test')",[source]);
+  await db.client.query("insert into brain_dev.episodes(id,source_id,raw) values($1,$2,'test')",[episode,source]);
+  const detail=n=>Array.from({length:n},(_,i)=>"clue"+i).join(" ");
+  const ids=[];
+  for (let i=0;i<14;i++) {
+    const id="00000000-0000-4000-8000-"+String(i).padStart(12,"0");
+    const text="quartz "+(i===0 ? "echo ".repeat(40) : detail(i===13?48:i===12?24:i===11?16:0));
+    await db.client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
+      values($1,$2,$3,'assistant',$4::int,$4::int+length($3))`,[id,episode,text,i*1000]);
+    ids.push(id);
+  }
+  const cache=new Map();
+  const search=(offset,limit)=>searchArchive(db.client,"brain_dev",
+    {query:"quartz",mode:"messages",offset,limit},{cache});
+  const expected=[ids[12],ids[13],ids[11],...ids.slice(0,11)];
+  const first=await search(0,2);
+  const rest=await search(first.next_offset,12);
+  assert.deepEqual([...first.hits,...rest.hits].map(h=>h.id),expected);
+  assert.deepEqual((await search(0,14)).hits.map(h=>h.id),expected);
+  assert.equal(rest.next_offset,null);
+  const read=await readEvidence(db.client,"brain_dev",first.hits[0].read.arguments);
+  assert.equal(read.evidence.text,first.hits[0].text);
+});
+
+test("a three-term reply can break a tie with one term at triple speaker weight",async t=>{
+  const {db,packet,options}=await setup(t,12);
+  for (const [i,m] of packet.messages.entries()) m.text=i%2 ? "unrelated" : "quartz";
+  packet.messages[11].text="quartz sapphire cobalt "+Array.from({length:18},(_,i)=>"word"+i).join(" ");
+  const saved=await importTransfer(db.client,"brain_dev",packet,options);
+  const args={query:"quartz sapphire cobalt",mode:"messages",limit:1};
+  const result=await searchArchive(db.client,"brain_dev",args);
+  assert.equal(result.hits[0].id,saved.evidence_ids[11]);
+  const filtered=await searchArchive(db.client,"brain_dev",{...args,role:"user"});
+  assert.equal(filtered.hits[0].role,"user");
+});
+
 test("message search keeps long matching turns and pages beyond five within one conversation",async t=>{
   const {db,packet,options}=await setup(t,25);
   packet.messages.forEach((m,i)=>{m.text="quartz "+i;});
