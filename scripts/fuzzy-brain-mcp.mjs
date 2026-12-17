@@ -199,7 +199,7 @@ function toolError(error) {
     not_found: "The requested brain record was not found. Check the node, evidence, or request ID.",
     conflict: "This request_id already belongs to a different operation or input. Verify its receipt; do not change IDs to bypass an uncertain write.",
     invalid: "The request is invalid. Check the tool schema and preserve the user's exact words.",
-    unavailable: "Fuzzy Brain operation failed. Retry a keyed write with the same request_id, or verify existing state before repeating an unkeyed write.",
+    unavailable: "Tbrain operation failed. Retry a keyed write with the same request_id, or verify existing state before repeating an unkeyed write.",
   };
   const code = Object.hasOwn(messages, error?.code) ? error.code : "unavailable";
   return {
@@ -273,6 +273,21 @@ export function createFuzzyBrainServer(
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, input => services.readEvidence(input), logError);
 
+  register(server, "get_node", {
+    title: "Get a Fuzzy Brain node",
+    description: "Read one ratified node, including raw, readable, deadline, and current status.",
+    inputSchema: { id: z.string().uuid() },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, ({ id }) => services.getNode(id), logError);
+
+  registerMemoryTools(server, services, "write", logError);
+  registerTraceTools(server, { journal, release: serverVersion() });
+  return server;
+}
+
+// The compatibility launcher and Tbrain must validate exactly the same commands.
+export function registerMemoryTools(server, services, access, logError = () => {}) {
+  if (access !== "read" && access !== "write") return;
   register(server, "read_write_receipt", {
     title: "Verify a memory write receipt",
     description: "Read the committed result of a remember or mark_complete operation by its original request_id. Use after an uncertain response or a reconnect. A missing receipt is not proof that a still-running request failed.",
@@ -282,20 +297,14 @@ export function createFuzzyBrainServer(
 
   register(server, "list_reminders", {
     title: "List reminders and deadlines",
-    description: "List all active overdue and upcoming deadlines from Fuzzy Brain. Use automatically for broad questions about what Tony needs to remember or return to.",
+    description: "List all active overdue and upcoming deadlines from Tbrain. Use automatically for broad questions about what Tony needs to remember or return to.",
     inputSchema: {
       at: z.string().optional().describe("Optional ISO 8601 instant with timezone for deterministic queries."),
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, ({ at }) => services.listReminders(at), logError);
 
-  register(server, "get_node", {
-    title: "Get a Fuzzy Brain node",
-    description: "Read one ratified node, including raw, readable, deadline, and current status.",
-    inputSchema: { id: z.string().uuid() },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, ({ id }) => services.getNode(id), logError);
-
+  if (access !== "write") return;
   register(server, "remember", {
     title: "Remember an explicit memory",
     description: "Add a ratified node only when Tony explicitly says to remember, save, or add it to his brain. Pass Tony's complete message in raw without editing. The server uses a mechanical raw excerpt as the title, keeps the readable equal to raw, and detects deadline language automatically.",
@@ -322,8 +331,6 @@ export function createFuzzyBrainServer(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, ({ node_ids, raw, request_id }) => services.markComplete({ nodeIds: node_ids, raw, requestId: request_id }), logError);
 
-  registerTraceTools(server, { journal, release: serverVersion() });
-  return server;
 }
 
 async function main() {

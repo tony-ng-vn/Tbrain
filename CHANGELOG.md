@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.64.0
+
+2026-12-16
+
+**Tools**
+
+- Expose reminders, approved memory commands and write receipts through Tbrain with independent per-client memory access.
+
 ## v0.63.0
 
 2026-12-16
