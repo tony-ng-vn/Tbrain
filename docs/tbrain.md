@@ -275,6 +275,32 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+### Optional index for searches restricted to the user
+
+For large archives with a minority of user messages, a partial PostgreSQL full-text index can reduce the work of broad searches with `role: "user"`.
+It covers both portable user messages and older passages marked `tony`.
+The reader still checks attribution, role and visibility.
+No search flags or thresholds change.
+Skip this index if user filtering is rare or most messages already belong to the user.
+
+This is a separate migration.
+With `DATABASE_URL` pointing at an initialized test database, rehearse the build and compare representative searches.
+
+```sh
+BRAIN_SCHEMA=brain_dev npm run search:user-index
+```
+
+The build can block writes to the evidence table until its transaction commits.
+It waits up to five seconds to acquire a lock.
+Allow disk space for the index and extra work on writes that add or change indexed passages.
+The [paired benchmark](../experiments/memory-bench/user-index.md) includes storage cost and workload limits.
+Schedule the build during a quiet period if you decide to use it on a live archive.
+The production command rehearses the same addition in `brain_dev` first and requires explicit authorization.
+
+```sh
+BRAIN_SCHEMA=public npm run search:user-index -- --authorize-production
+```
+
 ## Choosing the cited message
 
 Episode and hybrid search choose an original passage after ranking conversations.

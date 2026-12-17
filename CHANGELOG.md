@@ -4,6 +4,25 @@ Changes to Tbrain.
 
 ---
 
+## v0.116.0
+
+2026-12-17
+
+**Data**
+
+- Add an optional full-text index for user messages in large archives.
+- Keep the existing role, source and visibility checks for every candidate.
+
+**Tools**
+
+- Install the index separately with `npm run search:user-index` and compare fresh searches on paired archive copies.
+
+**Docs**
+
+- Explain when the index helps, how much space it uses and how to plan the build.
+
+---
+
 ## v0.115.1
 
 2026-12-17
