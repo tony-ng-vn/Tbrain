@@ -1433,7 +1433,7 @@ test("contextual blend scores bounded visible neighbors and can change the leadi
       assert.equal(calls.at(-1).length,10);
       assert.ok(calls.at(-1).every(s=>/^quartz \d+$/.test(s)));
     }
-    for (const extra of [{mode:"hybrid"},{mode:"literal"},{rerank:true},{brief:true}]) {
+    for (const extra of [{mode:"hybrid"},{mode:"literal"},{brief:true}]) {
       await assert.rejects(run(extra),{code:"invalid"});
     }
   } finally {await client.query("rollback");}
@@ -1604,4 +1604,100 @@ test("inline context stops independently at withdrawals and never crosses into a
   assert.doesNotMatch(JSON.stringify(focused),/outside|sensitive|withdrawn/);
   await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[3]]);
   assert.deepEqual((await run()).hits,[]);
+});
+
+test("combined blend scoring uses two views and never crosses a withdrawn turn",async t=>{
+  const {db,packet,options}=await setup(t,5);
+  const {client}=db;
+  const saved=[];
+  for (let i=0;i<3;i++) {
+    packet.source_key="combined-"+i;
+    packet.messages.forEach((m,j)=>m.text=["start","before","quartz","after","end"][j]+" "+i);
+    saved.push(await importTransfer(client,"brain_dev",packet,options));
+  }
+  const cache=new Map(),calls=[];
+  const run=(extra={})=>searchArchive(client,"brain_dev",{
+    mode:"blend",contextual:true,rerank:true,query:"quartz",source_id:packet.source_id,limit:3,...extra,
+  },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>{
+    calls.push(texts);
+    return texts.map((_,i)=>Number(i===(texts.some(s=>s.includes("start"))?1:0)));
+  }});
+  const plain=await run({rerank:false});
+  const id=Number(plain.hits[0].text.slice(-1));
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[saved[id].evidence_ids[1]]);
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    cache.clear();
+    calls.length=0;
+    const original=await run({rerank:false});
+    const changed=await run();
+    assert.equal(calls.length,3);
+    assert.deepEqual(calls[0],calls[2]);
+    assert.deepEqual(calls[1].map(text=>text.split("\n").length).sort(),[3,5,5]);
+    for(const texts of calls) assert.ok(!texts.join("\n").includes("start "+id));
+    assert.equal(changed.hits[0].id,original.hits[1].id);
+    assert.deepEqual((await run({limit:1})).hits,changed.hits.slice(0,1));
+    assert.deepEqual(await run({rerank:false}),original);
+    assert.equal(calls.length,3);
+    await run({role:"user"});
+    assert.equal(calls.length,4);
+    assert.ok(calls[3].every(x=>x.startsWith("quartz") && !x.includes("\n")));
+  } finally { await client.query("rollback"); }
+});
+
+test("single-hit contextual scoring only stops beyond the maximum remaining swing",async()=>{
+  const {contextPage}=await import("../scripts/lib/archive-rerank.mjs");
+  for (const n of [2,3,10]) for (const extended of [false,true]) {
+    const bound=(extended?1.1:0.7)*Math.sqrt(2*n);
+    for (const gap of [bound-0.001,bound,bound+0.001]) {
+      const rows=Array.from({length:n},(_,i)=>({quote:"x",following:["a","b"],blend_score:i?0:gap}));
+      let calls=0;
+      const score=async()=>{ calls++; return rows.map((_,i)=>[-1,1][i]??0); };
+      const short=await contextPage(rows,"query",score,{extended,firstOnly:true});
+      assert.equal(calls,gap>bound?0:extended?2:1);
+      const full=await contextPage(rows,"query",score,{extended});
+      assert.equal(short.rows[0],full.rows[0]);
+      if (gap<bound) assert.equal(short.rows[0],rows[1]);
+    }
+  }
+  const rows=[0,1].map(()=>({quote:"x",preceding:["a","b"],blend_score:0}));
+  let calls=0;
+  const result=await contextPage(rows,"query",async()=>{calls++;return [-1,1];},{extended:true,firstOnly:true});
+  assert.equal(calls,1);
+  assert.equal(result.rows[0],rows[1]);
+  assert.equal(result.partial,true);
+});
+
+test("a decisive contextual winner never caches an unscored tail",async t=>{
+  const {db,packet,options}=await setup(t,1);
+  const {client}=db;
+  for (let i=0;i<3;i++) {
+    packet.source_key="decisive-"+i;
+    packet.messages[0].text="quartz "+i;
+    await importTransfer(client,"brain_dev",packet,options);
+  }
+  const cache=new Map();
+  let calls=0;
+  const measured={query:async(...args)=>{
+    const result=await client.query(...args);
+    result.rows.forEach((row,i)=>{
+      if ("blend_score" in row) row.blend_score=i===0?10:0;
+    });
+    return result;
+  }};
+  const run=(limit,offset=0)=>searchArchive(measured,"brain_dev",{
+    mode:"blend",contextual:true,query:"quartz",source_id:packet.source_id,limit,offset,
+  },{cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async()=>{calls++;return [0,0,1];}});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const first=await run(1);
+    assert.equal(first.next_offset,1);
+    assert.equal(calls,0);
+    assert.equal(cache.size,0);
+    const rest=await run(2,first.next_offset);
+    assert.equal(calls,1);
+    assert.equal(cache.size,1);
+    assert.deepEqual((await run(3)).hits,[...first.hits,...rest.hits]);
+    assert.equal(calls,1);
+  } finally {await client.query("rollback");}
 });

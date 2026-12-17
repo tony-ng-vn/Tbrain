@@ -386,25 +386,62 @@ export async function rerankArchive(rows,query,intent,scorePassages=local,perEpi
 
 export const CONTEXT_DEPTH = 10;
 
-// Bound the pair input and keep the cited message ahead of its neighbors
-// in the character budget. Never return neighbor text as the citation.
-function excerpt({quote,preceding,following}) {
-  const center=quote.slice(0,700);
+// Bound each model view independently and always reserve the cited text.
+// SQL returns the nearest visible neighbors first on each side.
+function excerpt(row,extended) {
+  const side=(value,before)=>{
+    if (!Array.isArray(value)) return value;
+    if (!extended) return value[0];
+    return (before ? value.toReversed() : value).join("\n");
+  };
+  const preceding=side(row.preceding,true),following=side(row.following,false);
+  const center=row.quote.slice(0,700);
   const room=700-center.length;
-  const before=preceding && room>1 ? preceding.slice(-Math.min(240,room-1))+"\n" : "";
+  const before=preceding && room>1 ? preceding.slice(-Math.min(extended?300:240,room-1))+"\n" : "";
   const after=following && room>before.length+1 ? "\n"+following.slice(0,room-before.length-1) : "";
   return before+center+after;
 }
 
-export async function rankContext(rows,query,scorePassages=contextualLocal) {
-  if (rows.length<2) return rows;
+function contributions(logits,n,weight) {
+  checkScores(logits,n);
+  const mean=logits.reduce((s,x)=>s+x,0)/n;
+  const sd=Math.sqrt(logits.reduce((s,x)=>s+(x-mean)**2,0)/n);
+  return logits.map(x=>sd<1e-9 ? 0 : weight*(x-mean)/sd);
+}
+
+// A standardized vector has length sqrt(n) or zero. Its dot product
+// with the difference of two unit axes is at most sqrt(2*n). Only skip
+// a pass if even that swing cannot change the leader. Leave ties to sort.
+function decisive(scores,weight) {
+  if (!scores.every(Number.isFinite)) return false;
+  const best=Math.max(...scores),i=scores.indexOf(best);
+  return scores.every((x,j)=>i===j || best-x>weight*Math.sqrt(2*scores.length)+1e-8);
+}
+
+export async function contextPage(rows,query,scorePassages=contextualLocal,{extended=false,firstOnly=false}={}) {
+  if (rows.length<2) return {rows};
   const head=rows.slice(0,CONTEXT_DEPTH);
-  const logits=await scorePassages(query,head.map(excerpt));
-  checkScores(logits,head.length);
-  const mean=logits.reduce((s,x)=>s+x,0)/head.length;
-  const sd=Math.sqrt(logits.reduce((s,x)=>s+(x-mean)**2,0)/head.length);
-  if (sd<1e-9) return rows;
-  const ranked=head.map((row,i)=>({row,score:row.blend_score+0.7*(logits[i]-mean)/sd}));
+  const narrow=head.map(row=>excerpt(row,false));
+  const wide=extended ? head.map(row=>excerpt(row,true)) : narrow;
+  const both=wide.some((text,i)=>text!==narrow[i]);
+  const scores=head.map(row=>row.blend_score);
+  const add=async(texts,weight)=>{
+    const values=contributions(await scorePassages(query,texts),head.length,weight);
+    for (let i=0;i<head.length;i++) scores[i]+=values[i];
+  };
+  let partial=firstOnly && decisive(scores,both?1.1:0.7);
+  if (!partial) {
+    await add(wide,0.7);
+    if (both) {
+      partial=firstOnly && decisive(scores,0.4);
+      if (!partial) await add(narrow,0.4);
+    }
+  }
+  const ranked=head.map((row,i)=>({row,score:scores[i]}));
   ranked.sort((a,b)=>b.score-a.score);
-  return [...ranked.map(hit=>hit.row),...rows.slice(CONTEXT_DEPTH)];
+  return {partial,rows:[...ranked.map(hit=>hit.row),...rows.slice(CONTEXT_DEPTH)]};
+}
+
+export async function rankContext(rows,query,scorePassages) {
+  return (await contextPage(rows,query,scorePassages)).rows;
 }
