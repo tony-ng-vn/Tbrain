@@ -275,6 +275,49 @@ Read the surrounding messages to confirm an answer.
 Two episodes may represent different revisions or parts of the same conversation.
 A broad query can still rank many rows before the cutoff and a single long conversation can fill the candidate pool.
 
+### Standalone CLI and MCP without local models
+
+Use a clean Git checkout and a new directory outside the repository.
+The packaging command needs only Node and Git.
+It copies the current working copies of the tracked JavaScript library modules, five entry files and the repository lock.
+It creates a private package manifest and refuses to overwrite an existing directory.
+Review local code changes before building.
+It does not copy credentials, configuration files, stored records, weights or the web application.
+
+```sh
+node scripts/package-archive.mjs /path/to/new-directory
+cd /path/to/new-directory
+npm ci --ignore-scripts
+node scripts/tbrain.mjs search --help
+```
+
+Configure the existing PostgreSQL database and permissions in the launching environment using the same rules as the full server.
+Start the stdio server with `node scripts/tbrain-mcp.mjs` from the new directory.
+Keep secrets out of the distribution.
+The database still needs its existing migrations and pgvector extension.
+Use the full checkout for setup and migrations.
+The package is for the portable CLI and Tbrain stdio server only.
+
+The four direct dependencies are the MCP SDK, pg, Zod and chrono-node.
+The shared lock still lists application and inference dependencies.
+The standalone manifest leaves them out of the installed tree.
+Both entry points offer literal, exact and episode searches.
+Recall uses text without requesting a query embedding.
+Capture and memory writes still require their original permissions.
+The full installation keeps its optional semantic tools.
+
+A clean local install on 2026-12-17 installed 110 packages and used 37 MiB for node_modules.
+This includes neither the database nor Node.
+A synthetic CLI and MCP test searched an exact identifier, read adjacent evidence and refined by speaker and source.
+A separate stdio test exercised authorized capture, retries, receipt readback and node recall.
+Neither test required a model download.
+To repeat them against disposable local databases, set `DATABASE_URL_DEV` and run the following from the standalone directory with `repo` set to the absolute checkout path and test dependencies installed in that checkout.
+
+```sh
+node --test --test-name-pattern='model-free CLI|MCP discovery and exact reads' "$repo/tests/tbrain-startup.test.mjs"
+node --test "$repo/tests/tbrain-stdio-roundtrip.test.mjs"
+```
+
 ### Find exact wording and follow its source
 
 Start with `search_archive` when a person supplies an identifier, quotation or a few distinctive words.

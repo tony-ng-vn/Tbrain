@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.122.0
+
+2026-12-17
+
+**Tools**
+
+- Build a lightweight CLI and MCP directory with four direct dependencies and no local model runtime.
+- Offer only model-free search modes in that package and use text-only recall without loading embeddings.
+
+**Docs**
+
+- Explain how to install the standalone package against an existing database and verify citation and capture workflows.
+
 ## v0.121.0
 
 2026-12-17

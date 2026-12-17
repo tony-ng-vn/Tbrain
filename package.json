@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.121.0",
+  "version": "0.122.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,6 +28,7 @@
     "agents:install": "node scripts/install-agents.mjs",
     "test:recall": "node --test tests/retrieval-shared.test.mjs tests/recall-roundtrips.test.mjs",
     "tbrain": "node scripts/tbrain.mjs",
+    "package:archive": "node scripts/package-archive.mjs",
     "tbrain:mcp": "node scripts/tbrain-mcp.mjs",
     "tbrain:migrate": "node scripts/tbrain-migrate.mjs",
     "test:tbrain": "node --test --test-concurrency=1 tests/auth.test.mjs tests/tbrain-*.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs"
