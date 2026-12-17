@@ -129,3 +129,30 @@ The first D-ACR result covers an average of 24 turns on LoCoMo and 22 on LongMem
 The paper checks evidence turns within retrieved units.
 A relevant conversation at rank one on our 1,978 eligible questions does not establish a hit under that rule.
 Keep both studies separate until the same annotations, eligibility rules and retrieval budgets can be replayed.
+
+## Hebb Mind session retrieval
+
+The [v4 matrix](https://github.com/afx-team/hebb-mind/blob/4a7e285776584c21ef2e861e3d8776654b868121/eval/reports/locomo/matrix/SUMMARY.md) contains seven successful LoCoMo runs.
+[hebb.jsonl](data/hebb.jsonl) records each configuration, SHA-256 of its report, correct count, mean fractional recall and mean retrieval time in milliseconds.
+The failed BGE-M3 runs have no score.
+Under [the pinned matrix directory](https://github.com/afx-team/hebb-mind/tree/4a7e285776584c21ef2e861e3d8776654b868121/eval/reports/locomo/matrix), each report is at `<config>/locomo/v4/run-1/locomo.json`.
+The Git LFS object ID for the source input matches the LoCoMo SHA-256 in our runner.
+All 1,986 question IDs and texts matched across all seven reports.
+We joined on `locomo_{index}_q{q}` and recomputed both headline counts and average recall on the same 1,978 eligible questions.
+
+The [scorer](https://github.com/afx-team/hebb-mind/blob/4a7e285776584c21ef2e861e3d8776654b868121/eval/benchmarks/locomo_bench.py#L206-L236) counts a hit if any supporting session is present.
+Its confidence is the fraction of distinct supporting sessions retrieved.
+[hebb-support.jsonl](data/hebb-support.jsonl) stores history index, question index and the number covered for BGE large with reranking, the best run on both quality measures.
+We multiplied each confidence by its gold session count, checked that it was within 1e-9 of an integer and verified the corresponding hit flag.
+Timing uses the report's `avg_retrieval_latency_ms` under concurrency four.
+We did not run their software or match their hardware, concurrency or database, so the time is a reference only.
+
+Run `node experiments/memory-bench/compare-hebb.mjs` to compare the first ten blend hits with those reported scores.
+Each contextual variant only permutes the same ten sessions.
+Tbrain returned at least one supporting conversation for 1,935 questions versus 1,894 in the report, gaining 61 and losing 20.
+Halving 84 misses requires 1,936 hits.
+Mean recall was 94.9125% versus 91.6697%, below the 95.8348% target.
+The runs share labels and a nominal result limit but differ in evidence budgets.
+Hebb Mind can count related turns alongside ten primary memories and can repeat sessions.
+Tbrain returns one citation per distinct session.
+Neither score measures answer quality.

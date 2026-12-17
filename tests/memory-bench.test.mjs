@@ -1225,3 +1225,17 @@ test("LongMemEval focus reporting keeps truncation and reserved losses visible",
   rows[0].hits[0][3][0]=0;
   assert.throws(()=>transferFocus(rows));
 });
+
+test("Hebb Mind distinguishes session hits from fractional recall on matching questions",async()=>{
+  const {compareHebb}=await import("../experiments/memory-bench/compare-hebb.mjs");
+  const support=load("hebb-support");
+  const matrix=load("hebb");
+  assert.equal(new Set(matrix.map(r=>r.config)).size,7);
+  assert.ok(matrix.every(r=>/^[a-f0-9]{64}$/.test(r.sha256)));
+  assert.deepEqual(compareHebb().filter(r=>r.group==="overall").map(r=>[r.metric,r.hebb,r.tbrain,r.gains,r.losses,r.met]),
+    [["hit10",95.7533,97.8261,61,20,false],["recall10",91.6697,94.9125,154,37,false]]);
+  assert.throws(()=>compareHebb(support.slice(1)));
+  assert.throws(()=>compareHebb(support.with(0,support[1])));
+  assert.throws(()=>compareHebb(support.with(0,[0,0,100])));
+  assert.throws(()=>compareHebb(support.with(0,[0,0,1-support[0][2]])));
+});
