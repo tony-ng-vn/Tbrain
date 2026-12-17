@@ -117,3 +117,14 @@ test("contextual scoring restores ties and short prefixes after worker fallback"
     assert.deepEqual(model.batches.flat(),prefix.slice().sort((a,b)=>b.length-a.length));
   }
 });
+
+test("q8 sessions bound idle spinning without resizing thread pools or changing fp32",async()=>{
+  const {inferenceOptions}=await import("../scripts/lib/inference-options.mjs");
+  for (const threads of [1,2,6]) {
+    const options={intraOpNumThreads:threads,interOpNumThreads:1};
+    assert.deepEqual(inferenceOptions("fp32",threads),options);
+    assert.deepEqual(inferenceOptions("q8",threads),threads===1 ? options : {
+      ...options,extra:{session:{intra_op:{spin_duration_us:"100"}}},
+    });
+  }
+});

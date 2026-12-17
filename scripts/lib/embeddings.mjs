@@ -10,6 +10,7 @@
 // - The documented recipe is mean pooling -> layer_norm over the feature
 //   dim -> L2 normalize; the matryoshka slice between those steps is
 //   omitted because we keep the native 768 dims.
+import { inferenceOptions } from "./inference-options.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 const MODEL_ID = "nomic-ai/nomic-embed-text-v1.5";
@@ -42,9 +43,6 @@ const INFER_THREADS = Number.parseInt(process.env.EMBEDDING_THREADS ?? "", 10);
 const DEFAULT_INFER_THREADS = 2;
 const intraOpNumThreads =
   Number.isInteger(INFER_THREADS) && INFER_THREADS >= 1 ? INFER_THREADS : DEFAULT_INFER_THREADS;
-// interOp stays sequential. There is one model and one request shape here, so
-// a second parallel-for pool has nothing to schedule and only adds contention.
-const SESSION_OPTIONS = Object.freeze({ intraOpNumThreads, interOpNumThreads: 1 });
 
 // Which weight file to load. Exported because anything that caches a vector
 // has to record which one produced it: the same text embeds to a measurably
@@ -118,7 +116,7 @@ function loadExtractor() {
   // Share a single load across callers. Retry failures on the next request.
   extractorPromise ??= import("@huggingface/transformers").then(({ pipeline, env }) => {
     env.cacheDir = join(homedir(), ".fuzzy-brain", "models");
-    return pipeline("feature-extraction", MODEL_ID, { dtype: WEIGHTS_DTYPE, session_options: SESSION_OPTIONS });
+    return pipeline("feature-extraction", MODEL_ID, { dtype: WEIGHTS_DTYPE, session_options: inferenceOptions(WEIGHTS_DTYPE, intraOpNumThreads) });
   }).catch((err) => {
     extractorPromise = null;
     throw err;

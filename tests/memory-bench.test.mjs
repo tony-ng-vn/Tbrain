@@ -1406,3 +1406,21 @@ test("reranked brief replays preserve every citation and reproduce independent p
   const first=probes[0];
   assert.throws(()=>rerankedBrief(changes,probes.with(0,{...first,brief:{...first.brief,ids:[]}})));
 });
+
+test("thread timing comparisons require eight ordered runs with identical citations and lengths",async()=>{
+  const {collectTimings,spinSummary}=await import("../experiments/memory-bench/compare-spin.mjs");
+  const probes=load("brief-rerank-probes");
+  const runs=Array(8).fill(probes);
+  assert.deepEqual(spinSummary().map(r=>r.timely),[39,53,41,14,15,41,55,35]);
+  const times=collectTimings(runs);
+  assert.equal(spinSummary(times).length,8);
+  assert.throws(()=>collectTimings(runs.slice(1)));
+  assert.throws(()=>collectTimings(runs.with(7,probes.slice(1))));
+  const first=probes[0];
+  for (const brief of [{ids:first.brief.ids.toReversed()},{chars:0},{ms:0}]) {
+    const bad={...first,brief:{...first.brief,...brief}};
+    assert.throws(()=>collectTimings(runs.with(4,probes.with(0,bad))));
+  }
+  assert.throws(()=>spinSummary(times.toReversed()));
+  assert.throws(()=>spinSummary(times.with(0,times[0].slice(0,-1))));
+});

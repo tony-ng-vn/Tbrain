@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.113.1
+
+2026-12-17
+
+**Tools**
+
+- Limit idle CPU spinning in local q8 embedding and ranking sessions while preserving thread counts and scoring batches.
+- Check citation order and context length across repeated two-thread and six-thread searches.
+
+**Docs**
+
+- Record the latency tradeoff for short questions on a warm local server.
+
+---
+
 ## v0.113.0
 
 2026-12-17
