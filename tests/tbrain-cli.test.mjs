@@ -64,6 +64,7 @@ test("portable CLI validates offline, imports only with consent and reads by sou
   assert.deepEqual(hits[0].read, { tool: "read_evidence", arguments: { id: receipt.evidence_ids[0] } });
   assert.deepEqual((await search({ source_id: randomUUID() })).hits, []);
   const page = portable(["search", query, "--source-id", source_id, "--role", "assistant", "--limit", "1"]);
+  assert.equal(portable(["search","missing pottery","--mode","episodes"]).hits[0].archive_id,receipt.id);
   assert.deepEqual(page.hits.map(hit => hit.role), ["assistant"]);
   const read = portable(["evidence", page.hits[0].id, "--context", "0", "--text-offset", "3", "--text-limit", "8"]);
   assert.equal(read.evidence.text, packet.messages[1].text.slice(3, 11));

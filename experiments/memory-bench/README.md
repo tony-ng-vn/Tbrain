@@ -6,6 +6,8 @@ There are 495 external result rows, including variants and controls, with 8,801 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [episode retrieval](episodes.md) for the newer archive reader, tested with one passage per turn.
+
 ## The first measurable gap
 
 On the [cleaned LongMemEval-S release](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), a strict hit requires every supporting session among five results.

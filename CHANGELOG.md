@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.71.0
+
+2026-12-16
+
+**API**
+
+- Ask a natural question with `search_archive` in `episodes` mode to get one cited passage per matching episode.
+- Keep literal search as the default with the existing filters and pagination.
+
+**Tools**
+
+- Use `search --mode episodes` from the portable CLI.
+
+**Docs**
+
+- Record the turn-level LongMemEval-S comparison and the remaining retrieval gaps.
+
 ## v0.70.9
 
 2026-12-16

@@ -44,3 +44,25 @@ test("the published snapshot preserves all six boards and selects per-metric lea
   assert.equal(list.find(g=>g.group==="AML2 textual" && g.metric==="D").goal,84.63);
   assert.equal(list.find(g=>g.group==="Mem0 LoCoMo" && g.metric==="searchP95").goal,0.1);
 });
+
+test("episode results preserve paired labels, ranking order and strict coverage", () => {
+  const rows = load("episodes");
+  const reference = new Map(load("longmemeval").map(r=>[r.id,r.gold]));
+  assert.equal(rows.length,470);
+  assert.equal(new Set(rows.map(r=>r.id)).size,470);
+  const changes = [0,0,0,0];
+  for (const row of rows) {
+    assert.deepEqual(row.gold,reference.get(row.id));
+    const unique = [...new Set(row.literal)];
+    assert.deepEqual(row.distinct.slice(0,unique.length),unique);
+    const before = metrics(row.gold,row.distinct,5).all;
+    const after = metrics(row.gold,row.episodes,5).all;
+    changes[0] += before;
+    changes[1] += after;
+    changes[2] += Number(after>before);
+    changes[3] += Number(after<before);
+  }
+  assert.deepEqual(changes,[333,422,95,6]);
+  const ceilings = [10,20].map(k=>rows.filter(r=>r.gold.length<=5 && metrics(r.gold,r.episodes,k).all).length);
+  assert.deepEqual(ceilings,[446,454]);
+});
