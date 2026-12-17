@@ -41,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: bash .github/ci/prepare-postgres.sh recall start
       # Recover the frozen lab only in CI. Exercise the current retrieval modules.
       - uses: actions/checkout@v4
         with:
@@ -57,14 +58,13 @@ jobs:
           cache: 'npm'
 
       # The pinned generator uses only Node builtins. Join both tasks even
-      # on failure so cleanup always gets the database container ID.
+      # on failure so neither task can mask an error.
       - name: Generate and verify both splits while preparing the runner
-        id: prepare
         run: |
           node experiments/recall-bench/gen-corpus.mjs --tier smoke1k --split both --verify &
           generate=$!
           status=0
-          bash .github/ci/prepare-postgres.sh recall || status=$?
+          bash .github/ci/prepare-postgres.sh recall join || status=$?
           wait "$generate" || status=$?
           exit "$status"
 
@@ -145,10 +145,8 @@ jobs:
           awk -v r="$RECALL" -v f="$RECALL_FLOOR" 'BEGIN { exit !(r >= f) }' \
             || { echo "GATE FAILED: recall@10 ${RECALL} is below the floor ${RECALL_FLOOR}"; exit 1; }
       - name: Stop disposable PostgreSQL
-        if: always() && steps.prepare.outputs.container != ''
-        env:
-          CONTAINER: ${{ steps.prepare.outputs.container }}
-        run: docker stop "$CONTAINER"
+        if: always()
+        run: bash .github/ci/prepare-postgres.sh recall stop
 
   heavy:
     name: recall-bench heavy corpus

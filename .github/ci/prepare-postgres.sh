@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only on fresh GitHub-hosted runners. The two suites have separate databases.
 set -euo pipefail
+state="$RUNNER_TEMP/tbrain-$1"
 case "$1" in
   capture)
     image=pgvector/pgvector:0.8.6-pg17
@@ -17,7 +18,7 @@ start_database() {
   local container
   container=$(docker run --rm --detach --publish "127.0.0.1:$port:5432" \
     -e POSTGRES_USER="$user" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB="$database" "$image")
-  echo "container=$container" >> "$GITHUB_OUTPUT"
+  echo "$container" > "$state/container"
   # The temporary server during init accepts Unix sockets only.
   for attempt in {1..60}; do
     if docker exec "$container" pg_isready -q -h 127.0.0.1 -U "$user" -d "$database"; then
@@ -42,19 +43,43 @@ install_backend() {
   mv "$staging/node_modules" node_modules
 }
 
-install_backend &
-dependencies=$!
-start_database &
-postgres=$!
-if [[ "$1" == capture ]]; then
-  cargo build --release --locked --example rank-shadow &
-  rank=$!
-fi
-# Join every worker even on failure so cleanup can see the container ID.
-status=0
-wait "$dependencies" || status=$?
-wait "$postgres" || status=$?
-if [[ "$1" == capture ]]; then
-  wait "$rank" || status=$?
-fi
-exit "$status"
+# A step cannot wait on an earlier shell's PID. Publish the result only after
+# both workers finish, and keep their logs available to the joining step.
+case "$2" in
+  start)
+    mkdir "$state"
+    (
+      start_database &
+      postgres=$!
+      status=0
+      if [[ "$1" == capture ]]; then
+        cargo build --release --locked --example rank-shadow || status=$?
+      fi
+      wait "$postgres" || status=$?
+      echo "$status" > "$state/result"
+    ) </dev/null > "$state/log" 2>&1 &
+    ;;
+  join)
+    install_backend &
+    dependencies=$!
+    status=0
+    wait "$dependencies" || status=$?
+    for attempt in {1..120}; do
+      if [[ -s "$state/result" ]]; then
+        cat "$state/log"
+        [[ $(cat "$state/result") == 0 ]] || exit 1
+        exit "$status"
+      fi
+      sleep 1
+    done
+    cat "$state/log"
+    echo "Timed out waiting for $1 setup" >&2
+    exit 1
+    ;;
+  stop)
+    if [[ -s "$state/container" ]]; then
+      docker stop "$(cat "$state/container")"
+    fi
+    ;;
+  *) exit 2 ;;
+esac
