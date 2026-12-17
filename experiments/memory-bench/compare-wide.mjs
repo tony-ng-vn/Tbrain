@@ -102,6 +102,20 @@ export function compareActions(index,orders,replay) {
   return result;
 }
 
+export function compareCounts(index,orders,replay) {
+  const control=load("actions-"+index);
+  const result=compareOrders(index,control,orders,replay,true);
+  // Complete permutations with an identical suffix have the same top ten.
+  for (const [i,{id,order}] of orders.entries()) {
+    const before=control[i].order;
+    assert.deepEqual(order.slice(10),before.slice(10),id);
+    const first=new Set(order.slice(0,5));
+    assert.deepEqual(order.slice(0,5),before.filter(k=>first.has(k)),id);
+    assert.deepEqual(order.slice(5),before.filter(k=>!first.has(k)),id);
+  }
+  return result;
+}
+
 // These are numerical targets only. The external readers were not rerun.
 export function sessionTargets(scores) {
   const targets=new Map(goals().filter(r=>r.group==="LongMemEval-S cleaned retrieval")
@@ -215,10 +229,11 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
       ["openings",compareOpenings(index,load("openings-"+index))],
       ["similarity",compareSimilarity(index,load("similarity-"+index))],
       ["pool",comparePool(index,load("pool-"+index))],
-      ["actions",compareActions(index,load("actions-"+index),replay)],
+      ["actions",compareActions(index,load("actions-"+index))],
+      ["counts",compareCounts(index,load("counts-"+index),replay)],
     ]) {
       console.log({index,name,changedOrders:update.changed});
-      if (name==="actions") console.table(sessionTargets(update.scores));
+      if (name==="counts") console.table(sessionTargets(update.scores));
       console.table(update.scores.filter(r=>r.group==="overall" || r.unit==="session")
         .map(r=>r.group==="overall" ? {...r,paired95:interval(r).join(" to ")} : r));
     }

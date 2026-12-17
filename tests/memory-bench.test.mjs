@@ -476,3 +476,23 @@ test("recent action ranking preserves the first five and separates development g
     assert.throws(()=>compareActions(index,rows));
   }
 });
+
+test("count ranking changes only the order within the first ten",async()=>{
+  const {compareCounts}=await import("../experiments/memory-bench/compare-wide.mjs");
+  for (const index of ["opening","expanded"]) {
+    const rows=load("counts-"+index);
+    const {scores}=compareCounts(index,rows);
+    const five=scores.filter(r=>r.unit==="session" && r.k===5);
+    const reserved=index==="expanded"?2:1;
+    assert.deepEqual(five.map(r=>[r.group,r.gains,r.losses]),[
+      ["overall",2+reserved,0],["dev",2,0],["reserved",reserved,0],
+    ]);
+    assert.ok(scores.filter(r=>r.k>=10).every(r=>r.gains===0 && r.losses===0 && r.anyBefore===r.anyAfter));
+    const {order}=rows.find(r=>r.order.length>12);
+    [order[2],order[3]]=[order[3],order[2]];
+    assert.throws(()=>compareCounts(index,rows));
+    [order[2],order[3]]=[order[3],order[2]];
+    [order[10],order[11]]=[order[11],order[10]];
+    assert.throws(()=>compareCounts(index,rows));
+  }
+});
