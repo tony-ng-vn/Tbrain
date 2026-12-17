@@ -364,11 +364,11 @@ export const archiveSearchShape = {
     keyword_filter:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Require web-search terms on the same passage before ranking. Use quotes, OR or exclusions. Does not add score."),
     hints:z.string().trim().min(1).max(512).optional().describe("Episodes or messages only. Add related words at reduced weight. They can match alone. First 24 distinct terms across query then hints."),
     per_episode:z.number().int().min(1).max(5).optional(),
-    query:z.string().trim().min(1).max(2000).optional().describe("Required except in browse mode. For browse omit query and supply one episode_id for source order."), from:z.iso.datetime({offset:true}).nullable().default(null),
+    query:z.string().trim().min(1).max(2000).optional().describe("Required except in browse mode. For browse omit query and supply episode_id or episode_ids."), from:z.iso.datetime({offset:true}).nullable().default(null),
     until:z.iso.datetime({offset:true}).nullable().default(null), ...page,
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
-    episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Rank a single page across these prior conversations. Omit episode_id and exclude_episode_ids."),
+    episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("One page across prior conversations. Browse takes one visible turn per conversation in list order, then repeats. Omit episode_id and exclude_episode_ids."),
     exclude_episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Omit previously seen episodes before ranking. Start at offset zero when changing this list. Omit episode_id."),
     episode_id: z.guid().optional().describe("Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
@@ -377,7 +377,7 @@ export const archiveSearchShape = {
 
 export function archiveSearchOptions({mode,query,hints,keyword_filter,episode_id,episode_ids,exclude_episode_ids,context,context_limit,focus,role,per_episode,from,until}) {
   if (mode==="browse") {
-    if (!episode_id || query!==undefined || focus) throw archiveError("invalid");
+    if ((!episode_id && !episode_ids) || query!==undefined || focus) throw archiveError("invalid");
   } else if (!query) throw archiveError("invalid");
   if ([episode_id,episode_ids,exclude_episode_ids].filter(Boolean).length>1) throw archiveError("invalid");
   if (context_limit!==undefined && !context && !focus) throw archiveError("invalid");
@@ -559,17 +559,22 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
   if (browse) {
-    // A bounded walk of one episode in the same order as context reads.
-    // Filter before paging. Neither timestamps nor roles imply adjacency.
-    params[0]=episode_id;
-    const page=`page as materialized (
-      select e.id,-row_number() over (order by e.start_offset,e.id) as score
-      from ${t.evidence} e where e.episode_id=$1::uuid
+    // Assign turn numbers after filtering. One episode can supply the
+    // entire prefix when other episodes are missing or exhausted.
+    const one=selected.length===1;
+    params[0]=one ? selected[0] : selected;
+    const episode=one ? "$1" : "s.episode_id";
+    const turns=`select e.id,-row_number() over (order by e.start_offset,e.id) as score
+      from ${t.evidence} e where e.episode_id=${episode}
         and ($6::uuid is null or exists (
-          select 1 from ${t.episodes} where id=$1::uuid and source_id=$6))
+          select 1 from ${t.episodes} where id=${episode} and source_id=$6))
         ${filters} and ${eligibleRole("e")}
-      order by e.start_offset,e.id limit $4 offset $5
-    )`;
+      order by e.start_offset,e.id`;
+    const ordered=one ? turns : `select p.id,-row_number() over (order by p.score desc,s.pos) as score
+      from unnest($1::uuid[]) with ordinality s(episode_id,pos)
+      cross join lateral (${turns} limit ($4::bigint+$5::bigint)) p
+      order by p.score desc,s.pos`;
+    const page=`page as materialized (${ordered} limit $4 offset $5)`;
     return {params,prefix:"",page,block,skip,exact,terms};
   }
   // Exact search needs the original quote. Skip the small-source FTS
@@ -710,7 +715,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   const result = { state:rows.length?"evidence":"no_matches", exhaustive:false,
     coverage:(options.hints ? "Matches can come from related words alone. " : "") +
       (includeContext && (focus || budget) ? "Selected neighbors can have gaps. Check relative_position and verify the source before quoting. " : "") +
-      (mode==="browse" ? "Visible passages in source order within one episode. Gaps are possible. Missing evidence is unknown."
+      (mode==="browse" && options.episode_ids ? "Visible turns interleaved in episode list order. Gaps are possible. Missing evidence is unknown."
+      : mode==="browse" ? "Visible passages in source order within one episode. Gaps are possible. Missing evidence is unknown."
       : mode==="messages" ? "Individual matches from up to 512 candidate passages. Words may match separately. Missing evidence is unknown."
       : multiple ? `Up to ${per_episode} matching passages per episode, sharing one result limit. Missing evidence is unknown.`
       : terms

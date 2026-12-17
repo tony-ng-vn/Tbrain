@@ -310,7 +310,7 @@ Literal and exact modes reject this option.
 
 To follow several leads, copy up to 40 distinct `episode_id` values from earlier results into `episode_ids`.
 For example, run `search "shipping date" --mode messages --episode-ids "$first,$second" --role user`.
-The same array works in all four query modes of `search_archive` and per search in `explore_archive`.
+The same array works in all five modes of `search_archive` and per search in `explore_archive`.
 Source, date, visibility, speaker and keyword restrictions still apply.
 Pass just one of `episode_id`, `episode_ids` and `exclude_episode_ids`.
 An empty list is invalid, repeated IDs count once in the search, and unknown IDs contribute no matches.
@@ -318,7 +318,7 @@ A single distinct selection has the same scoring as `episode_id`.
 
 The whole list shares one page, one offset and, for question searches, one 512-passage candidate pool.
 Reset the offset if the list changes.
-For coverage of every conversation, keep separate searches or browse each original.
+To read across conversations without matching words, browse the list.
 If a lead was misleading, broaden the search again.
 Searching a list still scans the selected conversations, which can be expensive for long transcripts.
 
@@ -363,7 +363,7 @@ Clients upgrading to v0.124.0 must replace hybrid, blend and passages mode reque
 Use episode search for scattered terms and read cited passages directly.
 The hosted related_evidence tool and the local indexing job have been retired.
 Queries without shared wording may need multiple attempts with different terms.
-Both entry points offer literal, exact, episode and message searches and can browse one episode at a time.
+Both entry points offer literal, exact, episode and message searches and can browse one or more episodes.
 Capture and memory writes still require their original permissions.
 
 A clean local install on 2026-12-17 installed 110 packages and used 37 MiB for node_modules.
@@ -528,8 +528,18 @@ For example, after a ranked search, replace the placeholder below with an episod
 {"view":"cited","searches":[{"mode":"browse","episode_id":"<episode ID>","role":"user","limit":10}],"text_limit":1600}
 ```
 
-Browsing requires one episode per search.
-It accepts source, date and role filters but rejects a query, hints, keyword filters, focus or a list of episodes.
+To scan several conversations, use `episode_ids` instead of `episode_id`.
+For example, `node scripts/tbrain.mjs search --mode browse --episode-ids "$first,$second" --limit 6` alternates their visible turns, starting with the first conversation.
+If one finishes, the others fill the remaining slots.
+The list accepts up to 40 IDs, with repeated IDs counted once at their first position.
+Missing conversations contribute nothing.
+The page has one `next_offset`.
+Keep the IDs in the same order and keep filters unchanged when continuing.
+Use separate searches when you need an independent offset or a strict per-conversation limit.
+
+Browsing accepts source, date and role filters but rejects a query, hints, keyword filters, focus and episode exclusions.
+Filters apply before the turns are interleaved.
+Neighbors stay within the original episode.
 As with keyword searches, omit role and date filters when requesting nearby context.
 Verify the complete passage and its source before quoting.
 If the conversation is unrelated, return to broader search.

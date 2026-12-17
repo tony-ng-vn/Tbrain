@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.148.0
+
+2026-12-17
+
+**Tools**
+
+- Browse up to 40 conversations in one page with `episode_ids`.
+  Read one visible turn per conversation in list order, then repeat until the page fills.
+  Use the returned offset to continue across the same list.
+
 ## v0.147.1
 
 2026-12-17
