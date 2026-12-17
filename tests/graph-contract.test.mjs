@@ -216,3 +216,35 @@ test("append only a verified snapshot suffix and reset on changes by another wri
   assert.deepEqual(recovered, edited);
   assert.equal(calls, 2);
 });
+
+test("unchanged graph reads return no JSON and visible changes invalidate the version", async t => {
+  const { readGraphResponse } = await import("../lib/read-graph.ts");
+  const client = await transaction(t);
+  await client.query("set local search_path to brain_dev, public");
+  const run = (tag = null, preview = true) => readGraphResponse(client, preview, tag, tag);
+  const tag = (await run()).headers.get("etag");
+  assert.ok(tag);
+  const measured = { query: async (...args) => {
+    const result = await client.query(...args);
+    assert.equal(result.rows[0].graph, null);
+    return result;
+  } };
+  assert.equal((await readGraphResponse(measured, true, tag, tag)).status, 304);
+  assert.equal((await run(tag, false)).status, 200);
+  await client.query("savepoint prior");
+  const { rows: [a,b] } = await client.query(`insert into nodes(type,title,body,raw)
+    values ('note','A','text','original'), ('note','B','body','original') returning id`);
+  const delta = await (await run(tag)).json();
+  assert.equal(delta.from, tag);
+  assert.equal(delta.nodes.length, 2);
+  assert.equal((await run(delta.to)).status, 304);
+  await client.query("update nodes set body='edit' where id=$1", [a.id]);
+  const edited = await run(delta.to);
+  assert.equal(edited.status, 200);
+  const next = edited.headers.get("etag");
+  assert.ok(next);
+  await client.query("insert into edges(source,target,why) values($1,$2,'Synthetic reason.')", [a.id,b.id]);
+  assert.equal((await run(next)).status, 200);
+  await client.query("rollback to prior");
+  assert.equal((await run(tag)).status, 304);
+});
