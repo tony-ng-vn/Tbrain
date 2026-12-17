@@ -45,7 +45,7 @@ export function archiveScope(t,sourceId,hybrid) {
 // then add half the strongest passage score to favor a useful citation.
 // Limit the expensive per-term scoring after the full source, time and role
 // checks. Only the selected page needs attribution and original passage text.
-export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, wide, blend, adjacent } = {}) {
+export function episodePage(t, scan, eligible, vectorFilters = null, { setSearchBreadth, multiple, deep, history, wide, blend, adjacent } = {}) {
   // By default choose citations after paging. Nine times the assistant score
   // reverses the 3:1 user preference for a question about prior advice.
   // For personal questions, prefer a concrete detail when two scores are close.
@@ -97,7 +97,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
       from best b join totals t using(episode_id)
     ), ${vectorFilters ? hybridRanks(scan,vectorFilters,{setSearchBreadth,multiple,wide}) : ""}
     ${blend ? blendRanks(adjacent) : ""}
-    ${multiple ? messagePage(t, ranking, citationScore, deep) : `selected as materialized (
+    ${multiple ? messagePage(t, ranking, citationScore, deep, history) : `selected as materialized (
       select id,episode_id,score from ${ranking}
       order by score desc,id limit $4 offset $5
     ), citations as (
@@ -118,7 +118,7 @@ export function episodePage(t, scan, eligible, vectorFilters = null, { setSearch
 // Give each episode's best message its original position. A second equally
 // strong message costs 1.5 times that position, a third costs twice as much.
 // Ordinary page limits apply to the final ordered list, including lookahead.
-function messagePage(t, ranking, citationScore, deep) {
+function messagePage(t, ranking, citationScore, deep, history) {
   const hybrid = ranking === "fused";
   const cap = hybrid ? "$12" : "$11";
   const source = hybrid ? "combined where within_episode<=$12::int" : "costs";
@@ -131,6 +131,18 @@ function messagePage(t, ranking, citationScore, deep) {
       )<=40 as keep from ${source}
     ), ` : "";
   const order = deep ? "keep desc,cost,slot,pos" : "cost,slot,pos";
+  // Preserve the complete model window, including when fewer than forty
+  // slots come from the old cap. Only reweight already eligible messages.
+  // Multipliers 6, 4 and 3 divide the effective cost by 1, 1.5 and 2.
+  const later = history ? `original_order as (
+      select id,cost,row_number() over (order by ${order}) as idx from protected_rows
+    ), history_order as (
+      select r.id,r.idx,case when r.idx<=40 then 0
+        when e.speaker in ('tony','user') then r.cost * case when e.start_offset=0 then 3 else 4 end
+        else r.cost*6 end as priority
+      from original_order r left join ${t.evidence} e on r.idx>40 and e.id=r.id
+    ), ` : "";
+  const finalOrder = history ? "idx<=40 desc,priority,idx" : order;
   return `ordered as (
       select id,episode_id,${hybrid ? "semantic_episode," : ""}
         row_number() over (order by score desc,id) as pos from ${ranking}
@@ -145,10 +157,10 @@ function messagePage(t, ranking, citationScore, deep) {
       select id,slot,pos,case when slot=1 then 2*pos
         when quality>0 then pos * (slot+1) * strongest / quality end as cost
       from numbered where slot<=${cap}::int
-    ), ${hybrid ? semanticChoices : ""}${protectedRows}page as materialized (
-      select id,-row_number() over (order by ${order}) as score
-      from ${deep ? "protected_rows" : source}
-      order by ${order} limit $4 offset $5
+    ), ${hybrid ? semanticChoices : ""}${protectedRows}${later}page as materialized (
+      select id,-row_number() over (order by ${finalOrder}) as score
+      from ${history ? "history_order" : deep ? "protected_rows" : source}
+      order by ${finalOrder} limit $4 offset $5
     )`;
 }
 

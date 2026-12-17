@@ -1016,3 +1016,45 @@ test("deep local caps keep the first forty ordinary candidates and paginate extr
     assert.equal((await pages(mode,6,20)).length,54);
   }
 });
+
+test("personal history reorders only deep hybrid citations beyond forty, including cached pages",async t=>{
+  const {db,packet,options}=await setup(t,12);
+  for (let i=0;i<10;i++) {
+    packet.source_key="quartz-"+i;
+    packet.messages.forEach((m,j)=>{m.text=j===0 ? "quartz" : "buy quartz samples";});
+    await importTransfer(db.client,"brain_dev",packet,options);
+  }
+  const cache=new Map();
+  const deps={cache,embedQuery:async()=>[1,...Array(767).fill(0)],scorePassages:async(_,texts)=>texts.map(()=>0)};
+  const ordinary="I buy quartz samples";
+  const past="Did I buy quartz samples?";
+  async function pages(query,limit,extra={}) {
+    const hits=[];
+    let offset=0;
+    do {
+      const page=await searchArchive(db.client,"brain_dev",{
+        query,mode:"hybrid",limit,per_episode:12,offset,rerank:true,...extra,
+      },deps);
+      hits.push(...page.hits);
+      offset=page.next_offset;
+      assert.ok(offset===null || (offset===hits.length && hits.length<=120));
+    } while (offset!==null);
+    return hits.map(h=>[h.id,h.role,h.ordinal]);
+  }
+  // These queries have identical search terms, intent and mock vectors.
+  const control=await pages(ordinary,20);
+  const ranked=await pages(past,20);
+  assert.equal(control.length,120);
+  assert.deepEqual(ranked.slice(0,40),control.slice(0,40));
+  assert.deepEqual([...ranked].sort(),[...control].sort());
+  const rankSum=(list,find)=>list.reduce((total,[,role,ordinal],i)=>
+    total+(i>=40 && find(role,ordinal) ? i : 0),0);
+  assert.ok(rankSum(ranked,(_,o)=>o===0)<rankSum(control,(_,o)=>o===0));
+  assert.ok(rankSum(ranked,r=>r==="assistant")>rankSum(control,r=>r==="assistant"));
+  assert.deepEqual(await pages(past,13),ranked);
+  assert.deepEqual(await pages(ordinary,20),control);
+  assert.deepEqual((await pages("When did I buy quartz samples?",17)).slice(40),ranked.slice(40));
+  for (const extra of [{rerank:false},{per_episode:5},{role:"assistant"}]) {
+    assert.deepEqual(await pages(past,20,extra),await pages(ordinary,20,extra));
+  }
+});
