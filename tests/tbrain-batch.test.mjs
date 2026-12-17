@@ -734,6 +734,41 @@ test("a shared context limit spends slots on unique visible neighbors in hit ord
   assert.ok(after.hits.every(h=>parts(h).every(n=>![ids[0],ids[1]].includes(n.id))));
 });
 
+test("remaining context spends only unused page slots and never replaces a direct hit",async t=>{
+  const {db,packet,options}=await setup(t,9);
+  for (const i of [2,3,6]) packet.messages[i].text="quartz";
+  const {evidence_ids:ids}=await importTransfer(db.client,"brain_dev",packet,options);
+  const cache=new Map();
+  const read=extra=>searchArchive(db.client,"brain_dev",{query:"quartz",...extra},{cache});
+  const fill={context:4,context_limit:"remaining"};
+  for (const mode of ["messages","literal","exact","episodes"]) {
+    const base={mode,...(mode==="episodes"?{per_episode:5}:{})};
+    for (const view of ["full","compact"]) {
+      for (const [offset,limit] of [[0,2],[0,3],[0,5],[2,2],[3,2]]) {
+        const args={...base,offset,limit,view};
+        const page=await read({...args,...fill});
+        const plain=await read(args);
+        const unused=limit-plain.hits.length;
+        if (!unused || !plain.hits.length) assert.deepEqual(page,plain);
+        else {
+          assert.deepEqual(page,await read({...args,context:4,context_limit:unused}));
+          assert.deepEqual(page.hits.map(h=>h.id),plain.hits.map(h=>h.id));
+          const passages=page.hits.flatMap(h=>[h,...h.before,...h.after]);
+          assert.equal(new Set(passages.map(h=>h.id)).size,limit);
+          assert.equal(passages.length,limit);
+        }
+      }
+    }
+  }
+  for (const extra of [{context:0},{context:undefined},{focus:1},{role:"user"},
+    {from:"2026-01-01T00:00:00Z"},{context_limit:"3"}]) {
+    await assert.rejects(read({...fill,...extra}),{code:"invalid"});
+  }
+  await db.client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[ids[1]]);
+  const refreshed=await read({...fill,mode:"messages",limit:10});
+  assert.ok(refreshed.hits.every(h=>h.before.every(n=>![ids[0],ids[1]].includes(n.id))));
+});
+
 test("compact search preserves visible citations, ranking, page boundaries and read offsets",async t=>{
   const {db,packet,options}=await setup(t,6);
   const needle="quartz";

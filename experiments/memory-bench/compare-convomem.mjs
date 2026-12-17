@@ -50,11 +50,20 @@ export function publishedMetrics(rows,arm) {
   return scores;
 }
 
-export function messageComparison() {
+export function messageComparison({remaining=false}={}) {
   const local=load("convomem-messages");
   const reference=load("convomem-reported");
   assert.deepEqual(local.map(r=>r.index),reference.map(r=>r.index));
-  const rows=reference.map((r,i)=>({...r,episodes:local[i].episodes,messages:local[i].messages}));
+  const extras=remaining ? load("convomem-remaining") : [];
+  const byIndex=new Map(extras.map(r=>[r.index,r.neighbors]));
+  assert.equal(byIndex.size,extras.length);
+  const rows=reference.map((r,i)=>{
+    const messages=local[i].messages.concat(byIndex.get(r.index)??[]);
+    assert.ok(messages.length<=10);
+    byIndex.delete(r.index);
+    return {...r,episodes:local[i].episodes,messages};
+  });
+  assert.equal(byIndex.size,0);
   const episodes=publishedMetrics(rows,"episodes");
   const messages=publishedMetrics(rows,"messages");
   return goals().filter(r=>r.group==="ConvoMem 525 retrieval").map(({metric,best,goal})=>
@@ -62,5 +71,8 @@ export function messageComparison() {
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  console.table(process.argv[2]==="--messages" ? messageComparison() : publishedMetrics(load("convomem-reported"),"reported"));
+  const mode=process.argv[2];
+  console.table(mode==="--messages" || mode==="--remaining"
+    ? messageComparison({remaining:mode==="--remaining"})
+    : publishedMetrics(load("convomem-reported"),"reported"));
 }

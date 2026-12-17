@@ -359,7 +359,14 @@ All four modes work without local inference.
 
 For a short first page, try `mode: "episodes"`, `limit: 5`, `per_episode: 5`, `context: 2` and `context_limit: 5`.
 This gives up to five ranked matches and five extra passages shared across the page.
-The radius `context` is per side and must be positive when using `context_limit` (1 to 100).
+The radius `context` is per side and must be positive when using `context_limit`.
+A numeric `context_limit` allows 1 to 100 extra passages.
+To keep the total within the requested `limit`, set `context_limit: "remaining"` instead.
+For example, `node scripts/tbrain.mjs search "which workshop" --mode messages --limit 10 --context 3 --context-limit remaining` can add up to three nearby passages when seven messages match.
+A full page or an empty page returns the ordinary search result without context fields.
+On a short page, `before` and `after` contain nearby evidence, which may have no search words.
+These passages never count as direct hits or advance `next_offset`.
+A passage from an earlier page can reappear as context, so deduplicate IDs across pages.
 Omit role, date filters and `focus` for this request.
 Higher-ranked hits get their nearest neighbors first, with earlier messages winning ties.
 Already returned IDs on this page are skipped, including all ranked matches.

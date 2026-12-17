@@ -34,6 +34,7 @@ function parseArgs(args) {
     if (name === "authorize") { options[key] = true; continue; }
     const input = rest[++i];
     if (input === undefined || input.startsWith("--")) throw archiveError("invalid");
+    if (key === "context_limit" && input === "remaining") { options[key] = input; continue; }
     options[key] = ["per_episode", "context_limit", "offset", "limit", "context", "focus", "text_offset", "text_limit", "related_offset"].includes(key) ? Number(input) : input;
   }
   if (command === "search") {

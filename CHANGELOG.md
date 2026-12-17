@@ -4,6 +4,19 @@ Changes to Tbrain.
 
 ---
 
+## v0.129.0
+
+2026-12-17
+
+**API**
+
+- Set `context_limit` to `"remaining"` with a positive context radius to use spare search slots for nearby passages.
+  Direct matches keep their order and full pages stay unchanged.
+
+**Tools**
+
+- The portable CLI accepts `--context-limit remaining` with `--context`.
+
 ## v0.128.2
 
 2026-12-17
