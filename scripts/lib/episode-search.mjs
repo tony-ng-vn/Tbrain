@@ -8,6 +8,33 @@ export function episodeTerms(query) {
   return [...new Set(words.filter(w => !STOPWORDS.has(w) && w.length <= 64))].slice(0,24);
 }
 
+// A single positive lexeme scores at most one ordinary occurrence on
+// every row omitted by keyword-search.sql. Such rows also have a high ID.
+// Only accept a full page whose last row must outrank every omitted row.
+// Applying the same offset to both scans is safe because the entire
+// preceding prefix then outranks the omitted rows, too.
+export function keywordScope(t,ranked) {
+  const cutoff="'10000000-0000-0000-0000-000000000000'::uuid";
+  const once="ts_rank_cd('word:1'::tsvector,'word'::tsquery)";
+  const index=t.evidence+"_keyword_fts_idx";
+  const scan=read=>{
+    const source="and $6::uuid is null";
+    const early=read(t.evidence,`${source}
+        and to_regclass('${index}') is not null
+        and numnode(websearch_to_tsquery('english',$1))=1
+        and (e.id<${cutoff} or e.fts::text collate "C" ~ '[,ABC]')`);
+    return `with early as materialized (${early}),
+      enough as materialized (
+        select count(*)=${ranked ? "512" : "$4"} as ok from early
+        where score>${once} or (score=${once} and id<${cutoff})
+      )
+      select * from early where (select ok from enough)
+      union all
+      select * from (${read(t.evidence,source)}) original where not (select ok from enough)`;
+  };
+  return {prefix:"",scan};
+}
+
 // Read small source scopes once. An overflowing scope uses the full index.
 export function archiveScope(t,sourceId) {
   const source = `and ($6::uuid is null or e.episode_id in (select id from ${t.episodes} where source_id=$6))`;

@@ -1,4 +1,4 @@
-import { archiveScope, episodePage, episodeParams } from "./episode-search.mjs";
+import { archiveScope, keywordScope, episodePage, episodeParams } from "./episode-search.mjs";
 import { focusNeighbors, limitContext } from "./citation-focus.mjs";
 import { projectedRead } from "./read-projection.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -504,8 +504,10 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const episodeSlot=episode_id ? params.push(episode_id) : null;
   // Exact search needs the original quote. Skip the small-source FTS
   // projection but keep its source predicate ($6) on the evidence table.
+  const keyword=!exact && !source_id && !role && !from && !until && !options.exclude_episode_ids
+    && (terms ? terms.length===1 : /^[\p{L}\p{N}]+$/u.test(query));
   const {prefix,scan} = episodeSlot ? oneEpisode(t,episodeSlot,exact)
-    : archiveScope(t,exact ? null : source_id);
+    : keyword ? keywordScope(t,Boolean(terms)) : archiveScope(t,exact ? null : source_id);
   // Exclude before the 512-candidate cutoff. Filtering returned hits can
   // leave the entire shortlist occupied by one already explored episode.
   const excluded=options.exclude_episode_ids;

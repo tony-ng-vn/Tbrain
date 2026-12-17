@@ -80,3 +80,52 @@ test("the optional exact index preserves matches crossing the trigram prefix",as
   }
   await assert.rejects(readEvidence(client,"brain_dev",{id:"bad-id"}));
 });
+
+test("the optional keyword index preserves winners beyond the ID cutoff and falls back on short pages",async t=>{
+  const {client,url}=await isolatedDatabase(t);
+  const install=schema=>execFileSync(process.execPath,["scripts/keyword-search-migrate.mjs"],{
+    env:{...process.env,DATABASE_URL:url,BRAIN_SCHEMA:schema},encoding:"utf8",stdio:"pipe",
+  });
+  const source=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  // 520 low IDs tie for one occurrence. A repeated match must still win
+  // even with the greatest ID, and a shorter prefix must not hide later IDs.
+  await client.query(`with docs as (
+    insert into brain_dev.episodes(id,source_id,raw)
+    select md5('episode'||i)::uuid,$1,i::text from generate_series(1,550) i returning id,raw::int i
+  )
+  insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
+    select ((case when i<=520 then '0' else 'f' end)||lpad(i::text,31,'0'))::uuid,id,
+      case when i=550 then 'quartz quartz quartz garnet'
+           when i<=510 or i>520 then 'quartz garnet' else 'quartz' end,
+      'tony',0,30 from docs`,[source]);
+  const queries=[];
+  for (const mode of ["literal","messages","episodes"]) {
+    for (const query of ["quartz","garnet","a quartz","quartz garnet","missing"]) {
+      queries.push({query,mode,limit:5},{query,mode,limit:5,offset:510});
+    }
+  }
+  const read=async()=>{
+    const pages=[];
+    for (const q of queries) pages.push(await searchArchive(client,"brain_dev",q));
+    return pages;
+  };
+  const before=await read();
+  const winner=before[0].hits[0];
+  assert.equal(winner.text,"quartz quartz quartz garnet");
+  assert.throws(()=>install("public"),e=>/requires --authorize-production/.test(e.stderr));
+  for (let i=0;i<2;i++) assert.equal(JSON.parse(install("brain_dev")).state,"migrated");
+  assert.equal((await client.query("select to_regclass('brain_dev.evidence_keyword_fts_idx') is not null ok")).rows[0].ok,true);
+  assert.deepEqual(await read(),before);
+  await client.query("update brain_dev.evidence set sender_deleted_at=now() where id=$1",[winner.id]);
+  const after=await read();
+  assert.ok(after.every(page=>page.hits.every(h=>h.id!==winner.id)));
+  assert.equal(after[3].hits.length,5);
+  assert.ok(after[3].hits.every(h=>h.id.startsWith("f")));
+  // A new high-ID passage repeats a stem with different surface forms.
+  await client.query(`insert into brain_dev.evidence(id,episode_id,quote,speaker,start_offset,end_offset)
+    values('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'garnet garnets','tony',32,46)`,[winner.episode_id]);
+  const updated=await searchArchive(client,"brain_dev",{query:"garnets",limit:2});
+  assert.equal(updated.hits[0].text,"garnet garnets");
+  assert.equal(updated.next_offset,2);
+});

@@ -510,6 +510,29 @@ For IDs such as `Build012345`, an unfiltered search can use a shorter index look
 The complete ID still has to match, including case and leading zeros.
 A rare query can require a large scan on an unindexed installation.
 
+### Optional index for frequent single words
+
+For large archives where agents often search a single broad keyword, the optional keyword index can reduce the number of passages PostgreSQL must read.
+It applies to unfiltered literal, message and episode searches.
+Exact substring, multi-term and scoped searches keep their existing paths.
+The reader still verifies visibility, orders candidates and opens citations from the original evidence.
+When the reduced set cannot establish the same page, it runs the full search.
+No client setting is needed.
+
+Measure the [storage and query tradeoffs](../experiments/memory-bench/keyword.md) on a disposable copy first.
+Skip the index when most queries are selective, or when many passages repeat words and the extra disk and write cost outweigh the benefit.
+The build blocks writes while it holds its table lock.
+It waits up to five seconds to acquire the lock.
+Use the full repository with both database URLs pointing at a disposable local database for rehearsal.
+
+```sh
+BRAIN_SCHEMA=brain_dev npm run search:keyword-index
+```
+
+Only an authorized operator should run `BRAIN_SCHEMA=public npm run search:keyword-index -- --authorize-production` during a maintenance window.
+It rehearses the addition in `brain_dev` first.
+Skipping the migration leaves the full index in use.
+
 ### Optional index for searches restricted to the user
 
 For large archives with a minority of user messages, a partial PostgreSQL full-text index can reduce the work of broad searches with `role: "user"`.
