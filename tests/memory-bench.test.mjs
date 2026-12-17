@@ -880,3 +880,39 @@ test("personal counts preserve evidence and expose remaining five-result limits"
   assert.throws(()=>compareAsides(changes,[]));
   assert.throws(()=>compareAsides([{...changes[0],cap:11}]));
 });
+
+test("quantity swaps stay within fifty, keep the first hit and respect conversation constraints",async()=>{
+  const {swapQuantities}=await import("../experiments/memory-bench/compare-quantities.mjs");
+  const before=Array.from({length:51},(_,i)=>[i,1]);
+  before[49]=[1,0];
+  before[6]=[1,2];
+  before[7]=[2,3];
+  const swap=(kind,swaps)=>swapQuantities(before,{kind,swaps});
+  assert.deepEqual(swap("amount",[[1,49],[2,7]]),before.with(1,before[49]).with(49,before[1]).with(2,before[7]).with(7,before[2]));
+  assert.deepEqual(swap("age",[[3,49]]),before.with(3,before[49]).with(49,before[3]));
+  for (const bad of [[],[[0,5]],[[3,50]],[[4,4]],[[3,7],[4,7]],[[3,6],[4,49]],[[3,7],[3,9]],[[3,6.5]]]) {
+    assert.throws(()=>swap("age",bad));
+  }
+  assert.throws(()=>swap("amount",[[2,49]]));
+  assert.throws(()=>swap("age",[[1,49]]));
+  assert.throws(()=>swap("other",[[3,7]]));
+  before[1]=[1,0];
+  assert.throws(()=>swap("amount",[[1,6]]));
+});
+
+test("fifty-citation quantities check every cutoff and both indexing budgets",async()=>{
+  const {compareQuantities}=await import("../experiments/memory-bench/compare-quantities.mjs");
+  const changes=load("quantities");
+  const results=compareQuantities(changes);
+  assert.deepEqual(results.map(r=>r.cap),[5,12]);
+  for (const {cap,scores,details,coverage} of results) {
+    const totals=scores.filter(r=>r.group==="overall");
+    assert.deepEqual(totals.filter(r=>r.k===5).map(r=>[r.n,r.before,r.after,r.gains,r.losses]),
+      [[470,386,387,1,0],[470,388,cap===5?392:394,cap===5?4:6,0]]);
+    assert.ok(totals.filter(r=>r.k===1 || r.k===50).every(r=>r.gains+r.losses===0 && r.anyBefore===r.anyAfter));
+    assert.ok(details.every(r=>r.worseCutoffs===0 && r.supportingOut===0));
+    assert.ok(coverage.every(r=>r.ndcgAfter>=r.ndcgBefore));
+  }
+  assert.throws(()=>compareQuantities(changes,[]));
+  assert.throws(()=>compareQuantities([{...changes[0],cap:7}]));
+});

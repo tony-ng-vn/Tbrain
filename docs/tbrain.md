@@ -457,7 +457,7 @@ See the [count comparison](../experiments/memory-bench/asides.md) for the measur
 When a question compares the order of two events, such as "Which came first, the repair or the trip?", the reader can favor a user message mentioning a duration.
 A duration may describe a plan or an unrelated activity and does not establish when an event happened.
 See the [event comparison results](../experiments/memory-bench/durations.md) for coverage and the limits of reordering.
-For counts and event comparisons, the reader can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
+The count and event comparison steps can replace the fourth and fifth citations from within the first ten only if all conversations represented in the original top five remain.
 It skips both preferences for recognized questions about advice or a shared discussion.
 The [single-citation comparison](../experiments/memory-bench/sessions.md) reports conversation and message coverage separately.
 Messages without an embedding can still match by keyword and receive a model score.
@@ -471,6 +471,15 @@ These cues can surface an old or unrelated remark and displace a conversation fr
 They do not establish a current preference.
 Even a short first page can read forty eligible messages, with at most twenty scored by the model.
 See the [recommendation comparison](../experiments/memory-bench/preferences.md) for the effect on early results and search time.
+
+Personal age questions and spending comparisons have a separate final step with local hybrid reranking and a cap above one.
+This step takes precedence over recommendation matching.
+It considers up to fifty eligible citations even on short pages and keeps the first result.
+An explicit age such as "I turned 30" can enter the fourth or fifth slot from another conversation.
+For spending comparisons, a user message with a currency figure can replace a follow-up from the same conversation in slots two through five.
+An opening with a price takes priority over a later price, so a correction may move down.
+The reader does not infer who an age refers to or whether a quoted price was paid.
+See the [age and spending comparison](../experiments/memory-bench/quantities.md) for results and timing.
 
 With local hybrid reranking and a cap above five, a personal count or timeline question or one containing "did I" or "did we" also favors user reports after position forty.
 An opening user message gets the strongest speaker preference.
