@@ -8,6 +8,8 @@ This raised micro precision from 11.45% to 39.15% but deferred required evidence
 Continuing to ten recovered every deferred message in these replays.
 Use ordinary pages when you need the history behind a decision.
 
+See [updates across conversations](brief-updates.md) for the next release and the fifth persona.
+
 ## What changed at the same depth
 
 The first hit counts any supporting message in position one.
@@ -94,6 +96,7 @@ node experiments/memory-bench/compare-brief.mjs
 node --test tests/memory-bench.test.mjs
 ```
 
+To reproduce this ranking, use commit `d474aaa`.
 For live runs follow the [loopback database setup](README.md#how-to-run-it) and [download block](convomem.md#reproduction) using the current manifest.
 Stop before the historical replay loop and put the pinned LongMemEval input at `$dir/s.json`.
 We reused cached document vectors from the same q8 batches.

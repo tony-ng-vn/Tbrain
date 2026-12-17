@@ -1041,3 +1041,29 @@ test("brief passage results separate short page precision from coverage at the s
   assert.throws(()=>compareBrief(updates.slice(1)));
   assert.throws(()=>compareBrief(updates,[[]]));
 });
+
+test("brief updates distinguish changing facts from losses on single-message questions",async()=>{
+  const {compareUpdates}=await import("../experiments/memory-bench/compare-brief-updates.mjs");
+  const updates=load("brief-updates");
+  const samples=compareUpdates(updates);
+  assert.deepEqual(samples.map(r=>r.n),[387,378,414,390,395]);
+  assert.deepEqual(samples[0].targets.map(t=>t.results.filter(x=>x.met).length),[49,52,42,43]);
+  const count=(r,key)=>r.counts.find(c=>c.key===key && c.k===10);
+  assert.deepEqual(samples.map(r=>{
+    const first=count(r,"brief");
+    const full=count(r,"continued");
+    assert.equal(full.gains+full.losses,0);
+    assert.ok(first.precisionMicro>count(r,"prior").precisionMicro);
+    return [first.hits,first.complete,first.gains,first.losses,first.returned];
+  }),[[387,386,7,0,716],[370,368,8,5,797],[401,399,8,9,800],[374,370,6,6,794],[384,377,7,5,737]]);
+  assert.equal(samples[4].unique.n,394);
+  assert.equal(count(samples[4].unique,"brief").losses,4);
+  const changes=samples.map(r=>r.categories.find(c=>c.category==="changing"));
+  assert.deepEqual(["gains","losses"].map(k=>changes.reduce((n,c)=>n+c[k],0)),[32,3]);
+  assert.equal(samples.reduce((n,s)=>n+s.floor.returned,0),4978);
+  const [sample,index,n,ids]=updates[0];
+  assert.throws(()=>compareUpdates(updates.with(0,[sample,index,n,ids.with(1,ids[0])])));
+  assert.throws(()=>compareUpdates(updates.with(0,[sample,index,0,ids])));
+  assert.throws(()=>compareUpdates(updates.slice(1)));
+  assert.throws(()=>compareUpdates(updates,[[]]));
+});
