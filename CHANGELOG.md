@@ -4,6 +4,14 @@ Changes to Fuzzy Brain.
 
 ---
 
+## v0.69.1
+
+2026-12-16
+
+**API**
+
+- Authorize read-only ChatGPT connections through owner consent, single-use PKCE codes and rotating refresh tokens.
+
 ## v0.69.0
 
 2026-12-16

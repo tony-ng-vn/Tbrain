@@ -57,3 +57,41 @@ test("remote MCP checks the hashed key before discovery and isolates capture gra
     assert.ok(!tools.includes("remember") && !tools.includes("mark_complete"));
   }
 });
+
+test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse, and rotates refresh tokens", async t => {
+  const { callback, registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
+  const { randomToken } = await import("../lib/cloud-mcp.mjs");
+  const { createHash } = await import("node:crypto");
+  const { createTbrainTestDatabase } = await import("./helpers/tbrain-database.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const { client,close } = await createTbrainTestDatabase();
+  t.after(close);
+  const sql = await readFile("scripts/cloud-access.sql","utf8");
+  await client.query(sql.split("grant usage")[0]+"commit;");
+  const verifier = randomToken();
+  const origin = env.TBRAIN_ORIGIN;
+  const registrationResult = await registration({redirect_uris:[callback]}).json();
+  const p = new URLSearchParams({client_id:registrationResult.client_id,redirect_uri:callback,resource:origin+"/api/mcp",
+    response_type:"code",state:"test",code_challenge_method:"S256",code_challenge:createHash("sha256").update(verifier).digest("base64url")});
+  assert.ok(validRequest(p,origin));
+  assert.ok(!validRequest(p,"https://other.example"));
+  assert.equal(registration({redirect_uris:[callback+"/extra"]}).status,400);
+  const redirect = new URL((await approve(client,p,origin)).headers.get("location"));
+  assert.equal(redirect.searchParams.get("iss"),origin);
+  p.set("code",redirect.searchParams.get("code"));
+  p.set("grant_type","authorization_code");
+  p.set("code_verifier",randomToken());
+  assert.equal((await exchange(client,p,origin)).status,400);
+  p.set("code_verifier",verifier);
+  const tokens = await (await exchange(client,p,origin)).json();
+  assert.ok(tokens.access_token);
+  assert.equal((await exchange(client,p,origin)).status,400);
+  p.set("grant_type","refresh_token");
+  p.set("refresh_token",tokens.refresh_token);
+  const next = await (await exchange(client,p,origin)).json();
+  assert.ok(next.access_token && next.access_token !== tokens.access_token);
+  assert.equal((await exchange(client,p,origin)).status,400);
+  await client.query("update tbrain_access.grants set revoked=true");
+  p.set("refresh_token",next.refresh_token);
+  assert.equal((await exchange(client,p,origin)).status,400);
+});
