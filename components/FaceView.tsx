@@ -124,8 +124,8 @@ export default function FaceView({
     return index;
   }, [sorted, litIndices]);
   const edgeLines = useMemo(
-    () => (lit ? projectEdges(litById, lit.positions, edges) : null),
-    [lit, litById, edges],
+    () => projectEdges(litById, edges),
+    [litById, edges],
   );
 
   const haloPosition = useMemo(() => {
@@ -157,7 +157,7 @@ export default function FaceView({
           />
           <CameraDirector snapSignal={snapSignal} reducedMotion={reducedMotion} />
           <PointCloud
-            key={`lit-${lit.positions.length}`}
+            key={`lit-${lit.positions.count}`}
             positions={lit.positions}
             colors={lit.colors}
             baseSize={asset.settings.pointSize}
@@ -178,7 +178,7 @@ export default function FaceView({
             }}
           />
           <PointCloud
-            key={`ghost-${ghost.positions.length}`}
+            key={`ghost-${ghost.positions.count}`}
             positions={ghost.positions}
             uniformColor={GHOST_COLOR}
             baseSize={asset.settings.pointSize}
@@ -186,8 +186,8 @@ export default function FaceView({
             targetOpacity={GHOST_OPACITY}
             fadeDelay={0}
           />
-          {edgeLines && edgeLines.length > 0 && (
-            <EdgeStrands key={`edges-${edgeLines.length}`} positions={edgeLines} />
+          {edgeLines.length > 0 && (
+            <EdgeStrands key={`edges-${edgeLines.length}`} positions={lit.positions} indices={edgeLines} />
           )}
           {haloPosition && (
             <SelectedHalo
@@ -344,7 +344,7 @@ function PointCloud({
   onPick,
   onHover,
 }: {
-  positions: Float32Array;
+  positions: THREE.BufferAttribute;
   colors?: Float32Array;
   uniformColor?: number;
   targetOpacity: number;
@@ -394,8 +394,7 @@ function PointCloud({
       }
       onPointerOut={onHover ? () => onHover(null, 0, 0) : undefined}
     >
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      <bufferGeometry attributes-position={positions}>
         {colors && <bufferAttribute attach="attributes-color" args={[colors, 3]} />}
       </bufferGeometry>
       <pointsMaterial
@@ -416,7 +415,10 @@ function PointCloud({
 }
 
 // Strands fade in last: constellation base, then thoughts, then their whys.
-function EdgeStrands({ positions }: { positions: Float32Array }) {
+function EdgeStrands({ positions, indices }: {
+  positions: THREE.BufferAttribute;
+  indices: Uint16Array | Uint32Array;
+}) {
   const materialRef = useRef<THREE.LineBasicMaterial>(null);
   const fadeStart = useRef<number | null>(null);
   const fadeDone = useRef(false);
@@ -430,8 +432,8 @@ function EdgeStrands({ positions }: { positions: Float32Array }) {
   });
   return (
     <lineSegments>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      <bufferGeometry attributes-position={positions}>
+        <bufferAttribute attach="index" args={[indices, 1]} />
       </bufferGeometry>
       <lineBasicMaterial
         ref={materialRef}
@@ -505,7 +507,7 @@ function buildAttributes(asset: FaceAsset, indices: readonly number[], withColor
       colors[i * 3 + 2] = grade(b, contrast, brightness);
     }
   }
-  return { positions, colors };
+  return { positions: new THREE.BufferAttribute(positions, 3), colors };
 }
 
 function parseRgb(rgb: string): [number, number, number] {

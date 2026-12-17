@@ -59,25 +59,26 @@ export function litPointIndices(order: readonly number[], nodeCount: number): nu
   return order.slice(0, Math.min(nodeCount, order.length));
 }
 
-// Read the exact vertex positions already sent to the point cloud.
+// Index the lit point buffer. WebGL reserves 0xffff for primitive restart.
+// litById always numbers the visible points densely, starting at zero.
 export function projectEdges(
   index: ReadonlyMap<string, number>,
-  positions: Float32Array,
   edges: readonly {source: string | {id: string}; target: string | {id: string}}[],
 ) {
-  let lines = new Float32Array(6 * Math.min(index.size, edges.length));
+  const Indices = index.size <= 65535 ? Uint16Array : Uint32Array;
+  let lines = new Indices(2 * Math.min(index.size * 4, edges.length));
   let cursor = 0;
   for (const {source, target} of edges) {
     const a = index.get(typeof source === "string" ? source : source.id);
     const b = index.get(typeof target === "string" ? target : target.id);
     if (a === undefined || b === undefined) continue;
     if (cursor === lines.length) {
-      const larger = new Float32Array(Math.min(lines.length * 2, edges.length * 6));
+      const larger = new Indices(Math.min(lines.length * 2, edges.length * 2));
       larger.set(lines);
       lines = larger;
     }
-    for (let i = 0; i < 3; i++) lines[cursor++] = positions[3 * a + i];
-    for (let i = 0; i < 3; i++) lines[cursor++] = positions[3 * b + i];
+    lines[cursor++] = a;
+    lines[cursor++] = b;
   }
   return lines.subarray(0, cursor);
 }

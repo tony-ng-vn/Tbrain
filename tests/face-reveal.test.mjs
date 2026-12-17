@@ -89,12 +89,15 @@ test("node-to-point mapping stays stable when a newer node is appended", () => {
 
 test("edge lines reuse lit coordinates, preserve input order and skip unlit endpoints", async () => {
   const { projectEdges } = await import("../lib/face-reveal.ts");
-  const lines = projectEdges(new Map([["a",0],["b",1]]),new Float32Array([1,2,3,4,5,6]),[
+  const lines = projectEdges(new Map([["a",0],["b",1]]),[
     {source:"a",target:"unlit"},
     {source:{id:"b"},target:"a"},
     {source:"a",target:"a"},
   ]);
-  assert.deepEqual([...lines],[4,5,6,1,2,3,1,2,3,1,2,3]);
+  assert.deepEqual(lines, new Uint16Array([1,0,0,0]));
+  // The largest 16-bit value is reserved for primitive restart in WebGL 2.
+  const dense = new Map(Array.from({length: 65536}, (_, i) => [String(i), i]));
+  assert.deepEqual(projectEdges(dense, [{source:"65535",target:"0"}]), new Uint32Array([65535,0]));
 });
 
 test("a reduced-motion reveal requests frames through its delay and fade, then stops", async () => {
