@@ -121,6 +121,21 @@ test("both sources check existing files without rescanning unrelated checkpoints
   }
 });
 
+test("large scans still request only candidate checkpoints regardless of the attempt limit", async t => {
+  const ids = Array.from({ length: 513 }, (_, i) => "session-" + i);
+  const { run } = captureFixture(t, ids);
+  const counts = await run({
+    loadSessionState(_kind, _label, keys) {
+      assert.equal(keys?.length, ids.length);
+      assert.deepEqual(new Set(keys), new Set(ids));
+      return { source: { id: "synthetic" }, checkpoints: [] };
+    },
+    submitChunk: chunk => chunk.map(() => ({ evidence_count: 1 })),
+  }, { sessionLimit: 1 });
+  assert.equal(counts.ingested, 1);
+  assert.equal(counts.deferred, ids.length - 1);
+});
+
 test("only a current parser checkpoint can skip an unchanged file", () => {
   const checkpoint = { session_key: SESSION_A, parser_version: 2, file_mtime_ms: 1234, file_size: 500 };
   assert.equal(sessionFileIsUnchanged([checkpoint], SESSION_A, 1234, 500), true);

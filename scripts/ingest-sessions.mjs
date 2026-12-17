@@ -272,9 +272,9 @@ async function processSessions(provider, cfg, settledBefore, deps) {
   const parse = codex ? parseCodexSessionTurns : parseClaudeSessionTurns;
   const load = deps.loadSessionState ?? loadSessionState;
   const candidates = codex ? gatherCodexCandidates(cfg) : gatherCandidates(cfg);
-  // Bound the key array on large archives. An attempt limit does not bound
-  // how many unchanged files we may need to scan to find work.
-  const keys = candidates.size <= 512 ? [...candidates.keys()] : null;
+  // Pass one array parameter so PostgreSQL can choose the plan for this set.
+  // The attempt limit does not bound how many unchanged files we may scan.
+  const keys = [...candidates.keys()];
   const { source, checkpoints } = codex
     ? await load("codex_session", cfg.codexSourceLabel, keys)
     : await load(cfg.sourceKind, cfg.sourceLabel, keys);
