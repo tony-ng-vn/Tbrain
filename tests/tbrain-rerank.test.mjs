@@ -323,3 +323,40 @@ test("short recommendation lists use the earliest remaining citation when only o
   const ranked=await rerankArchive(rows,"Would you recommend hikes for me?","personal",async(_,texts)=>texts.map(()=>0),2);
   assert.deepEqual(ranked,[...rows.slice(0,4),rows[6],...rows.slice(4,6)]);
 });
+
+test("personal counts can trade a duplicate for an opening aside with an event clue",async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    episode_id:i===3 ? 2 : i,quote:"Can you help me plan?",speaker:"user",message:{role:"user"},
+  }));
+  rows[5].quote="By the way, I bought boots";
+  rows[6]={...rows[6],is_opening:true,quote:"By the way, I need help"};
+  rows[7]={...rows[7],is_opening:true,quote:"Speaking of shoes, we bought boots",message:{role:"assistant"}};
+  rows[8]={...rows[8],is_opening:true,episode_id:0,quote:"Incidentally, I got sandals"};
+  rows[9]={...rows[9],is_opening:true,quote:"Speaking of shoes, I bought sandals"};
+  rows[10]={...rows[10],is_opening:true,quote:"By the way, we bought sneakers"};
+  const score=async(_,texts)=>texts.map((_,i)=>-12*i);
+  const rank=(list,query="How many shoes did I buy?",intent="personal",cap=5)=>rerankArchive(list,query,intent,score,cap);
+  const expected=[...rows.slice(0,3),rows[4],rows[9],rows[3],...rows.slice(5,9),...rows.slice(10)];
+  assert.deepEqual(await rank(rows),expected);
+  assert.deepEqual(await rank(rows,"What was my total?","personal",12),expected);
+  for (const change of [{episode_id:3},{quote:"It was 7 pairs"},{quote:"We recently bought a pair"},{quote:"I've already paid"}]) {
+    const protectedRows=rows.with(3,{...rows[3],...change});
+    assert.deepEqual(await rank(protectedRows),protectedRows);
+  }
+  for (const change of [{quote:"x".repeat(700)+" By the way, yesterday"},{message:null},{is_opening:false}]) {
+    const skipped=rows.with(9,{...rows[9],...change});
+    assert.deepEqual(await rank(skipped),skipped);
+  }
+  assert.deepEqual(await rank(rows,"How many shoes?", "neutral"),rows);
+  assert.deepEqual(await rank(rows,"When did I buy my shoes?"),rows);
+  assert.deepEqual(await rank(rows,"How many shoes did I buy?","personal",1),rows);
+});
+
+test("count asides add at most one citation from each new conversation",async()=>{
+  const rows=[0,1,2,0,1,5,5,7].map((episode_id,i)=>({
+    episode_id,kind:"codex_session",speaker:"tony",is_opening:i>=5,
+    quote:i<5 ? "Another follow-up" : "By the way, I have 3 pairs",
+  }));
+  const ranked=await rerankArchive(rows,"How many pairs do I have?","personal",async(_,texts)=>texts.map((_,i)=>-12*i),5);
+  assert.deepEqual(ranked,[0,1,2,5,7,3,4,6].map(i=>rows[i]));
+});

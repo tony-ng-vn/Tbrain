@@ -4,6 +4,23 @@ Changes to Tbrain.
 
 ---
 
+## v0.100.0
+
+2026-12-17
+
+**API**
+
+- Surface user openings that mention an event in passing when personal counts return repeated citations from one conversation.
+- Keep the first three citations and every conversation in the first five without extra model calls or database reads.
+
+**Tools**
+
+- Check changes to conversation coverage and exact supporting messages across both indexing budgets and citation caps.
+
+**Docs**
+
+- Explain the limits of recognizing event reports and the measured effect on personal counts.
+
 ## v0.99.0
 
 2026-12-17

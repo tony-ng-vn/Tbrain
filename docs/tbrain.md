@@ -449,6 +449,11 @@ See the [opening message](../experiments/memory-bench/openings.md), [topic simil
 Use a higher per-conversation cap when you need several specific messages.
 With local hybrid reranking and a cap above one, "how many" or "total" can favor a user message that starts a conversation.
 This can help when follow-up questions repeat keywords from the original report, but it can also push a later correction lower.
+On a personal count, a second citation from the same conversation can give way to an opening user message from a different conversation.
+That message must signal a change of topic such as "by the way" and include a digit, a time clue or a first-person action report.
+The reader keeps repeated citations with a digit or a recognized action report in their first 700 characters.
+An aside can be unrelated and written numbers may go unrecognized.
+See the [count comparison](../experiments/memory-bench/asides.md) for the measured tradeoff.
 When a question compares the order of two events, such as "Which came first, the repair or the trip?", the reader can favor a user message mentioning a duration.
 A duration may describe a plan or an unrelated activity and does not establish when an event happened.
 See the [event comparison results](../experiments/memory-bench/durations.md) for coverage and the limits of reordering.
