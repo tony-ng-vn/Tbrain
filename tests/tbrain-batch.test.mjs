@@ -1870,3 +1870,45 @@ test("reranking brief passages isolates warm rankings and follows offsets withou
     await client.query("rollback");
   }
 });
+
+test("brief continuation restores deferred citations after a related turn moves up",async t=>{
+  const {db:{client},packet,options}=await setup(t,10);
+  for (const message of packet.messages) {
+    message.speaker="Lin";
+    message.role="user";
+  }
+  // Two messages from one conversation and eight with the same label
+  // elsewhere. Only message 3 should share the first result's preference.
+  const groups=[[0,3],[1,2,4,5,6,7,8,9]];
+  for (const [group,indices] of groups.entries()) {
+    await importTransfer(client,"brain_dev",{...packet,source_key:"thread-"+group,
+      messages:indices.map(i=>packet.messages[i])},options);
+  }
+  const vector=[1,...Array(767).fill(0)];
+  await client.query("update brain_dev.evidence set embedding=$1",[JSON.stringify(vector)]);
+  const cache=new Map();
+  let calls=0;
+  const scorePassages=async(_,texts)=>{
+    calls++;
+    return texts.map(text=>[6,5.9,5,4.6,-5,-6,-7,-8,-9,-10][packet.messages.findIndex(m=>m.text===text)]);
+  };
+  const load=(opts={},saved=cache)=>searchArchive(client,"brain_dev",{
+    mode:"passages",query:"What did Lin say about the synthetic archive message?",
+    source_id:packet.source_id,brief:true,rerank:true,limit:10,...opts,
+  },{embedQuery:async()=>vector,cache:saved,scorePassages});
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    const first=await load();
+    assert.equal(first.next_offset,4);
+    assert.deepEqual(await load(),first);
+    const next=await load({offset:first.next_offset,limit:6});
+    assert.equal(calls,1);
+    assert.equal(next.next_offset,null);
+    assert.deepEqual(next,await load({offset:4,limit:6},null));
+    assert.deepEqual([...first.hits,...next.hits].map(h=>h.text),
+      [0,1,3,2,4,5,6,7,8,9].map(i=>packet.messages[i].text));
+    assert.equal((await load({rerank:false})).hits.length,10);
+  } finally {
+    await client.query("rollback");
+  }
+});
