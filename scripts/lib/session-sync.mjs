@@ -10,6 +10,13 @@ const inputSchema = z.object({
   source_id: z.uuid().transform(value => value.toLowerCase()), source_locator: words.max(500), raw: words,
   file_mtime_ms: z.number().finite().nonnegative(), file_size: z.number().int().nonnegative(),
   thread_context: z.string().default(""),
+  file_ctime_ms: z.number().finite().optional(),
+  prefix: z.object({
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    bytes: z.number().int().positive(),
+    pendingTools: z.number().int().nonnegative(),
+  }).optional(),
+  resume_from: z.uuid().optional(),
   evidence: z.array(z.object({
     quote: words, speaker: z.enum(["tony", "assistant"]),
     start_offset: z.number().int().nonnegative(), end_offset: z.number().int().positive(),
@@ -35,7 +42,8 @@ export async function listSessionCheckpoints(client, schema, sourceId, keys = nu
   if (keys) params.push(keys);
   const t = tables(schema);
   return (await client.query(`select distinct on (session_key) session_key, parser_version, file_mtime_ms,
-      file_size::float8 as file_size, checked_at from ${t.checkpoints}
+      file_size::float8 as file_size, checked_at, id as checkpoint_id,
+      result->'prefix' as prefix, result->'file_ctime_ms' as file_ctime_ms from ${t.checkpoints}
       where source_id=$1 and parser_version=$2 ${keys ? "and session_key = any($3::text[])" : ""}
       order by session_key, checked_at desc, id desc`,
   params)).rows;
@@ -43,6 +51,7 @@ export async function listSessionCheckpoints(client, schema, sourceId, keys = nu
 
 export async function syncSession(client, schema, input) {
   const parsed = inputSchema.parse(input);
+  if (parsed.prefix?.bytes > parsed.file_size || (parsed.resume_from && !parsed.prefix)) throw failure("invalid");
   let previousEnd = 0;
   const turns = parsed.evidence.map(span => {
     if (span.start_offset < previousEnd || span.end_offset <= span.start_offset || parsed.raw.slice(span.start_offset, span.end_offset) !== span.quote) {
@@ -53,7 +62,9 @@ export async function syncSession(client, schema, input) {
       ts: instant(span.occurred_at), omittedBefore: span.omitted_before };
   });
   const fingerprint = digest({ source: parsed.source_id, session: parsed.source_locator,
-    fileTime: parsed.file_mtime_ms, fileSize: parsed.file_size, turns });
+    fileTime: parsed.file_mtime_ms, fileSize: parsed.file_size, turns,
+    ...(parsed.prefix && { prefix: parsed.prefix, base: parsed.resume_from ?? null }),
+    ...(parsed.file_ctime_ms != null && { changed: parsed.file_ctime_ms }) });
   const t = tables(schema);
   await client.query("begin");
   try {
@@ -62,6 +73,8 @@ export async function syncSession(client, schema, input) {
     const source = (await client.query(`select kind,exclusions from ${t.sources} where id=$1 for share`, [parsed.source_id])).rows[0];
     if (!source) throw failure("not_found");
     if (!["claude_code_session", "codex_session"].includes(source.kind)) throw failure("invalid");
+    // A new rule might match only the omitted prefix. Require a full replay.
+    if (parsed.resume_from && source.exclusions.length) throw failure("conflict");
     const fullText = source.exclusions.length ? parsed.raw.toLowerCase() : "";
     if (source.exclusions.some(exclusion => (exclusion.kind === "thread" ? parsed.thread_context.toLowerCase() : fullText)
       .includes(String(exclusion.value).toLowerCase()))) throw failure("excluded");
@@ -74,10 +87,24 @@ export async function syncSession(client, schema, input) {
     }
 
     // PostgreSQL ^@ matches literal prefixes and can use the locator index.
-    const stored = await client.query(`select v.speaker,v.quote,v.occurred_at from ${t.evidence} v
-      join ${t.episodes} e on e.id=v.episode_id where e.source_id=$1 and
+    const history = `from ${t.evidence} v join ${t.episodes} e on e.id=v.episode_id where e.source_id=$1 and
       (e.source_locator=$2 or e.source_locator ^@ ($2||':turns:')
-        or e.source_locator ^@ ($2||':sync:'))`, [parsed.source_id, parsed.source_locator]);
+        or e.source_locator ^@ ($2||':sync:'))`;
+    const keys = [parsed.source_id, parsed.source_locator];
+    let priorCount = 0;
+    if (parsed.resume_from) {
+      // Only a fully reconciled prefix can be extended. Check for a second
+      // writer or a late legacy import without fetching historical quotes.
+      const { rows: [latest] } = await client.query(`select id,result->'prefix' as prefix,
+          (select count(*)::int ${history}) as n from ${t.checkpoints}
+        where source_id=$1 and session_key=$2 and parser_version=$3
+        order by checked_at desc,id desc limit 1`, [...keys, SESSION_PARSER_VERSION]);
+      if (latest?.id !== parsed.resume_from || latest.prefix?.count !== latest.n
+        || latest.prefix.bytes >= parsed.prefix.bytes) throw failure("conflict");
+      priorCount = latest.n;
+    }
+    const stored = parsed.resume_from ? { rows: [] }
+      : await client.query(`select v.speaker,v.quote,v.occurred_at ${history}`, keys);
     const available = new Map();
     for (const row of stored.rows) {
       const identity = key(row.speaker, row.quote, row.occurred_at);
@@ -106,9 +133,15 @@ export async function syncSession(client, schema, input) {
     const result = { state: "committed", checkpoint_id: id, id: episode?.id ?? null,
       source_locator: parsed.source_locator, evidence_count: unseen.length,
       seen_count: turns.length - unseen.length, parser_version: SESSION_PARSER_VERSION, replayed: false };
+    if (parsed.file_ctime_ms != null) result.file_ctime_ms = parsed.file_ctime_ms;
+    // Unconsumed occurrences might recur in a later append after a rewrite.
+    // Keep doing full reconciliation until this prefix accounts for all of them.
+    if (parsed.prefix && !source.exclusions.length && ![...available.values()].some(Boolean)) {
+      result.prefix = { ...parsed.prefix, count: priorCount + turns.length };
+    }
     await client.query(`insert into ${t.checkpoints}
-      (id,source_id,session_key,parser_version,file_mtime_ms,file_size,input_digest,result)
-      values($1,$2,$3,$4,$5,$6,$7,$8)`,
+      (id,source_id,session_key,parser_version,file_mtime_ms,file_size,input_digest,result,checked_at)
+      values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp())`,
     [id, parsed.source_id, parsed.source_locator, SESSION_PARSER_VERSION, parsed.file_mtime_ms, parsed.file_size, fingerprint, JSON.stringify(result)]);
     await client.query("commit");
     return result;

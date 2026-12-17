@@ -13,6 +13,7 @@
 //      topic skip the whole episode -- zero rows, per ADR 0002),
 //   3. the sensitive-pattern scrub inside the controlled writer, before
 //      rendering stored spans so their offsets remain exact.
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
@@ -110,7 +111,7 @@ function gatherCandidates(cfg) {
         // live transcript's real last-write time, not an archive copy's.
         const existing = candidates.get(sessionId);
         if (!existing || st.size >= existing.size) {
-          candidates.set(sessionId, { file, slug, size: st.size, mtimeMs: st.mtimeMs });
+          candidates.set(sessionId, { file, slug, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
         }
       }
     }
@@ -141,7 +142,7 @@ function gatherCodexCandidates(cfg) {
         const sessionId = m ? m[1] : basename(name, ".jsonl");
         const existing = candidates.get(sessionId);
         if (!existing || st.size >= existing.size) {
-          candidates.set(sessionId, { file: path, slug: "codex", size: st.size, mtimeMs: st.mtimeMs });
+          candidates.set(sessionId, { file: path, slug: "codex", size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
         }
       }
     }
@@ -201,9 +202,10 @@ function prepareEpisode(source, exclusions, locator, parsed, threadHaystack, cou
   };
 }
 
-export function sessionFileIsUnchanged(checkpoints, sessionId, mtimeMs, size) {
+export function sessionFileIsUnchanged(checkpoints, sessionId, mtimeMs, size, ctimeMs) {
   return checkpoints.some(checkpoint => checkpoint.session_key === sessionId
     && checkpoint.parser_version === SESSION_PARSER_VERSION
+    && (checkpoint.file_ctime_ms == null || checkpoint.file_ctime_ms === ctimeMs)
     && checkpoint.file_mtime_ms === mtimeMs && checkpoint.file_size === size);
 }
 
@@ -232,7 +234,7 @@ export function logCaptureFailure(stage, error, count = 1) {
 
 // Reconcile a batch through one process and connection, with one transaction per session.
 // A failed reply leaves its checkpoint available to the identical retry.
-function flushChunk(buffer, submitChunk, counts) {
+function flushChunk(buffer, submitChunk, counts, retryFull) {
   if (buffer.length === 0) return;
   const chunk = buffer.splice(0, buffer.length);
   let results;
@@ -243,7 +245,14 @@ function flushChunk(buffer, submitChunk, counts) {
     logCaptureFailure("batch", err, chunk.length);
     return;
   }
-  for (const r of results) {
+  for (let [index, r] of results.entries()) {
+    const item = chunk[index];
+    if (r?.error === "conflict" && item?.resume_from) {
+      try {
+        const full = retryFull(item.source_locator);
+        if (full) [r] = submitChunk([full]);
+      } catch { r = { error: "unavailable" }; }
+    }
     if (r?.error === "excluded") {
       counts.excluded++;
     } else if (r && r.error) {
@@ -266,6 +275,47 @@ export function processCodexSessions(cfg, settledBefore, deps = {}) {
   return processSessions("codex", cfg, settledBefore, deps);
 }
 
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
+function parseCandidate(cand, parse, checkpoint, codex) {
+  const bytes = readFileSync(cand.file);
+  const after = statSync(cand.file);
+  if (bytes.length !== cand.size || after.mtimeMs !== cand.mtimeMs || after.ctimeMs !== cand.ctimeMs) {
+    throw new Error("Session changed while reading.");
+  }
+  const previous = checkpoint?.prefix;
+  let offset = 0, cwd = null;
+  if (previous && checkpoint.parser_version === SESSION_PARSER_VERSION
+    && previous.bytes > 0 && previous.bytes < bytes.length
+    && (bytes[previous.bytes - 1] === 10 || bytes[previous.bytes] === 10)
+    && sha256(bytes.subarray(0, previous.bytes)) === previous.digest) {
+    if (codex) {
+      // Recheck the original allowlist input locally. Never persist a cwd.
+      try {
+        const first = JSON.parse(bytes.toString("utf8", 0, bytes.indexOf(10)));
+        if (first.type === "session_meta" && typeof first.payload?.cwd === "string") cwd = first.payload.cwd;
+      } catch { /* Unknown header: parse the whole file. */ }
+    }
+    if (!codex || cwd !== null) offset = previous.bytes;
+  }
+  const state = offset ? { hadUser: true, pendingTools: previous.pendingTools } : {};
+  const parsed = parse(bytes.toString("utf8", offset), state);
+  if (!parsed) return {};
+  if (cwd !== null) parsed.cwd = cwd;
+  // A partial final JSON line must be presented to the parser again when
+  // the next write finishes it. A complete unterminated line needs a separator.
+  let end = bytes.length;
+  if (bytes.at(-1) !== 10) {
+    const tail = bytes.lastIndexOf(10) + 1;
+    try { JSON.parse(bytes.toString("utf8", tail)); }
+    catch { end = tail; }
+  }
+  return { parsed, progress: {
+    prefix: { bytes: end, digest: sha256(bytes.subarray(0, end)), pendingTools: state.pendingTools },
+    ...(offset && { resume_from: checkpoint.checkpoint_id }),
+  } };
+}
+
 async function processSessions(provider, cfg, settledBefore, deps) {
   const limit = validSessionLimit(cfg.sessionLimit ?? null);
   const codex = provider === "codex";
@@ -286,6 +336,28 @@ async function processSessions(provider, cfg, settledBefore, deps) {
   const buffer = [];
   let pendingBytes = 0;
 
+  function prepareCandidate(sessionId, cand, checkpoint) {
+    let candidate;
+    try { candidate = parseCandidate(cand, parse, checkpoint, codex); }
+    catch {
+      counts.unparseable++;
+      return null;
+    }
+    const { parsed, progress } = candidate;
+    if (!parsed) {
+      counts.noTonyTurns++;
+      return null;
+    }
+    if (codex && !admits(cfg.allowlist, parsed.cwd ?? "")) {
+      counts.allowlistSkipped++;
+      return null;
+    }
+    const context = codex ? parsed.cwd ?? "codex" : `${cand.slug} ${parsed.cwd ?? ""}`;
+    const payload = prepare(source, exclusions, sessionId, parsed, context, counts);
+    return payload && { ...payload, ...progress, file_mtime_ms: cand.mtimeMs, file_size: cand.size, file_ctime_ms: cand.ctimeMs };
+  }
+  const flush = () => flushChunk(buffer, submitChunk, counts, id => prepareCandidate(id, candidates.get(id)));
+
   const cursor = deps.cursor ?? progressCursor(cfg, source.id, limit);
   let lastScanned = null;
   for (const [sessionId, cand] of candidateQueue(candidates, cursor)) {
@@ -304,31 +376,13 @@ async function processSessions(provider, cfg, settledBefore, deps) {
       counts.allowlistSkipped++;
       continue;
     }
-    if (sessionFileIsUnchanged(existing.get(sessionId) ?? [], sessionId, cand.mtimeMs, cand.size)) {
+    if (sessionFileIsUnchanged(existing.get(sessionId) ?? [], sessionId, cand.mtimeMs, cand.size, cand.ctimeMs)) {
       counts.alreadyIngested++;
       continue;
     }
-    let parsed;
-    try {
-      parsed = parse(readFileSync(cand.file, "utf8"));
-    } catch {
-      counts.unparseable++;
-      continue;
-    }
-    if (!parsed) {
-      counts.noTonyTurns++;
-      continue;
-    }
-    if (codex && !admits(cfg.allowlist, parsed.cwd ?? "")) {
-      counts.allowlistSkipped++;
-      continue;
-    }
-    // A session's own preparation failing (e.g. a parser edge case) costs
-    // only that session, same as a submission failure below.
     let payload;
     try {
-      const context = codex ? parsed.cwd ?? "codex" : `${cand.slug} ${parsed.cwd ?? ""}`;
-      payload = prepare(source, exclusions, sessionId, parsed, context, counts);
+      payload = prepareCandidate(sessionId, cand, exclusions.length ? null : existing.get(sessionId)?.[0]);
     } catch (err) {
       counts.attempted++;
       counts.failed++;
@@ -337,15 +391,15 @@ async function processSessions(provider, cfg, settledBefore, deps) {
     }
     if (payload) {
       counts.attempted++;
-      buffer.push({ ...payload, file_mtime_ms: cand.mtimeMs, file_size: cand.size });
+      buffer.push(payload);
       pendingBytes += Buffer.byteLength(payload.raw, "utf8");
       if (buffer.length >= EPISODE_CHUNK_SIZE || pendingBytes >= CHUNK_MAX_RAW_BYTES) {
-        flushChunk(buffer, submitChunk, counts);
+        flush();
         pendingBytes = 0;
       }
     }
   }
-  flushChunk(buffer, submitChunk, counts); // the trailing partial chunk
+  flush(); // the trailing partial chunk
   if (lastScanned !== null) cursor?.write(lastScanned);
   return counts;
 }
