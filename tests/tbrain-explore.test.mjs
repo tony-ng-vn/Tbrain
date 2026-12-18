@@ -320,6 +320,11 @@ test("excluding a seen episode frees candidate slots before ranking and keeps in
   const find=input=>searchArchive(client,"brain_dev",input,{cache});
   const base={query:"agate",mode:"episodes",source_id};
   assert.deepEqual((await find(base)).hits.map(h=>h.episode_id),[seen]);
+  // Free two slots before the 512-candidate cutoff while retaining
+  // the leading conversation. Filtering the first page cannot do this.
+  const prior=await find({...base,mode:"messages",limit:3});
+  const remaining=await find({...base,exclude_evidence_ids:prior.hits.map(h=>h.id)});
+  assert.deepEqual(remaining.hits.map(h=>h.episode_id).sort(),[seen,a,b].sort());
   const next={...base,exclude_episode_ids:[seen],limit:1};
   const first=await find(next);
   assert.equal(first.next_offset,1);
@@ -640,4 +645,37 @@ test("browse previews count UTF-16 units and keep truncation at the exact bounda
   const hits=result.pages[0].matches.map(i=>result.passages[i]);
   assert.deepEqual(hits.map(h=>h.text),[texts[0],texts[0],"b".repeat(63),texts[3],texts[3]]);
   assert.deepEqual(hits.map(h=>h.text_truncated),[false,true,true,false,true]);
+});
+
+test("skip individual search hits while keeping the rest of each conversation readable",async t=>{
+  const {client,ids,explore}=await setup(t);
+  const {episode_id}=(await readEvidence(client,"brain_dev",{id:ids[0]})).evidence;
+  const exclude_evidence_ids=[ids[0].toUpperCase(),ids[0],ids[1],ids[3],ids[5],episode_id];
+  const searches=["exact","literal","messages","episodes","browse"].map(mode=>({
+    mode,episode_ids:[episode_id],exclude_evidence_ids,limit:1,...(mode==="browse"?{}:{query:"quartz"}),
+  }));
+  const page=await explore({searches,reads:[{id:ids[0]}],view:"cited",context:1});
+  for (const [i,p] of page.pages.entries()) {
+    assert.equal(p.matches.length,1);
+    assert.equal(page.passages[p.matches[0]].id,ids[2]);
+    assert.equal(p.next_offset,i===4?1:null);
+  }
+  assert.equal(page.passages[page.reads[0]].id,ids[0]);
+  const cache=new Map();
+  const find=options=>searchArchive(client,"brain_dev",options,{cache});
+  const second=await find({...searches[4],offset:1});
+  assert.deepEqual(second.hits.map(h=>h.id),[ids[4]]);
+  assert.equal(second.next_offset,null);
+  for (const mode of ["messages","episodes"]) {
+    // Identical UUID arrays in different filters must not share a cached page.
+    const input={mode,query:"quartz"};
+    const selected=await find({...input,episode_ids:exclude_evidence_ids});
+    assert.ok(selected.hits.length>0);
+    const next=await find({...input,exclude_evidence_ids});
+    assert.deepEqual(next.hits.map(h=>h.id),[ids[2]]);
+    assert.deepEqual((await find({...input,exclude_episode_ids:[episode_id],exclude_evidence_ids})).hits,[]);
+  }
+  for (const bad of [[],["wrong"],Array(41).fill(ids[0])]) {
+    await assert.rejects(explore({searches:[{...searches[4],exclude_evidence_ids:bad}]}),/invalid/);
+  }
 });

@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.149.0
+
+2026-12-17
+
+**Tools**
+
+- Skip up to 40 previously read passages when searching or browsing.
+  Other messages in the same conversations remain eligible.
+  Explicit reads and context still show the original turns.
+
 ## v0.148.2
 
 2026-12-17
