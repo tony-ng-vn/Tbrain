@@ -65,8 +65,22 @@ export async function fetchGraphDetail<K extends keyof Detail>(
 
 export type SavedNode = { node: BrainNode; edges: BrainEdge[] };
 
+export async function verifiedPost(url:string, init:RequestInit) {
+  const headers=new Headers(init.headers);
+  headers.set("X-Tbrain-Reference",new Date().toISOString());
+  const response=await fetch(url,{...init,headers});
+  if(response.status!==428) return response;
+  const {options}=await response.clone().json();
+  if(!options) return response;
+  const key=await navigator.credentials.get({
+    publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)
+  }) as PublicKeyCredential;
+  headers.set("X-Tbrain-Passkey",JSON.stringify({challenge:options.challenge,response:key.toJSON()}));
+  return fetch(url,{...init,headers});
+}
+
 export async function saveNode(input: unknown): Promise<SavedNode> {
-  const response = await fetch("/api/nodes", {
+  const response = await verifiedPost("/api/nodes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

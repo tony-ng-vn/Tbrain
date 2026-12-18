@@ -11,7 +11,7 @@ function listTools(key, origin) {
   });
 }
 
-test("remote MCP checks the hashed key before discovery and isolates capture grants", async () => {
+test("remote MCP checks the hashed key before discovery and blocks hosted capture even for legacy grants", async () => {
   const {remoteMcp, digest} = await import("../lib/cloud-mcp.mjs");
   const token = "a".repeat(43);
   let capture = false;
@@ -22,7 +22,7 @@ test("remote MCP checks the hashed key before discovery and isolates capture gra
   for (capture of [false,true]) {
     const tools = (await (await invoke(token)).json()).result.tools.map(tool=>tool.name);
     assert.ok(tools.includes("recall") && tools.includes("search_archive") && tools.includes("explore_archive"));
-    assert.equal(tools.includes("archive_day"),capture);
+    assert.equal(tools.includes("archive_day"),false);
     assert.ok(!tools.includes("remember") && !tools.includes("mark_complete"));
   }
 });
@@ -162,33 +162,75 @@ test("owner review binds action, grant, session, content and expiry with idempot
   for(const session of [cookie,other]) await client.query("insert into tbrain_access.sessions values($1,'infinity')",[digest(session.split("=")[1])]);
   const headers={cookie,origin:env.TBRAIN_ORIGIN};
   const send=(url,body,h=headers)=>review(new Request(url,{method:body?"POST":"GET",body,headers:h}),pool,{...env,BRAIN_SCHEMA:"brain_dev"});
+  const {generateKeyPairSync,createHash,sign,randomBytes}=await import("node:crypto");
+  const {encodeCBOR}=await import("@levischuck/tiny-cbor");
+  const {enrollment}=await import("../lib/passkey.mjs");
+  const {readFile}=await import("node:fs/promises");
+  const sql=await readFile("scripts/cloud-passkeys.sql","utf8");
+  await client.query(sql.split("-- Only")[0]+"commit;");
+  const {privateKey,publicKey}=generateKeyPairSync("ec",{namedCurve:"P-256"});
+  const jwk=publicKey.export({format:"jwk"});
+  const bytes=x=>new Uint8Array(Buffer.from(x,"base64url"));
+  const b64=x=>Buffer.from(x).toString("base64url");
+  const hash=x=>createHash("sha256").update(x).digest();
+  const cose=encodeCBOR(new Map([[1,2],[3,-7],[-1,1],[-2,bytes(jwk.x)],[-3,bytes(jwk.y)]]));
+  const id=b64(randomBytes(32));
+  function credential(challenge,create=false,flags=5){
+    const data=Buffer.from(JSON.stringify({challenge,type:create?"webauthn.create":"webauthn.get",origin:env.TBRAIN_ORIGIN}));
+    const authData=Buffer.concat([hash(new URL(env.TBRAIN_ORIGIN).hostname),Buffer.from([flags|(create?64:0),0,0,0,0])]);
+    const response={clientDataJSON:b64(data)};
+    if(create){
+      const registration=Buffer.concat([authData,Buffer.alloc(17),Buffer.from([32]),bytes(id),new Uint8Array(cose)]);
+      response.attestationObject=b64(encodeCBOR(new Map([["fmt","none"],["attStmt",new Map()],["authData",new Uint8Array(registration)]])));
+    }else{
+      response.authenticatorData=b64(authData);
+      response.signature=b64(sign("sha256",Buffer.concat([authData,hash(data)]),privateKey));
+    }
+    return JSON.stringify({challenge,response:{id,rawId:id,type:"public-key",response,clientExtensionResults:{}}});
+  }
+  const options=html=>JSON.parse(html.match(/const \{options,register,body,type\}=(.*);/)[1]);
+  const enroll=body=>enrollment(new Request(env.TBRAIN_ORIGIN+"/passkey",{method:body?"POST":"GET",headers,body}),pool,env);
+  const creation=options(await (await enroll()).text()).options;
+  const registration=credential(creation.challenge,true);
+  assert.match(await (await enroll(registration)).text(),/Pending verification/);
+  assert.equal((await enroll(registration)).status,403);
+  assert.equal((await client.query("select id from tbrain_access.passkeys where active")).rowCount,0);
+  await client.query("update tbrain_access.passkeys set active=true");
   const proof=async url=>{
     const html=await (await send(url)).text();
     assert.ok(!html.includes("<script>"));
-    return "approve="+html.match(/name="approve" value="([a-f0-9]+)"/)[1];
+    const {options:opts,body}=options(html);
+    return {body,challenge:opts.challenge};
   };
+  const apply=(url,p,flags=5)=>send(url,p.body,{...headers,"x-tbrain-passkey":credential(p.challenge,false,flags)});
   const agent=proposals(env,"key");
   const raw="remember <script>synthetic</script>";
   const url=agent.remember({raw}).review_url;
   assert.equal((await send(url,"approve=yes",{authorization:"Bearer key"})).status,401);
   assert.equal((await send(url+"a")).status,410);
   const ok=await proof(url);
-  assert.equal((await send(url,ok,{...headers,cookie:other})).status,403);
-  assert.equal((await send(url,ok,{cookie,origin:"https://other.example"})).status,403);
-  assert.equal((await send(agent.remember({raw:raw+"2"}).review_url,ok)).status,403);
+  assert.notEqual((await send(url,ok.body)).status,200,"a browser session alone must never save");
+  assert.equal((await send(url,ok.body,{...headers,cookie:other})).status,403);
+  assert.equal((await send(url,ok.body,{cookie,origin:"https://other.example"})).status,403);
+  assert.equal((await send(agent.remember({raw:raw+"2"}).review_url,ok.body)).status,403);
   assert.equal((await client.query("select id from brain_dev.nodes")).rowCount,0);
-  for(let i=0;i<2;i++) assert.equal((await send(url,ok)).status,200);
+  assert.equal((await apply(url,ok,1)).status,403);
+  assert.equal((await apply(url,ok)).status,200);
+  assert.equal((await apply(url,ok)).status,403);
+  assert.equal((await apply(url,await proof(url))).status,200);
   const nodes=await client.query("select id,raw from brain_dev.nodes");
   assert.equal(nodes.rowCount,1);
   assert.equal(nodes.rows[0].raw,raw);
   const finish=agent.markComplete({raw:"mark this complete",nodeIds:[nodes.rows[0].id]}).review_url;
   const approve=await proof(finish);
-  assert.equal((await send(finish,ok)).status,403);
+  assert.equal((await send(finish,ok.body)).status,403);
   assert.equal((await client.query("select * from brain_dev.node_temporal_events")).rowCount,0);
-  for(let i=0;i<2;i++) assert.equal((await send(finish,approve)).status,200);
+  assert.equal((await apply(finish,{...approve,challenge:(await proof(url)).challenge})).status,403);
+  assert.equal((await apply(finish,approve)).status,200);
+  assert.equal((await apply(finish,approve)).status,403);
   assert.equal((await client.query("select * from brain_dev.node_temporal_events")).rowCount,1);
   await client.query("update tbrain_access.grants set revoked=true");
-  assert.equal((await send(finish,approve)).status,403);
+  assert.equal((await send(finish,approve.body)).status,403);
   t.mock.method(Date,"now",()=>new Date().getTime()+16*60000);
-  assert.equal((await send(url,ok)).status,410);
+  assert.equal((await send(url,ok.body)).status,410);
 });

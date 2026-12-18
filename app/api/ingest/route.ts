@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
 import { importPacket } from "@/lib/cloud-import.mjs";
+import { requirePasskey } from "@/lib/passkey.mjs";
 import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { NextResponse } from "next/server";
 import { runIngest } from "@/lib/ingest";
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
 
   if (cloudAuth().hosted) {
     const packet = await request.json().catch(() => null);
+    const gate = await requirePasskey(request,pool,["import",packet]);
+    if (gate) return gate;
     return importPacket(pool, packet);
   }
   const result = await runIngest();

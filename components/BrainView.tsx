@@ -1,4 +1,5 @@
 "use client";
+import { verifiedPost } from "@/lib/graph-client";
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -151,7 +152,7 @@ export default function BrainView({ hosted = false }: { hosted?: boolean }) {
         if (!window.confirm("Archive " + transfer.messages.length + " messages from " + file?.name +
           " as unratified evidence? The original export may be included.")) return;
       }
-      const res = await fetch("/api/ingest", {
+      const res = await verifiedPost("/api/ingest", {
         body,
         method: "POST",
         headers: { "x-fuzzy-brain-sync": "1" },

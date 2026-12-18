@@ -1,3 +1,4 @@
+import { formGate } from "@/lib/passkey.mjs";
 import { pool } from "@/lib/db";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
 import { approve, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
@@ -29,7 +30,8 @@ export async function POST(request: Request) {
   if (!origin) return invalid();
   const url = new URL(request.url);
   if (url.pathname === "/oauth/authorize") {
-    return await cloudAuth().authorize(request, pool) ?? approve(pool, url.searchParams, origin);
+    if (!validRequest(url.searchParams,origin)) return invalid();
+    return await formGate(request,pool,["oauth",url.search],"","Allow read access for "+oauthClient(url.searchParams).label) ?? approve(pool, url.searchParams, origin);
   }
   if (url.pathname === "/oauth/register") return registration(await request.json().catch(() => null));
   if (url.pathname === "/oauth/token") return exchange(pool, new URLSearchParams(await request.text()), origin);
