@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.148.2
+
+2026-12-17
+
+**Tools**
+
+- Rank conversations faster after imports by computing each conversation's total once.
+  Reuse the first score for single ASCII words and serials in message and conversation searches.
+  The ranking rules, filters and citation text stay the same.
+
 ## v0.148.1
 
 2026-12-17

@@ -102,14 +102,29 @@ export function episodePage(eligible, terms, {mode,per_episode=1,single}, includ
         and left(e.quote,2048) ~* '\\m(last|yesterday|recently|just|ago|back|since|today|already|this (week|month|year)|[0-9]+)\\M'
         then 1.5
       else 1 end`;
-  const shared=`candidates as materialized (
-      select e.id,e.episode_id,e.fts,
+  // For a single plain word both stages use the same cover-density
+  // score. Each matching episode (or identifier) contributes to the
+  // only term, so the frequency ratio is exactly one. Keep the numeric
+  // division because ln(2::numeric) uses fewer decimal places.
+  const one=terms.length===1 && /^[a-z0-9]+$/.test(terms[0]);
+  const score="importance * m.strength * m.frequency / (2+m.frequency)";
+  const divisor=messages ? "" : " / (1+m.size/200.0)";
+  const candidates=`candidates as materialized (
+      select e.id,e.episode_id,
+        ${one ? "least(3,round(e.score*10)::integer) as frequency" : "e.fts"},
         case when e.speaker in ('tony','user') then 3 else 1 end as strength,
         ${messages ? `case when e.speaker in ('user','tony','assistant')
           then least(24,greatest(12,length(e.fts))) else 12 end` : "length(e.fts)"} as size,
         ${afterPaging ? "e.speaker,e.quote" : preference+" as preference"}
       from (${eligible}) e
-    ), ${weightedTerms}, matches as materialized (
+    )`;
+  const shared=one ? `${candidates}, rarity as materialized (
+      select weight * ln(1 + 1::numeric / 1) as importance
+      from unnest($8::text[],$9::numeric[]) words(word,weight)
+    ), passages as (
+      select m.episode_id,m.id,m.size${factor},(${score})${divisor} as score
+      from candidates m cross join rarity
+    )` : `${candidates}, ${weightedTerms}, matches as materialized (
       select e.id,e.episode_id,e.strength,e.size,t.term,t.weight${factor},
         least(3,round(ts_rank_cd(e.fts,t.term)*10)::integer) as frequency
       from candidates e
@@ -124,8 +139,7 @@ export function episodePage(eligible, terms, {mode,per_episode=1,single}, includ
     ), rarity as materialized (
       select term,${weight} as importance from frequencies
     ), passages as (
-      select m.episode_id,m.id,m.size${factor},sum(w.importance * m.strength * m.frequency /
-        (2+m.frequency))${messages ? "" : " / (1+m.size/200.0)"} as score
+      select m.episode_id,m.id,m.size${factor},sum(${score})${divisor} as score
       from matches m join rarity w using(term)
       group by m.episode_id,m.id,m.size${factor}
     )`;
@@ -144,9 +158,15 @@ export function episodePage(eligible, terms, {mode,per_episode=1,single}, includ
       select id,-row_number() over (order by priority desc,detail desc,id) as score${includePriority ? ",priority" : ""}
       from boosted order by priority desc,detail desc,id limit $4 offset $5
     )`;
-  return `${shared}, totals as (
-      select episode_id,sum(importance * mentions / (2+mentions)) as score
-      from counts join rarity using(term) group by episode_id
+  // An inlined aggregate can rescan the term counts for every winning
+  // passage. Compute all episode totals once for the bounded shortlist.
+  const totals=one ? `select episode_id,(select importance from rarity)
+        * sum(strength) / (2+sum(strength)) as score
+      from candidates group by episode_id`
+    : `select episode_id,sum(importance * mentions / (2+mentions)) as score
+      from counts join rarity using(term) group by episode_id`;
+  return `${shared}, totals as materialized (
+      ${totals}
     ), best as (
       select distinct on (episode_id) episode_id,id,score
       from passages order by episode_id,score desc,id

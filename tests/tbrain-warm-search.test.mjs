@@ -196,3 +196,27 @@ test("message and episode continuations share ranked IDs but fetch only the requ
     await client.query("update brain_dev.evidence set sender_deleted_at=null where id=$1",[withdrawn]);
   }
 });
+
+test("one positive term reuses shortlist scores and preserves the multi-term order",async t=>{
+  const {client,close}=await createTbrainTestDatabase();
+  t.after(close);
+  const source=randomUUID();
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'codex_session','Synthetic')",[source]);
+  await client.query(`with sessions as (
+      insert into brain_dev.episodes(source_id,raw) select $1,'session '||n from generate_series(1,12) n
+      returning id,raw
+    ) insert into brain_dev.evidence(episode_id,quote,speaker,start_offset,end_offset)
+    select id,txt,case when i=1 then 'tony' else 'assistant' end,100*i,100*i+length(txt)
+    from sessions cross join generate_series(1,3) i
+    cross join lateral (select repeat('quartz ',i)||raw as txt) q`,[source]);
+  for (const args of [{mode:"messages"},{mode:"episodes"},{mode:"episodes",per_episode:3}]) {
+    let statement;
+    const reader={query(sql,params){statement=sql;return client.query(sql,params);}};
+    const input={...args,query:"my quartz",source_id:source,offset:2,limit:7};
+    const page=await searchArchive(reader,"brain_dev",input);
+    assert.equal(page.hits.length,7);
+    assert.doesNotMatch(statement,/ts_rank_cd\(e\.fts,t\.term\)/);
+    const reference=await searchArchive(client,"brain_dev",{...input,query:"my quartz absentword"});
+    assert.deepEqual(page,reference);
+  }
+});
