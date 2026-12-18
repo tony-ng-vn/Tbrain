@@ -135,6 +135,11 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   assert.equal(skipTrace.disabled,true);
   assert.deepEqual(skipped.hits,[]);
   assert.deepEqual(skipped,portable(["search",query,"--mode","exact","--exclude-episode-ids",skip.join(",")]));
+  const skippedIds=[hit.id,neighbor.id];
+  const {trace:omitTrace,...omitted}=await client.call("search_archive",{query,mode:"exact",exclude_evidence_ids:skippedIds});
+  assert.equal(omitTrace.disabled,true);
+  assert.ok(omitted.hits.every(h=>!skippedIds.includes(h.id)));
+  assert.deepEqual(omitted,portable(["search",query,"--mode","exact","--exclude-evidence-ids",skippedIds.join(",")]));
   const {trace:selectionTrace,...selected}=await client.call("search_archive",{query,mode:"exact",episode_ids:skip});
   assert.equal(selectionTrace.disabled,true);
   assert.ok(selected.hits.some(h=>h.id===hit.id));

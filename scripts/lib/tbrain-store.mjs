@@ -369,6 +369,7 @@ export const archiveSearchShape = {
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     source_id: z.uuid().nullable().default(null),
     episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("One page across prior conversations. Browse takes one visible turn per conversation in list order, then repeats. Omit episode_id and exclude_episode_ids."),
+    exclude_evidence_ids:z.array(z.guid()).min(1).max(40).optional().describe("Skip these passage IDs before ranking or browsing, keeping other turns. Does not suppress context or reads. Restart at offset zero when this changes."),
     exclude_episode_ids:z.array(z.guid()).min(1).max(40).optional().describe("Omit previously seen episodes before ranking. Start at offset zero when changing this list. Omit episode_id."),
     episode_id: z.guid().optional().describe("Search inside one saved episode from a prior hit. All other filters still apply."),
     role: z.enum(["user", "assistant", "system", "tool", "other", "unknown"]).nullable().default(null),
@@ -551,10 +552,11 @@ export function archiveRanking(t,options,cache=false,includePriority=false) {
   const episodeSlot=selected && !browse ? params.push(selected) : null;
   // Exclude before the 512-candidate cutoff. Filtering returned hits can
   // leave the entire shortlist occupied by one already explored episode.
-  const excluded=options.exclude_episode_ids;
+  const {exclude_episode_ids,exclude_evidence_ids}=options;
   const filters = `${speakerFilter}
         ${options.keyword_filter ? `and e.fts @@ websearch_to_tsquery('english',$${params.push(options.keyword_filter)})` : ""}
-        ${excluded ? `and e.episode_id <> all($${params.push(excluded)}::uuid[])` : ""}
+        ${exclude_episode_ids ? `and e.episode_id <> all($${params.push(exclude_episode_ids)}::uuid[])` : ""}
+        ${exclude_evidence_ids ? `and e.id <> all($${params.push(exclude_evidence_ids)}::uuid[])` : ""}
         and e.sender_deleted_at is null and e.redaction_reason is null
         and ($2::timestamptz is null or e.occurred_at >= $2)
         and ($3::timestamptz is null or e.occurred_at <= $3)`;
@@ -654,8 +656,8 @@ export async function searchArchive(client, schema, input, { cache = null, exclu
   // Neighbor selection never changes the ranked IDs. Always re-read
   // visible text and attribution in the same snapshot as the page.
   const freshRead=exclusive && client.getTransactionStatus?.()==="I";
-  // Only the query shape distinguishes an inclusion array from an exclusion array.
-  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,Boolean(options.exclude_episode_ids),...params])).digest("hex");
+  // The same UUID array can select episodes, omit episodes or skip passages.
+  const key=cache && createHash("sha256").update(JSON.stringify([schema,mode,Boolean(options.exclude_episode_ids),Boolean(options.exclude_evidence_ids),...params])).digest("hex");
   const entry=cache?.get(key);
   // The transaction ID function also prevents parallel scans. Only omit
   // it on a fresh rank. Reuse always validates the full stamp in SQL.

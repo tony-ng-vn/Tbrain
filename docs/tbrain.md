@@ -322,6 +322,17 @@ To read across conversations without matching words, browse the list.
 If a lead was misleading, broaden the search again.
 Searching a list still scans the selected conversations, which can be expensive for long transcripts.
 
+When changing a query or switching from search to browse, pass up to 40 previous passage IDs in `exclude_evidence_ids`.
+Use the `id` of each hit, not its `episode_id`.
+For example, use `node scripts/tbrain.mjs search --mode browse --episode-id "$episode" --exclude-evidence-ids "$first,$second"`.
+Send only IDs that could match the new scope and speaker filter to save space.
+This skips those matches before ranking and pagination in all five modes, including individual searches in `explore_archive`.
+Other messages in those conversations remain eligible.
+This is a reading aid, not an access control.
+Excluded matches can still appear in explicit reads, context or opening turns.
+Start at offset zero when changing the list, then keep the list fixed while following `next_offset`.
+A changed list can also change the order of ranked hits, so use the normal continuation for an unchanged search.
+
 To look for other conversations after reading a hit, pass its `episode_id` in the `exclude_episode_ids` array.
 For example, after reviewing three conversations, retry with `role: "user"` and exclude those three IDs.
 The filter works in every mode of `search_archive` and per search in `explore_archive`.
