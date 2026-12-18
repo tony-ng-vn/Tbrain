@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.151.0
+
+2026-12-18
+
+**API**
+
+- Require a user-verified passkey for hosted memory approvals, story saves, imports and access changes.
+  Challenges expire after 5 minutes and work once for the exact request.
+  Hosted agent keys cannot capture archives.
+
 ## v0.150.0
 
 2026-12-18

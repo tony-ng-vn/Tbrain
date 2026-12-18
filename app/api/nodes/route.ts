@@ -1,3 +1,4 @@
+import { requirePasskey } from "../../../lib/passkey.mjs";
 import { cloudAuth } from "../../../lib/cloud-auth.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,9 +18,17 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "invalid JSON" }, { status: 400 });
   }
-  const parsed = validateNodeInput(payload);
+  const reference = request.headers.get("x-tbrain-reference");
+  const when = reference ? new Date(reference) : new Date();
+  if (!Number.isFinite(when.getTime()) || Math.abs(Date.now()-when.getTime()) > 300000)
+    return Response.json({error:"Stale save request"},{status:400});
+  const parsed = validateNodeInput(payload, when);
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
 
+  if (cloudAuth().hosted) {
+    const gate = await requirePasskey(request,pool,["story",parsed.value]);
+    if (gate) return gate;
+  }
   try {
     const validated = performance.now();
     const { rows } = await pool.query(sql, [JSON.stringify(parsed.value)]);

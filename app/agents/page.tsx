@@ -21,7 +21,7 @@ export default async function Agents() {
         Keys stay active until revoked. Store them in the client secret settings.</p>
       <form action="/api/agents" method="post">
         <input name="label" required maxLength={80} aria-label="Agent name" placeholder="Agent name" style={{padding:10}} />
-        <p><label><input type="checkbox" name="capture" value="yes" /> Allow archive capture for approved sources</label></p>
+        <p>Keys cannot import archive data.</p>
         <p>Memory proposals require your approval in a signed-in browser.</p>
         <button style={{padding:10}}>Create key</button>
       </form>
