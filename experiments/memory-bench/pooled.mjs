@@ -14,13 +14,13 @@ const {searchArchive,archiveRanking}=base
   ? await import(pathToFileURL(base+"/scripts/lib/tbrain-store.mjs"))
   : await import("../../scripts/lib/tbrain-store.mjs");
 const {messages,questions,conversations,transfer}=JSON.parse(readFileSync(file));
-if (transfer) assert.ok(["audit","rounds"].includes(trial));
+if (transfer) assert.ok(["audit","rounds","unseen"].includes(trial));
 assert.equal(messages.length,transfer?20264:21094);
 assert.equal(questions.length,360);
 assert.equal(questions.flatMap(q=>q[2]).length,transfer?422:431);
 assert.ok(["dev","reserved","all"].includes(split));
-assert.ok(["plain","user","updates","shortlist","browse","audit","rounds"].includes(trial));
-assert.equal(Boolean(conversations),["shortlist","browse","rounds"].includes(trial));
+assert.ok(["plain","user","updates","shortlist","browse","audit","rounds","unseen"].includes(trial));
+assert.equal(Boolean(conversations),["shortlist","browse","rounds","unseen"].includes(trial));
 if (conversations) assert.equal(conversations.length,messages.length);
 const changes="instead changed change switched updated actually decided anymore replaced finally recently cancelled revised moved currently now stopped started bought got different going ended new".split(" ").join(" OR ");
 const k=Number(depth);
@@ -52,7 +52,7 @@ try {
       x(id uuid,episode uuid,quote text,speaker text,pos int,n int)`,[JSON.stringify(passages)]);
   await client.query("analyze brain_dev.evidence; analyze brain_dev.episodes");
   const users=new Map();
-  if (trial==="browse" || trial==="rounds") passages.forEach(({episode,speaker},i)=>{
+  if (conversations) passages.forEach(({episode,speaker},i)=>{
     if (speaker!=="tony") return;
     if (!users.has(episode)) users.set(episode,[]);
     users.get(episode).push(i);
@@ -158,17 +158,23 @@ try {
   // Time just the follow-up, using the same leads in both arms. Keep
   // public text outside the repo and count tokens after all calls finish.
   const previous=trial==="rounds" && (await import(pathToFileURL(base+"/scripts/lib/archive-explore.mjs"))).exploreArchive;
-  async function compareRounds(leads,width,index) {
+  async function compareRounds(leads,width,index,prior) {
     const episode_ids=leads.slice(0,width).map(i=>passages[i].episode);
     const groups=episode_ids.map(id=>users.get(id)??[]);
     const per=40/width;
     const slots=episode_ids.length*per;
-    const expected=Array.from({length:slots+1},(_,i)=>groups.map(g=>g[i]).filter(v=>v!=null)).flat();
+    // The first page already gave the caller each ID, episode and speaker.
+    const overlap=prior?.filter(i=>episode_ids.includes(passages[i].episode) && passages[i].speaker==="tony")??[];
+
     const result={};
     for (const shared of index%2 ? [true,false] : [false,true]) {
       const requests=[];
       const add=searches=>requests.push({view:"cited",text_limit:1600,searches});
-      if (shared) add([{mode:"browse",episode_ids,role:"user",limit:slots}]);
+      const skip=shared ? overlap : [];
+      const turns=skip.length ? groups.map(g=>g.filter(i=>!skip.includes(i))) : groups;
+      const expected=Array.from({length:slots+1},(_,i)=>turns.map(g=>g[i]).filter(v=>v!=null)).flat();
+      if (shared || prior) add([{mode:"browse",episode_ids,role:"user",limit:slots,
+        ...(skip.length && {exclude_evidence_ids:skip.map(i=>passages[i].id)})}]);
       else for (let j=0;j<episode_ids.length;j+=8) {
         add(episode_ids.slice(j,j+8).map(episode_id=>({mode:"browse",episode_id,role:"user",limit:per})));
       }
@@ -176,7 +182,7 @@ try {
       let ms=0,partial=0;
       for (const request of requests) {
         const start=performance.now();
-        const page=await (shared?exploreArchive:previous)(client,"brain_dev",request);
+        const page=await (shared||prior?exploreArchive:previous)(client,"brain_dev",request);
         ms+=performance.now()-start;
         responses.push(page);
         for (const [j,part] of page.pages.entries()) {
@@ -190,7 +196,7 @@ try {
             return i;
           });
           const {episode_id,limit}=request.searches[j];
-          const all=shared ? expected : users.get(episode_id)??[];
+          const all=shared || prior ? expected : users.get(episode_id)??[];
           assert.deepEqual(ids,all.slice(0,limit));
           assert.equal(part.next_offset,all.length>limit?limit:null);
           ranks.push(...ids);
@@ -199,7 +205,8 @@ try {
       result[shared?"shared":"fixed"]={ranks,ms,partial,requests,responses};
     }
     const seen=new Set(result.shared.ranks);
-    assert.ok(result.fixed.ranks.every(i=>seen.has(i)));
+    if (prior) for (const i of result.fixed.ranks) seen.add(i);
+    else assert.ok(result.fixed.ranks.every(i=>seen.has(i)));
     for (const i of seen) await reopen(i);
     return result;
   }
@@ -219,6 +226,14 @@ try {
       const leads=await search(query,{mode:"episodes"},8);
       const episode_ids=leads.map(i=>passages[i].episode);
       assert.equal(new Set(episode_ids).size,leads.length);
+      if (trial==="unseen") {
+        const prior=await search(query,{episode_ids},40);
+        const {fixed,shared}=await compareRounds(leads,4,index,prior);
+        const summary=({ranks,ms,partial,requests,responses})=>({ranks,ms,partial,
+          bytes:Buffer.byteLength(JSON.stringify(requests[0]))+Buffer.byteLength(JSON.stringify(responses[0]))});
+        console.log(JSON.stringify({index,task,gold,leads,prior,before:summary(fixed),after:summary(shared)}));
+        continue;
+      }
       if (trial==="browse") {
         const pages=await compareBrowsing(query,episode_ids,index);
         console.log(JSON.stringify({index,task,gold,leads,...pages}));
