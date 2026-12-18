@@ -6,6 +6,7 @@ There are 613 external result rows, including variants and controls, with 9,538 
 This is a dated survey of public evidence.
 It cannot count every product, private run or unpublished metric.
 
+See [ranking after import](totals.md) for repeated scoring, query plans and the smaller gains after statistics collection.
 See [selecting conversations from previews](selection.md) for a manual five-session trial, database traffic and citation checks.
 See [browsing several conversations](browse-rounds.md) for the cost and coverage of one shared page versus independent pages.
 See [reusing candidate passages](candidate-reads.md) for evidence lookups removed, grouped search gains and slower single citations.
