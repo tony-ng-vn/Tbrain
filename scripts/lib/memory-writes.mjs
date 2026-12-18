@@ -66,7 +66,7 @@ export async function readWriteReceipt(client, schema, id) {
   return row.result;
 }
 
-export async function addMemoryNode(client, schema, input) {
+export async function addMemoryNode(client, schema, input, { infer = true } = {}) {
   const { request_id, ...parsed } = nodeInput.parse(input);
   const payload = {
     ...parsed, body: parsed.body?.trim() ? parsed.body : parsed.raw,
@@ -77,7 +77,7 @@ export async function addMemoryNode(client, schema, input) {
     // Derive relative dates only after a replay has been ruled out.
     const deadline = payload.deadline_at
       ? { dueAt: payload.deadline_at, origin: payload.deadline_origin }
-      : inferDeadline({ type: payload.type, title: payload.title, text: payload.raw });
+      : infer && inferDeadline({ type: payload.type, title: payload.title, text: payload.raw });
     const { rows } = await client.query(
       `insert into ${tables.nodes}(type,title,body,raw) values($1,$2,$3,$4) returning id,type,title,created_at`,
       [payload.type, payload.title, payload.body, payload.raw]);

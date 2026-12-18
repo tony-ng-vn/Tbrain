@@ -91,9 +91,9 @@ test("hosted import requires an allowed source and valid packet before storage",
   assert.equal((await importPacket(null,{source_id},config)).status,400);
 });
 
-test("only a dedicated agent key can enable explicitly approved writes", async () => {
+test("only dedicated agent keys can propose memory changes", async () => {
   const { remoteMcp } = await import("../lib/cloud-mcp.mjs");
-  for (const [grant,enabled] of [[{},false],[{memory_write:true,client_id:"chatgpt"},false],[{memory_write:true,client_id:null},true]]) {
+  for (const [grant,enabled] of [[{},false],[{memory_write:false,client_id:null},true],[{memory_write:true,client_id:"chatgpt"},false],[{memory_write:true,client_id:null},true]]) {
     const pool = {query:async()=>({rows:[grant]})};
     const response = await remoteMcp(listTools("b".repeat(43)), pool, env);
     const names=(await response.json()).result.tools.map(tool=>tool.name);
@@ -132,4 +132,63 @@ test("redirects must match one configured HTTPS client exactly", async () => {
   const good = {id:"one",label:"Test",callback:"https://app.example.test/auth"};
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good])}),[good]);
   assert.deepEqual(oauthClients({TBRAIN_OAUTH_CLIENTS:JSON.stringify([good,good])}),[]);
+});
+
+test("hosted bearer requests can only propose, even with legacy write permission", async () => {
+  const {remoteMcp} = await import("../lib/cloud-mcp.mjs");
+  const pool = {query:async()=>({rows:[{client_id:null,memory_write:true,capture:false}]})};
+  const request = listTools("a".repeat(43));
+  const response = await remoteMcp(new Request(request.url,{method:"POST",headers:request.headers,
+    body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"remember",
+      arguments:{raw:"remember this synthetic test", approved:true}}})}),pool,env);
+  const result = (await response.json()).result.structuredContent;
+  assert.equal(result?.state,"approval_required");
+  assert.ok(result.review_url.startsWith(env.TBRAIN_ORIGIN+"/approve?"));
+  assert.ok(!result.review_url.includes("synthetic"));
+});
+
+test("owner review binds action, grant, session, content and expiry with idempotent writes",async t=>{
+  const {proposals,review}=await import("../lib/approval.mjs");
+  const {isolatedDatabase}=await import("./helpers/tbrain-database.mjs");
+  const {client}=await isolatedDatabase(t);
+  await client.query(`create schema tbrain_access;
+    create table tbrain_access.sessions(digest text,expires timestamptz);
+    create table tbrain_access.grants(label text,digest text,revoked bool,expires timestamptz,client_id text);
+    insert into tbrain_access.grants values('Test','key',false,'infinity',null)`);
+  const pool={query:client.query.bind(client),connect:async()=>({query:client.query.bind(client),release(){}})};
+  const {digest}=await import("../lib/cloud-mcp.mjs");
+  const auth=cloudAuth(env);
+  const cookie=auth.session(), other=auth.session();
+  for(const session of [cookie,other]) await client.query("insert into tbrain_access.sessions values($1,'infinity')",[digest(session.split("=")[1])]);
+  const headers={cookie,origin:env.TBRAIN_ORIGIN};
+  const send=(url,body,h=headers)=>review(new Request(url,{method:body?"POST":"GET",body,headers:h}),pool,{...env,BRAIN_SCHEMA:"brain_dev"});
+  const proof=async url=>{
+    const html=await (await send(url)).text();
+    assert.ok(!html.includes("<script>"));
+    return "approve="+html.match(/name="approve" value="([a-f0-9]+)"/)[1];
+  };
+  const agent=proposals(env,"key");
+  const raw="remember <script>synthetic</script>";
+  const url=agent.remember({raw}).review_url;
+  assert.equal((await send(url,"approve=yes",{authorization:"Bearer key"})).status,401);
+  assert.equal((await send(url+"a")).status,410);
+  const ok=await proof(url);
+  assert.equal((await send(url,ok,{...headers,cookie:other})).status,403);
+  assert.equal((await send(url,ok,{cookie,origin:"https://other.example"})).status,403);
+  assert.equal((await send(agent.remember({raw:raw+"2"}).review_url,ok)).status,403);
+  assert.equal((await client.query("select id from brain_dev.nodes")).rowCount,0);
+  for(let i=0;i<2;i++) assert.equal((await send(url,ok)).status,200);
+  const nodes=await client.query("select id,raw from brain_dev.nodes");
+  assert.equal(nodes.rowCount,1);
+  assert.equal(nodes.rows[0].raw,raw);
+  const finish=agent.markComplete({raw:"mark this complete",nodeIds:[nodes.rows[0].id]}).review_url;
+  const approve=await proof(finish);
+  assert.equal((await send(finish,ok)).status,403);
+  assert.equal((await client.query("select * from brain_dev.node_temporal_events")).rowCount,0);
+  for(let i=0;i<2;i++) assert.equal((await send(finish,approve)).status,200);
+  assert.equal((await client.query("select * from brain_dev.node_temporal_events")).rowCount,1);
+  await client.query("update tbrain_access.grants set revoked=true");
+  assert.equal((await send(finish,approve)).status,403);
+  t.mock.method(Date,"now",()=>new Date().getTime()+16*60000);
+  assert.equal((await send(url,ok)).status,410);
 });
