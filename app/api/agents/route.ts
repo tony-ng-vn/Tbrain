@@ -16,8 +16,8 @@ export async function POST(request: Request) {
   const label = String(form.get("label") || "").trim();
   if (!label || label.length > 80) return new Response(null, {status:400});
   const token = randomToken();
-  await pool.query("insert into tbrain_access.grants(label,digest,capture,memory_write) values ($1,$2,$3,$4)",
-    [label, digest(token), form.get("capture") === "yes", form.get("memory") === "yes"]);
+  await pool.query("insert into tbrain_access.grants(label,digest,capture) values ($1,$2,$3)",
+    [label, digest(token), form.get("capture") === "yes"]);
   return new Response("Copy this bearer token now. Tbrain will not show it again.\n\n" + token +
     "\n\nReturn to /agents to revoke access.", {headers:{...privateHeaders,"Content-Type":"text/plain; charset=utf-8"}});
 }

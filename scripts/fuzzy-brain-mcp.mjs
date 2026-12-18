@@ -169,7 +169,7 @@ export function isExplicitCompletionCommand(raw) {
     && /\b(?:mark|record|set|update)\b/i.test(raw);
 }
 
-function titleFromRaw(raw) {
+export function titleFromRaw(raw) {
   const compact = raw.replace(/\s+/g, " ").trim();
   if (compact.length <= 120) return compact;
   return `${compact.slice(0, 117).trimEnd()}...`;
@@ -296,7 +296,7 @@ export function registerMemoryTools(server, services, access, logError = () => {
   if (access !== "write") return;
   register(server, "remember", {
     title: "Remember an explicit memory",
-    description: "Add a ratified node only when Tony explicitly says to remember, save, or add it to his brain. Pass Tony's complete message in raw without editing. The server uses a mechanical raw excerpt as the title, keeps the readable equal to raw, and detects deadline language automatically.",
+    description: services.approvalRequired ? "Propose a memory for owner review. Return the private approval link without opening it. No write occurs." : "Add a ratified node only when Tony explicitly says to remember, save, or add it to his brain. Pass Tony's complete message in raw without editing. The server uses a mechanical raw excerpt as the title, keeps the readable equal to raw, and detects deadline language automatically.",
     inputSchema: {
       request_id: z.uuid().optional().describe("Create once before this approved write and reuse for identical retries. Omitted IDs have no replay guarantee."),
       type: z.string().trim().min(1).max(80).optional().describe("Only pass a type whose exact words occur in Tony's raw message; otherwise the server uses note."),
@@ -309,7 +309,7 @@ export function registerMemoryTools(server, services, access, logError = () => {
 
   register(server, "mark_complete", {
     title: "Mark brain goals complete",
-    description: "Append completion events to existing nodes only when Tony explicitly says they are finished. Never rewrite or delete the original nodes or raw text.",
+    description: services.approvalRequired ? "Propose completion for owner review. Return the private approval link without opening it. No write occurs." : "Append completion events to existing nodes only when Tony explicitly says they are finished. Never rewrite or delete the original nodes or raw text.",
     inputSchema: {
       request_id: z.uuid().optional().describe("Create once before this approved completion and reuse for identical retries."),
       node_ids: z.array(z.string().uuid()).min(1).max(20),

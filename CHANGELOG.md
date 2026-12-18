@@ -4,6 +4,15 @@ Changes to Tbrain.
 
 ---
 
+## v0.150.0
+
+2026-12-18
+
+**API**
+
+- Hosted memory saves and completions require a separate owner confirmation.
+  Private review links expire in 15 minutes. Repeated approvals reuse one receipt.
+
 ## v0.149.0
 
 2026-12-17
