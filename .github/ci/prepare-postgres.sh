@@ -33,7 +33,7 @@ install_backend() {
   staging=$(mktemp -d)
   cp package-lock.json "$staging/"
   jq 'del(.devDependencies) | .dependencies |= {
-    "@modelcontextprotocol/sdk", "chrono-node", pg, zod
+    "@modelcontextprotocol/sdk", "@simplewebauthn/server", "chrono-node", pg, zod
   }' package.json > "$staging/package.json"
   npm ci --prefix "$staging" --prefer-offline
   mv "$staging/node_modules" node_modules
