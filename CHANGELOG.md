@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.152.0
+
+2026-12-18
+
+**API**
+
+- Split memory approval from commit. The writer verifies the signed request and previous journal hash.
+  Missing writer configuration pauses saves and completions. Reads and proposals continue.
+  The database isolation migration also disables direct story and import writes.
+
 ## v0.151.0
 
 2026-12-18

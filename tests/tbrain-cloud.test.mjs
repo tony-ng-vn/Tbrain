@@ -161,13 +161,14 @@ test("owner review binds action, grant, session, content and expiry with idempot
   const cookie=auth.session(), other=auth.session();
   for(const session of [cookie,other]) await client.query("insert into tbrain_access.sessions values($1,'infinity')",[digest(session.split("=")[1])]);
   const headers={cookie,origin:env.TBRAIN_ORIGIN};
-  const send=(url,body,h=headers)=>review(new Request(url,{method:body?"POST":"GET",body,headers:h}),pool,{...env,BRAIN_SCHEMA:"brain_dev"});
+  const send=(url,body,h=headers)=>review(new Request(url,{method:body?"POST":"GET",body,headers:h}),pool,{...env,BRAIN_SCHEMA:"brain_dev",TBRAIN_WRITER_ORIGIN:"https://writer.example"});
   const {generateKeyPairSync,createHash,sign,randomBytes}=await import("node:crypto");
   const {encodeCBOR}=await import("@levischuck/tiny-cbor");
   const {enrollment}=await import("../lib/passkey.mjs");
   const {readFile}=await import("node:fs/promises");
   const sql=await readFile("scripts/cloud-passkeys.sql","utf8");
   await client.query(sql.split("-- Only")[0]+"commit;");
+  await client.query((await readFile("scripts/cloud-journal.sql","utf8")).split("-- Permissions")[0]);
   const {privateKey,publicKey}=generateKeyPairSync("ec",{namedCurve:"P-256"});
   const jwk=publicKey.export({format:"jwk"});
   const bytes=x=>new Uint8Array(Buffer.from(x,"base64url"));
@@ -196,6 +197,18 @@ test("owner review binds action, grant, session, content and expiry with idempot
   assert.equal((await enroll(registration)).status,403);
   assert.equal((await client.query("select id from tbrain_access.passkeys where active")).rowCount,0);
   await client.query("update tbrain_access.passkeys set active=true");
+  const {commitSigned}=await import("../lib/signed-memory.mjs");
+  const pin=hash(Buffer.from(cose)).toString("hex");
+  t.mock.method(globalThis,"fetch",async (url,{body})=>{
+    assert.equal(url,"https://writer.example/commit");
+    const packet=JSON.parse(body);
+    const commit=(data,k=pin)=>commitSigned(pool,"brain_dev",data,env.TBRAIN_ORIGIN,k);
+    await assert.rejects(commit(packet,"wrong"));
+    const changed=structuredClone(packet);
+    changed.entry.input.raw="replaced";
+    await assert.rejects(commit(changed));
+    return Response.json(await commit(packet));
+  });
   const proof=async url=>{
     const html=await (await send(url)).text();
     assert.ok(!html.includes("<script>"));
@@ -208,6 +221,7 @@ test("owner review binds action, grant, session, content and expiry with idempot
   const url=agent.remember({raw}).review_url;
   assert.equal((await send(url,"approve=yes",{authorization:"Bearer key"})).status,401);
   assert.equal((await send(url+"a")).status,410);
+  assert.equal((await review(new Request(url,{headers}),pool,env)).status,503,"no local writer fallback");
   const ok=await proof(url);
   assert.notEqual((await send(url,ok.body)).status,200,"a browser session alone must never save");
   assert.equal((await send(url,ok.body,{...headers,cookie:other})).status,403);
@@ -229,6 +243,16 @@ test("owner review binds action, grant, session, content and expiry with idempot
   assert.equal((await apply(finish,approve)).status,200);
   assert.equal((await apply(finish,approve)).status,403);
   assert.equal((await client.query("select * from brain_dev.node_temporal_events")).rowCount,1);
+  const {verifyHistory}=await import("../lib/signed-memory.mjs");
+  const rows=(await client.query("select * from tbrain_access.journal order by seq")).rows;
+  assert.equal(rows.length,2,"one signed entry per applied operation");
+  const key={id,public_key:Buffer.from(cose)};
+  const checkpoint=await verifyHistory(rows,key,env.TBRAIN_ORIGIN);
+  assert.equal(checkpoint,rows[1].head);
+  await assert.rejects(verifyHistory(rows.slice(0,1),key,env.TBRAIN_ORIGIN,checkpoint));
+  await assert.rejects(verifyHistory(rows.slice(1),key,env.TBRAIN_ORIGIN));
+  rows[0].entry.input.raw="changed";
+  await assert.rejects(verifyHistory(rows,key,env.TBRAIN_ORIGIN));
   await client.query("update tbrain_access.grants set revoked=true");
   assert.equal((await send(finish,approve.body)).status,403);
   t.mock.method(Date,"now",()=>new Date().getTime()+16*60000);
