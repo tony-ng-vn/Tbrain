@@ -31,7 +31,7 @@ function receiptTable(schema) {
   return `"${schema}".memory_write_receipts`;
 }
 
-async function executeWrite(client, schema, id, operation, input, apply) {
+async function executeWrite(client, schema, id, operation, input, record, apply) {
   const table = receiptTable(schema);
   const fingerprint = id ? digest({ operation, input }) : null;
   await client.query("begin");
@@ -45,6 +45,7 @@ async function executeWrite(client, schema, id, operation, input, apply) {
         return { ...existing.result, replayed: true };
       }
     }
+    if (record) await record();
     const value = await apply();
     const result = id ? { ...value, request_id: id, operation, state: "committed", replayed: false } : value;
     if (id) {
@@ -66,14 +67,14 @@ export async function readWriteReceipt(client, schema, id) {
   return row.result;
 }
 
-export async function addMemoryNode(client, schema, input, { infer = true } = {}) {
+export async function addMemoryNode(client, schema, input, { infer = true, record } = {}) {
   const { request_id, ...parsed } = nodeInput.parse(input);
   const payload = {
     ...parsed, body: parsed.body?.trim() ? parsed.body : parsed.raw,
     deadline_origin: parsed.deadline_at ? parsed.deadline_origin ?? "derived" : null,
   };
   const tables = schemaTables(schema);
-  return executeWrite(client, schema, request_id, "add-node", payload, async () => {
+  return executeWrite(client, schema, request_id, "add-node", payload, record, async () => {
     // Derive relative dates only after a replay has been ruled out.
     const deadline = payload.deadline_at
       ? { dueAt: payload.deadline_at, origin: payload.deadline_origin }
@@ -89,11 +90,11 @@ export async function addMemoryNode(client, schema, input, { infer = true } = {}
   });
 }
 
-export async function completeMemoryNodes(client, schema, input) {
+export async function completeMemoryNodes(client, schema, input, { record } = {}) {
   const { request_id, ...parsed } = completionInput.parse(input);
   const payload = { ...parsed, node_ids: [...new Set(parsed.node_ids)].sort() };
   const tables = schemaTables(schema);
-  return executeWrite(client, schema, request_id, "mark-complete", payload, async () => {
+  return executeWrite(client, schema, request_id, "mark-complete", payload, record, async () => {
     const lockSql = process.env.TBRAIN_ORIGIN && schema === "public"
       ? "select id from tbrain_access.lock_nodes($1::uuid[])"
       : `select id from ${tables.nodes} where id=any($1::uuid[]) order by id for update`;
