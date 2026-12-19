@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.156.0
+
+2026-12-19
+
+**API**
+
+- Let clients retire their own static keys after switching to OAuth without granting access to other connections.
+
+---
+
 ## v0.155.1
 
 2026-12-19

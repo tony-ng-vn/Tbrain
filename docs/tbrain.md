@@ -34,6 +34,12 @@ Local client names are unverified, so approve only a sign-in you started on this
 Claude Desktop uses an account connector and sends tool calls through Claude's cloud.
 Keep the existing connection until the replacement can read and safely replay an approved archive with the original receipt.
 
+When migrating from a static key, verify the replacement and wait for old sessions to finish.
+Then send an empty HTTPS POST to `/oauth/retire-key` with that key in the Authorization bearer header.
+The response is 204 even for an unknown or previously retired key.
+Verify a 401 from `/api/mcp` with the old key before removing it from storage.
+OAuth grants can only be revoked through the owner page.
+
 Anyone controlling an authorized client can use its grant until revoked under `/agents`.
 Revoking a grant prevents future use and renewal.
 Delegated saves use receipts without a passkey prompt for every entry.

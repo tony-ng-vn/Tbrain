@@ -78,6 +78,8 @@ async function probe(){
   for (const access of ["read","write"]) {
     const token=await connect(access);
     const save=access==="write";
+    // Retirement of a static key must never disconnect an OAuth client.
+    assert.equal((await fetch(base+"/oauth/retire-key",{method:"POST",headers:{Authorization:"Bearer "+token}})).status,204);
     const names=(await invoke(token,"tools/list",{})).tools.map(tool=>tool.name);
     for (const name of ["prepare_capture","recall","search_archive","explore_archive"]) assert.ok(names.includes(name),name);
     for (const name of ["archive_day","remember","mark_complete"]) assert.equal(names.includes(name),save,name);

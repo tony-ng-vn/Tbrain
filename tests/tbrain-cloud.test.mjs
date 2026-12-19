@@ -542,3 +542,19 @@ test("an offline Markdown recovery preserves original bytes, quoted text and pro
   assert.equal(bundle.reflection.status,"provisional");
   assert.throws(()=>build("invented"));
 });
+
+test("retiring a key cannot revoke another agent, an OAuth grant, or a refresh token", async t => {
+  const {client}=await sessionSetup(t);
+  const {randomToken,digest}=await import("../lib/cloud-mcp.mjs");
+  const {retireKey}=await import("../lib/cloud-oauth.mjs");
+  const key="w."+randomToken(), other=randomToken(), access="w."+randomToken(), refresh="w."+randomToken();
+  await client.query(`insert into tbrain_access.grants(label,digest,client_id,refresh_digest)
+    values ('old',$1,null,null),('other',$2,null,null),('OAuth',$3,'app',$4)`,
+    [key,other,access,refresh].map(digest));
+  const retire=(value)=>retireKey(new Request(env.TBRAIN_ORIGIN+"/oauth/retire-key",{
+    method:"POST",headers:{Authorization:"Bearer "+value}}),client);
+  assert.equal((await retire("")).status,400);
+  for(const value of [access,refresh,key.slice(2),key,key]) assert.equal((await retire(value)).status,204);
+  const {rows}=await client.query("select label from tbrain_access.grants where revoked");
+  assert.deepEqual(rows,[{label:"old"}]);
+});
