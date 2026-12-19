@@ -24,6 +24,14 @@ Skip local setup and runtime installation for hosted clients.
 4. Verify the next authorized archive with `read_receipt` and `read_evidence`.
    For explicitly requested memories, use `read_write_receipt` with the request ID.
 
+To enable the seven built-in agent configurations, set `TBRAIN_NATIVE_OAUTH=1` on the hosted reader.
+Use the client ID and callback from [the client list](../lib/cloud-oauth.mjs) and request `read write offline_access`.
+Each client stores and renews its own grant.
+The callback only receives a one-use code during sign-in.
+Local client names are unverified, so approve only a sign-in you started on this computer and check its return address.
+Claude Desktop uses an account connector and sends tool calls through Claude's cloud.
+Keep the existing connection until the replacement can read and safely replay an approved archive with the original receipt.
+
 Anyone controlling an authorized client can use its grant until revoked under `/agents`.
 Revoking a grant prevents future use and renewal.
 Delegated saves use receipts without a passkey prompt for every entry.

@@ -14,10 +14,13 @@ export async function GET(request: Request) {
       "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
     return response;
   }
-  const {label} = oauthClient(url.searchParams);
+  const {label,callback} = oauthClient(url.searchParams);
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="referrer" content="same-origin"><meta name="viewport" content="width=device-width">
     <title>Connect ${label} to Tbrain</title><main style="max-width:34rem;margin:15vh auto;font:18px/1.5 system-ui;padding:1rem">
-    <h1>Connect ${label}?</h1><p>${label} will be able to read your private stories, reminders and archive.
+    <h1>Connect ${label}?</h1>
+    ${callback.startsWith("http://") ? `<p>Only continue if you just started this sign-in on this computer.
+    The app name is unverified. Check the return address: <code>${callback}</code></p>` : ""}
+    <p>${label} will be able to read your private stories, reminders and archive.
     You can revoke access under Agents.</p>
     <form method="post">
     ${canSave(url.searchParams) ? `<p>${url.searchParams.get("scope")?.split(" ").includes("write") ? "" : "ChatGPT requested read access. You can also grant save access. "}With save access this app can append notes, mark tasks complete and archive conversations without further Tbrain prompts. Only allow apps you trust.</p>

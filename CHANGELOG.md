@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.155.0
+
+2026-12-19
+
+**API**
+
+- Allow seven opt-in agent OAuth configurations with separate renewable grants and owner-approved read or save access.
+
+---
+
 ## v0.154.3
 
 2026-12-18
