@@ -147,7 +147,7 @@ test("hosted bearer requests can only propose, even with legacy write permission
   assert.ok(!result.review_url.includes("synthetic"));
 });
 
-test("owner review binds action, grant, session, content and expiry with idempotent writes",async t=>{
+async function signedSetup(t) {
   const {proposals,review}=await import("../lib/approval.mjs");
   const {isolatedDatabase}=await import("./helpers/tbrain-database.mjs");
   const {client}=await isolatedDatabase(t);
@@ -199,6 +199,18 @@ test("owner review binds action, grant, session, content and expiry with idempot
   await client.query("update tbrain_access.passkeys set active=true");
   const {commitSigned}=await import("../lib/signed-memory.mjs");
   const pin=hash(Buffer.from(cose)).toString("hex");
+  const proof=async url=>{
+    const html=await (await send(url)).text();
+    assert.ok(!html.includes("<script>"));
+    const {options:opts,body}=options(html);
+    return {body,challenge:opts.challenge};
+  };
+  const apply=(url,p,flags=5)=>send(url,p.body,{...headers,"x-tbrain-passkey":credential(p.challenge,false,flags)});
+  return {pool,client,headers,credential,commitSigned,pin,cookie,other,proof,send,apply,proposals,review,id,cose,options,readFile};
+}
+
+test("owner review binds action, grant, session, content and expiry with idempotent writes",async t=>{
+  const {pool,client,headers,commitSigned,pin,cookie,other,proof,send,apply,proposals,review,id,cose}=await signedSetup(t);
   t.mock.method(globalThis,"fetch",async (url,{body})=>{
     assert.equal(url,"https://writer.example/commit");
     const packet=JSON.parse(body);
@@ -209,13 +221,6 @@ test("owner review binds action, grant, session, content and expiry with idempot
     await assert.rejects(commit(changed));
     return Response.json(await commit(packet));
   });
-  const proof=async url=>{
-    const html=await (await send(url)).text();
-    assert.ok(!html.includes("<script>"));
-    const {options:opts,body}=options(html);
-    return {body,challenge:opts.challenge};
-  };
-  const apply=(url,p,flags=5)=>send(url,p.body,{...headers,"x-tbrain-passkey":credential(p.challenge,false,flags)});
   const agent=proposals(env,"key");
   const raw="remember <script>synthetic</script>";
   const url=agent.remember({raw}).review_url;
@@ -257,4 +262,157 @@ test("owner review binds action, grant, session, content and expiry with idempot
   assert.equal((await send(finish,approve.body)).status,403);
   t.mock.method(Date,"now",()=>new Date().getTime()+16*60000);
   assert.equal((await send(url,ok.body)).status,410);
+});
+
+test("hosted OAuth and agent discovery give truthful instructions when imports are paused", async () => {
+  const {remoteMcp} = await import("../lib/cloud-mcp.mjs");
+  for (const client_id of ["chatgpt", null]) {
+    const pool = {query:async()=>({rows:[{client_id}]})};
+    const req = listTools("b".repeat(43));
+    const run = async(method,params) => (await (await remoteMcp(new Request(req.url,{
+      method:"POST",headers:req.headers,body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})
+    }),pool,env)).json()).result;
+    const init = await run("initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}});
+    assert.doesNotMatch(init.instructions,/archive_day/);
+    const format = (await run("tools/call",{name:"transfer_format",arguments:{}})).structuredContent;
+    assert.equal(format.capture_enabled,false);
+    assert.equal(format.owner_import,"paused");
+    assert.doesNotMatch(JSON.stringify(format.workflow),/archive_day/);
+    assert.equal(format.import_command,undefined);
+  }
+});
+
+test("hosted archive survives a lost reply and a new client verifies the original evidence",async t=>{
+  const {pool,client,headers,credential,commitSigned,pin,review,id,cose,options,readFile}=await signedSetup(t);
+  const {remoteMcp,digest}=await import("../lib/cloud-mcp.mjs");
+  const {importPacket}=await import("../lib/cloud-import.mjs");
+  const {verifyHistory}=await import("../lib/signed-memory.mjs");
+  const {tbrainRuntimeConfig}=await import("../scripts/tbrain-mcp.mjs");
+  const {fixture}=await import("./helpers/tbrain-fixture.mjs");
+  const {source_id,source_key,revision,messages,reflection}=fixture();
+  const oldSchema=process.env.BRAIN_SCHEMA;
+  process.env.BRAIN_SCHEMA="brain_dev";
+  t.after(()=>{if(oldSchema===undefined) delete process.env.BRAIN_SCHEMA; else process.env.BRAIN_SCHEMA=oldSchema;});
+  const config={...env,TBRAIN_WRITER_ORIGIN:"https://writer.example",BRAIN_SCHEMA:"brain_dev",
+    TBRAIN_ALLOW_CAPTURE:"1",TBRAIN_ALLOWED_SOURCE_IDS:source_id};
+  const key="o".repeat(43), second="b".repeat(43);
+  await client.query("insert into brain_dev.sources(id,kind,label) values($1,'synthetic','test')",[source_id]);
+  await client.query("insert into tbrain_access.grants values('OAuth',$1,false,'infinity','chatgpt'),('Agent',$2,false,'infinity',null)",[digest(key),digest(second)]);
+  const call=async(token,name,args={})=>{
+    const req=listTools(token);
+    const res=await remoteMcp(new Request(req.url,{method:"POST",headers:req.headers,
+      body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name,arguments:args}})}),pool,config);
+    const {result}=await res.json();
+    assert.ok(result && !result.isError,JSON.stringify(result));
+    return result.structuredContent;
+  };
+  const format=await call(key,"transfer_format");
+  assert.equal(format.capture_enabled,false);
+  assert.equal(format.owner_import,"passkey_required");
+  const input={source_id,source_key,revision,messages,reflection,platform:"chatgpt"};
+  const draft=await call(key,"prepare_capture",input);
+  assert.equal(draft.saved,false);
+  const url=draft.review.review_url;
+  assert.ok(url && !url.includes("pottery"));
+  const page=async()=> {
+    const html=await (await review(new Request(url,{headers}),pool,config)).text();
+    assert.match(html,/Maybe I could learn pottery/);
+    assert.match(html,/provisional/);
+    return options(html);
+  };
+  const sign=async({body,options:{challenge}},flags=5)=>review(new Request(url,{method:"POST",body,
+    headers:{...headers,"x-tbrain-passkey":credential(challenge,false,flags)}}),pool,config);
+  assert.equal((await sign(await page(),1)).status,403);
+  assert.equal((await client.query("select id from brain_dev.archive_records")).rowCount,0);
+
+  // Exercise the real grants on an isolated cluster when the test user can create roles.
+  const role="test_writer_"+id.toLowerCase().replace(/[^a-z]/g,"");
+  const restricted=(await client.query("select rolsuper from pg_roles where rolname=current_user")).rows[0].rolsuper;
+  if (restricted) {
+    await client.query("create role "+role+" nologin");
+    t.after(async()=>{
+      const {makeClient}=await import("../scripts/brain.mjs");
+      const admin=makeClient({connectionString:process.env.DATABASE_URL_DEV});
+      await admin.connect();
+      try { await admin.query("drop role "+role); } finally { await admin.end(); }
+    });
+    await client.query("grant usage on schema tbrain_access,brain_dev to "+role+
+      "; grant select on tbrain_access.passkeys,tbrain_access.grants to "+role+
+      "; grant select,insert on tbrain_access.journal to "+role);
+    const sql=await readFile("scripts/cloud-archive-writer.sql","utf8");
+    await client.query(sql.replaceAll("public.","brain_dev.").replaceAll("tbrain_signed_writer",role));
+  }
+  let loseReply=true;
+  const errors=[];
+  t.mock.method(globalThis,"fetch",async (endpoint,{body})=>{
+    assert.equal(endpoint,"https://writer.example/commit");
+    const packet=JSON.parse(body);
+    const commit=(data,cfg=tbrainRuntimeConfig(config))=>commitSigned(pool,"brain_dev",data,env.TBRAIN_ORIGIN,pin,cfg);
+    if(restricted) await client.query("set role "+role);
+    try {
+      const changed=structuredClone(packet);
+      changed.transfer.messages[0].text="different";
+      await assert.rejects(commit(changed));
+      await assert.rejects(commit(packet,{allowCapture:false}));
+      const result=await commit(packet);
+      if(loseReply) {loseReply=false; return new Response(null,{status:503});}
+      return Response.json(result);
+    } catch(error) {
+      if (error.code==="conflict") return Response.json({error:error.code},{status:409});
+      if (error.code==="excluded") return Response.json({error:error.code},{status:403});
+      errors.push(error.message);
+      throw error;
+    } finally {if(restricted) await client.query("reset role");}
+  });
+  const first=await page();
+  assert.equal((await review(new Request(url,{headers:{...headers,"x-tbrain-passkey":credential(first.options.challenge)}}),pool,config)).status,403);
+  assert.equal((await sign(first)).status,503);
+  assert.deepEqual(errors,[]);
+  assert.equal((await sign(first)).status,403);
+  const receipt=(await client.query("select receipt from brain_dev.archive_records")).rows[0].receipt;
+  const retry=await sign(await page());
+  assert.equal(retry.status,200);
+  assert.match(await retry.text(),new RegExp("Already archived.*"+receipt.id));
+  const found=await call(second,"read_receipt",{id:receipt.id});
+  assert.equal(found.reflection_status,"provisional");
+  assert.equal((await call(second,"read_evidence",{id:found.evidence_ids[0]})).evidence.text,messages[0].text);
+  const large=await call(second,"prepare_capture",{...input,source_key:"another",messages:[{role:"user",text:"a".repeat(7000)}]});
+  assert.equal(large.review.state,"file_required");
+  const upload=async packet=>{
+    const post=proof=>importPacket(pool,packet,config,new Request(env.TBRAIN_ORIGIN+"/api/ingest",{
+      method:"POST",headers:{...headers,...(proof && {"x-tbrain-passkey":proof})}}));
+    const gate=await post();
+    assert.equal(gate.status,428);
+    return post(credential((await gate.json()).options.challenge));
+  };
+  assert.equal((await upload(large.transfer)).status,200);
+  assert.deepEqual(errors,[]);
+  assert.equal((await upload({...large.transfer,source_key})).status,409);
+  await client.query("update brain_dev.sources set exclusions=$1 where id=$2",[JSON.stringify([{value:"pottery"}]),source_id]);
+  assert.equal((await upload({...draft.transfer,source_key:"blocked"})).status,403);
+  const rows=(await client.query("select * from tbrain_access.journal order by seq")).rows;
+  assert.equal(rows.length,2);
+  assert.ok(!JSON.stringify(rows).includes("pottery"));
+  assert.equal(await verifyHistory(rows,{id,public_key:Buffer.from(cose)},env.TBRAIN_ORIGIN),rows[1].head);
+  assert.equal((await client.query("select id from brain_dev.nodes")).rowCount,0);
+  await client.query("update tbrain_access.grants set revoked=true");
+  assert.equal((await review(new Request(url,{headers}),pool,config)).status,403);
+});
+
+test("an offline Markdown recovery preserves original bytes, quoted text and provisional authorship", async () => {
+  const {fileTransfer,selectPassage}=await import("../lib/archive-file.mjs");
+  const {prepareTransfer}=await import("../scripts/lib/tbrain-transfer.mjs");
+  const raw="\uFEFFHeading\r\nKeep  spaces\r\nand typpos.\r\nReflection\nA possibility.\n";
+  const displayed=raw.replaceAll("\r\n","\n");
+  const entry=selectPassage(raw,displayed.indexOf("Keep"),displayed.indexOf("Reflection")-1);
+  const reflection=selectPassage(raw,displayed.indexOf("A possibility"),displayed.length);
+  assert.equal(entry,"Keep  spaces\r\nand typpos.");
+  const build=text=>fileTransfer(raw,"11111111-1111-4111-8111-111111111111","backup","chatgpt",text,reflection);
+  const {bundle}=prepareTransfer(build(entry));
+  assert.equal(bundle.original.text,raw);
+  assert.equal(bundle.messages[0].role,"unknown");
+  assert.equal(bundle.messages[0].text,entry);
+  assert.equal(bundle.reflection.text,"A possibility.\n");
+  assert.equal(bundle.reflection.status,"provisional");
+  assert.throws(()=>build("invented"));
 });

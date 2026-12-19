@@ -305,8 +305,8 @@ async function addOneEpisode(client, tables, input) {
 
 // The import-transfer command is shared by the CLI and the resident server.
 // Storage checks the source allowlist again, validates the packet and owns the transaction.
-export function importArchive(client, schema, input, { allowCapture, allowedSourceIds }) {
-  return importTransfer(client, schema, input, { authorized: allowCapture === true, allowedSourceIds });
+export function importArchive(client, schema, input, { allowCapture, allowedSourceIds, signedImport }) {
+  return importTransfer(client, schema, input, { authorized: allowCapture === true, allowedSourceIds, signedImport });
 }
 
 // The two read verbs the MCP server needs, as values rather than printed

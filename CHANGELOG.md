@@ -4,6 +4,26 @@ Changes to Tbrain.
 
 ---
 
+## v0.153.0
+
+2026-12-18
+
+**API**
+
+- Route hosted archive approvals through the isolated writer and verify committed receipts through the reader.
+  Both deployments must opt in after the archive writer migration.
+  Agents retain read-only archive access.
+
+**Tools**
+
+- Offer a private owner review link for small prepared transfers and a JSON handoff for larger transfers.
+  Report paused imports without directing hosted clients to an unavailable write tool.
+
+**UI**
+
+- Review a transfer or recover selected text and a separate provisional reflection from a backup at `/archive`.
+  The original file is included. A private download lets the owner retry unchanged after an interruption.
+
 ## v0.152.0
 
 2026-12-18

@@ -40,7 +40,7 @@ export async function searchTables(client,schema,searches) {
   return tables;
 }
 
-export async function importTransfer(client, schema, input, { authorized = false, allowedSourceIds = [] } = {}) {
+export async function importTransfer(client, schema, input, { authorized = false, allowedSourceIds = [], signedImport } = {}) {
   if (!authorized || !sourceIsAllowed(input?.source_id, allowedSourceIds)) throw archiveError("unauthorized");
   let prepared;
   try { prepared = prepareTransfer(input); } catch { throw archiveError("invalid"); }
@@ -52,13 +52,17 @@ export async function importTransfer(client, schema, input, { authorized = false
     await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [JSON.stringify([schema, bundle.source_id.toLowerCase(), bundle.source_key])]);
     // This separate statement sees the winning transaction after waiting for
     // the advisory lock. Hold the source lock until the receipt is durable.
+    if (signedImport) {
+      await client.query("select tbrain_access.lock_archive_source($1)", [bundle.source_id]);
+      await signedImport.check();
+    }
     const row = (await client.query(`select s.exclusions, r.digest, r.stored_digest, r.receipt,
         exists(select 1 from ${t.records} where source_id=s.id and source_key=$2) as has_previous,
         parent.source_id as parent_source, parent.source_key as parent_key
       from ${t.sources} s
       left join ${t.records} r on r.source_id=s.id and r.source_key=$2 and r.revision=$3
       left join ${t.records} parent on parent.id=$4
-      where s.id=$1 for share of s`,
+      where s.id=$1 ${signedImport ? "" : "for share of s"}`,
     [bundle.source_id, bundle.source_key, bundle.revision, bundle.relation?.receipt_id ?? null])).rows[0];
     if (!row) throw archiveError("not_found");
     if (row.exclusions.length) {
@@ -107,6 +111,7 @@ export async function importTransfer(client, schema, input, { authorized = false
     [id, bundle.source_id, bundle.source_key, bundle.revision, episodeId, bundle.relation?.receipt_id ?? null,
       digest, stored_digest, JSON.stringify(bundle), JSON.stringify(receipt), evidence.ids]);
     if (associations.rowCount !== spans.length) throw archiveError("unavailable");
+    if (signedImport) await signedImport.record();
     await client.query("commit");
     return { ...receipt, replayed: false };
   } catch (error) {

@@ -28,7 +28,7 @@ for (const name of [
   "operation-transport","read-projection","recall-scope","retrieval/config","retrieval/dates",
   "retrieval/excerpt","retrieval/features","retrieval/fuse","retrieval/text",
   "session-parser","session-sync","source-text-cache",
-  "tbrain-help","tbrain-store","tbrain-transfer","temporal",
+  "tbrain-config","tbrain-help","tbrain-store","tbrain-transfer","temporal",
 ]) files.push("scripts/lib/"+name+".mjs");
 files.push("package-lock.json");
 execFileSync("git",["ls-files","--error-unmatch","--",...files],{cwd:root,stdio:"pipe"});
