@@ -6,6 +6,7 @@ Follow [owner approval and release checks](passkeys.md#hosted-archive-approvals)
 Each hosted deployment serves one GitHub owner and one database.
 Do not share that database between owners.
 Connect a registered OAuth client requesting read, write and offline_access, then choose Allow read and save.
+The registered ChatGPT callback also offers this choice when reconnecting with its original read scopes.
 For a client without OAuth, use a separate key under /agents and select save access.
 Existing credentials cannot gain save access through renewal.
 Anyone controlling an authorized client can use its permissions until revoked under /agents.

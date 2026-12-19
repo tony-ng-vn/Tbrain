@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     <h1>Connect ${label}?</h1><p>${label} will be able to read your private stories, reminders and archive.
     You can revoke access under Agents.</p>
     <form method="post">
-    ${canSave(url.searchParams) ? `<p>With save access this app can also append notes, mark tasks complete and archive conversations without further Tbrain prompts. Only allow apps you trust.</p>
+    ${canSave(url.searchParams) ? `<p>${url.searchParams.get("scope")?.split(" ").includes("write") ? "" : "ChatGPT requested read access. You can also grant save access. "}With save access this app can also append notes, mark tasks complete and archive conversations without further Tbrain prompts. Only allow apps you trust.</p>
     <button name="access" value="write" style="padding:12px">Allow read and save</button>` : ""}
     <button name="access" value="read" style="padding:12px">Allow read only</button> <a href="/">Cancel</a></form></main></html>`,
   { headers: { "Referrer-Policy":"no-referrer", "Cache-Control":"private, no-store", "Content-Type":"text/html; charset=utf-8",
