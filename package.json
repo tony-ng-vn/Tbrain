@@ -1,6 +1,6 @@
 {
   "name": "fuzzy-brain",
-  "version": "0.153.0",
+  "version": "0.153.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -35,6 +35,7 @@
     "package:archive": "node scripts/package-archive.mjs",
     "tbrain:mcp": "node scripts/tbrain-mcp.mjs",
     "tbrain:migrate": "node scripts/tbrain-migrate.mjs",
+    "test:core": "node --test tests/tbrain-cloud.test.mjs",
     "test:tbrain": "node --test --test-concurrency=4 tests/auth.test.mjs tests/tbrain-*.test.mjs tests/recall-archive-provenance.test.mjs tests/run-json.test.mjs"
   },
   "dependencies": {

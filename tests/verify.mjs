@@ -1,4 +1,4 @@
-// Rehearse migrations, builds and both suites without using any caller database.
+// Rehearse migrations, builds and the full suite without using any caller database.
 import {createHash,randomBytes} from "node:crypto";
 import {makeClient} from "../scripts/brain.mjs";
 import {fixture} from "./helpers/tbrain-fixture.mjs";
@@ -45,7 +45,7 @@ async function verify() {
   const dir=await mkdtemp(join(tmpdir(),"tbrain-verify-"));
   console.log("Verification logs in "+dir);
   await runChecks(dir,{
-    archive:run=>isolated(run,env=>run("npm",["run","test:tbrain"],env)),
+    // npm test discovers every test:tbrain file, including the backup round trip.
     full:run=>isolated(run,async env=>{
       const source=await emptyTestDatabase(url,true);
       try {

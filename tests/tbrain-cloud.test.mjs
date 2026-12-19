@@ -38,12 +38,7 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   const { registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
   const { randomToken } = await import("../lib/cloud-mcp.mjs");
   const { createHash } = await import("node:crypto");
-  const { createTbrainTestDatabase } = await import("./helpers/tbrain-database.mjs");
-  const { readFile } = await import("node:fs/promises");
-  const { client,close } = await createTbrainTestDatabase();
-  t.after(close);
-  const sql = await readFile("scripts/cloud-access.sql","utf8");
-  await client.query(sql.split("grant usage")[0]+"commit;");
+  const { client,pool,credential,headers }=await signedSetup(t);
   const verifier = randomToken();
   const origin = env.TBRAIN_ORIGIN;
   const registrationResult = await registration({redirect_uris:[callback]}).json();
@@ -52,7 +47,35 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   assert.ok(validRequest(p,origin));
   assert.ok(!validRequest(p,"https://other.example"));
   assert.equal(registration({redirect_uris:[callback+"/extra"]}).status,400);
-  const redirect = new URL((await approve(client,p,origin)).headers.get("location"));
+  // Run the actual consent script with a synthetic authenticator. A cross-origin
+  // fetch redirect is blocked by connect-src. Only browser navigation can finish.
+  const {runInNewContext}=await import("node:vm");
+  const {interactivePage,requirePasskey}=await import("../lib/passkey.mjs");
+  const href=origin+"/oauth/authorize?"+p;
+  const action=["oauth","?"+p];
+  const post=init=>new Request(href,{...init,method:"POST",headers:{...headers,...init?.headers}});
+  const gate=await requirePasskey(post(),pool,action,env);
+  const page=interactivePage("Connect","Approve",(await gate.json()).options);
+  assert.match(page.headers.get("content-security-policy"),/connect-src 'self'/);
+  const button={}, status={};
+  let destination;
+  runInNewContext((await page.text()).match(/<script[^>]*>([\s\S]+?)<\/script>/)[1],{
+    document:{querySelector:q=>q==="button"?button:status},
+    location:{href,assign:url=>{destination=url;}},
+    PublicKeyCredential:{parseRequestOptionsFromJSON:x=>x},
+    navigator:{credentials:{get:async({publicKey})=>({toJSON:()=>JSON.parse(credential(publicKey.challenge)).response})}},
+    fetch:async(url,init)=>{
+      if (url!==href) throw Error("Wrong endpoint");
+      const response=await requirePasskey(post(init),pool,action,env) ?? await approve(client,p,origin);
+      if (response.status>=300 && response.status<400) throw Error("Blocked cross-origin fetch");
+      return response;
+    }
+  });
+  await button.onclick();
+  assert.ok(destination,status.textContent);
+  const redirect=new URL(destination);
+  assert.equal(redirect.origin+redirect.pathname,callback);
+  assert.equal(redirect.searchParams.get("state"),"test");
   assert.equal(redirect.searchParams.get("iss"),origin);
   p.set("code",redirect.searchParams.get("code"));
   p.set("grant_type","authorization_code");
@@ -66,6 +89,10 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   p.set("refresh_token",tokens.refresh_token);
   const next = await (await exchange(client,p,origin)).json();
   assert.ok(next.access_token && next.access_token !== tokens.access_token);
+  const {remoteMcp}=await import("../lib/cloud-mcp.mjs");
+  assert.equal((await remoteMcp(listTools(tokens.access_token),pool,env)).status,401);
+  const names=(await (await remoteMcp(listTools(next.access_token),pool,env)).json()).result.tools.map(tool=>tool.name);
+  assert.ok(names.includes("prepare_capture") && names.includes("read_receipt") && !names.includes("archive_day"));
   assert.equal((await exchange(client,p,origin)).status,400);
   await client.query("update tbrain_access.grants set revoked=true");
   p.set("refresh_token",next.refresh_token);
@@ -151,10 +178,10 @@ async function signedSetup(t) {
   const {proposals,review}=await import("../lib/approval.mjs");
   const {isolatedDatabase}=await import("./helpers/tbrain-database.mjs");
   const {client}=await isolatedDatabase(t);
-  await client.query(`create schema tbrain_access;
-    create table tbrain_access.sessions(digest text,expires timestamptz);
-    create table tbrain_access.grants(label text,digest text,revoked bool,expires timestamptz,client_id text);
-    insert into tbrain_access.grants values('Test','key',false,'infinity',null)`);
+  const {readFile}=await import("node:fs/promises");
+  await client.query((await readFile("scripts/cloud-access.sql","utf8")).split("grant usage")[0]+"commit;");
+  await client.query(`create table tbrain_access.sessions(digest text,expires timestamptz);
+    insert into tbrain_access.grants(label,digest) values('Test','key')`);
   const pool={query:client.query.bind(client),connect:async()=>({query:client.query.bind(client),release(){}})};
   const {digest}=await import("../lib/cloud-mcp.mjs");
   const auth=cloudAuth(env);
@@ -165,7 +192,6 @@ async function signedSetup(t) {
   const {generateKeyPairSync,createHash,sign,randomBytes}=await import("node:crypto");
   const {encodeCBOR}=await import("@levischuck/tiny-cbor");
   const {enrollment}=await import("../lib/passkey.mjs");
-  const {readFile}=await import("node:fs/promises");
   const sql=await readFile("scripts/cloud-passkeys.sql","utf8");
   await client.query(sql.split("-- Only")[0]+"commit;");
   await client.query((await readFile("scripts/cloud-journal.sql","utf8")).split("-- Permissions")[0]);
@@ -297,7 +323,7 @@ test("hosted archive survives a lost reply and a new client verifies the origina
     TBRAIN_ALLOW_CAPTURE:"1",TBRAIN_ALLOWED_SOURCE_IDS:source_id};
   const key="o".repeat(43), second="b".repeat(43);
   await client.query("insert into brain_dev.sources(id,kind,label) values($1,'synthetic','test')",[source_id]);
-  await client.query("insert into tbrain_access.grants values('OAuth',$1,false,'infinity','chatgpt'),('Agent',$2,false,'infinity',null)",[digest(key),digest(second)]);
+  await client.query("insert into tbrain_access.grants(label,digest,revoked,expires,client_id) values('OAuth',$1,false,'infinity','chatgpt'),('Agent',$2,false,'infinity',null)",[digest(key),digest(second)]);
   const call=async(token,name,args={})=>{
     const req=listTools(token);
     const res=await remoteMcp(new Request(req.url,{method:"POST",headers:req.headers,
