@@ -1,6 +1,6 @@
 import { pool } from "@/lib/db";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
-import { canSave, consent, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
+import { canSave, consent, exchange, invalid, oauthClient, registration, retireKey, validRequest } from "@/lib/cloud-oauth.mjs";
 
 export async function GET(request: Request) {
   const origin = process.env.TBRAIN_ORIGIN;
@@ -37,6 +37,7 @@ export async function POST(request: Request) {
   if (url.pathname === "/oauth/authorize") {
     return consent(request,pool);
   }
+  if (url.pathname === "/oauth/retire-key") return retireKey(request,pool);
   if (url.pathname === "/oauth/register") return registration(await request.json().catch(() => null));
   if (url.pathname === "/oauth/token") return exchange(pool, new URLSearchParams(await request.text()), origin);
   return invalid();
