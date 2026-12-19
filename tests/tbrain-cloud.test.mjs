@@ -35,7 +35,7 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
     else process.env.TBRAIN_OAUTH_CLIENTS = original;
   });
   process.env.TBRAIN_OAUTH_CLIENTS = JSON.stringify([{id:"test",label:"Client",callback}]);
-  const { registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
+  const { registration, validRequest, exchange } = await import("../lib/cloud-oauth.mjs");
   const { randomToken } = await import("../lib/cloud-mcp.mjs");
   const { createHash } = await import("node:crypto");
   const { client,pool,headers }=await signedSetup(t);

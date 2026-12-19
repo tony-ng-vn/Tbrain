@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.154.2
+
+2026-12-18
+
+**API**
+
+- Preserve the browser origin when submitting OAuth consent and continue rejecting missing or foreign origins.
+
+---
+
 ## v0.154.1
 
 2026-12-18
