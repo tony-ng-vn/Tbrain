@@ -12,13 +12,15 @@ If the key is lost, use an independently protected Neon administrator account to
 Keep admin credentials out of agent workspaces.
 Keep provider accounts independently protected since database or deployment administrators can bypass the application.
 
-All hosted MCP clients use the same proposal protocol.
+The owner session now manages connections directly.
+Agents with explicit save access can write without passkeys as described in [Tbrain operation](tbrain.md).
+The following instructions apply to legacy proposals and manual browser imports.
 Present review_url privately, never visit it for the owner, and check read_write_receipt with the original request_id.
 For an owner client, the review page obtains a single-use challenge bound to the live session, grant and exact proposal.
 Browser save and import endpoints return HTTP 428 with options for a verified WebAuthn assertion.
 Repeat the exact request with X-Tbrain-Passkey containing JSON with challenge and response, preserving the X-Tbrain-Reference ISO timestamp for stories.
 The first response without options requires enrollment.
-No text command, client flag or agent key substitutes for the owner signature.
+Signed reviews still require the owner signature.
 Verify the displayed content in a trusted browser before touching the sensor.
 Local CLI access with database credentials is outside this boundary.
 
@@ -44,7 +46,7 @@ Do not run scripts from a writable agent checkout as an administrator.
    Do not create a Neon console administrator for the writer.
 4. Deploy the same reviewed release as an independent Next.js project with production-only DATABASE_URL for tbrain_signed_writer, TBRAIN_OWNER_KEY_SHA256 for the full hash, and TBRAIN_ORIGIN for the original approval origin.
    Leave all other application secrets and TBRAIN_WRITER_ORIGIN unset on the writer.
-   A public POST /commit must reject unsigned input.
+   POST /commit must reject requests without a valid signature or live save credential.
    Do not enable preview deployments or give GitHub Actions deployment secrets.
 5. On the original reader project keep its existing restricted database URL.
    Set TBRAIN_WRITER_ORIGIN to the independent HTTPS writer origin without a trailing slash.
@@ -70,11 +72,11 @@ Do not restore reader inserts, give agents a writer credential or enable automat
    The writer gains the archive inserts, receipt reads, session check and narrow source lock needed by the existing importer.
    It cannot edit exclusions.
 2. Configure the independently verified `TBRAIN_ALLOWED_SOURCE_IDS` and `TBRAIN_ALLOW_CAPTURE=1` on the writer, then on the reader, deploying the same reviewed revision to both.
-   The direct hosted MCP capture flag remains forced off.
+   Only a newly authorized save connection enables direct MCP capture.
    To pause imports, disable the flag on both, starting with the writer.
 3. In each actual client, refresh tools and open a fresh conversation.
    Check `status`, `transfer_format` and an authorized read.
-   Expect `capture_enabled:false` and `owner_import:passkey_required`.
+   Expect `capture_enabled:true` for delegated saves and `capture_enabled:false` with `owner_import:passkey_required` for legacy connections.
    This indicates configuration only.
    Record any transport failure separately from the deployment and the storage check.
 4. In an isolated environment, run `npm run verify` and exercise a synthetic review from an OAuth client.

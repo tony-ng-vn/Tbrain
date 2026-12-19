@@ -38,7 +38,7 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   const { registration, validRequest, approve, exchange } = await import("../lib/cloud-oauth.mjs");
   const { randomToken } = await import("../lib/cloud-mcp.mjs");
   const { createHash } = await import("node:crypto");
-  const { client,pool,credential,headers }=await signedSetup(t);
+  const { client,pool,headers }=await signedSetup(t);
   const verifier = randomToken();
   const origin = env.TBRAIN_ORIGIN;
   const registrationResult = await registration({redirect_uris:[callback]}).json();
@@ -47,33 +47,27 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   assert.ok(validRequest(p,origin));
   assert.ok(!validRequest(p,"https://other.example"));
   assert.equal(registration({redirect_uris:[callback+"/extra"]}).status,400);
-  // Run the actual consent script with a synthetic authenticator. A cross-origin
-  // fetch redirect is blocked by connect-src. Only browser navigation can finish.
-  const {runInNewContext}=await import("node:vm");
-  const {interactivePage,requirePasskey}=await import("../lib/passkey.mjs");
-  const href=origin+"/oauth/authorize?"+p;
-  const action=["oauth","?"+p];
-  const post=init=>new Request(href,{...init,method:"POST",headers:{...headers,...init?.headers}});
-  const gate=await requirePasskey(post(),pool,action,env);
-  const page=interactivePage("Connect","Approve",(await gate.json()).options);
-  assert.match(page.headers.get("content-security-policy"),/connect-src 'self'/);
-  const button={}, status={};
-  let destination;
-  runInNewContext((await page.text()).match(/<script[^>]*>([\s\S]+?)<\/script>/)[1],{
-    document:{querySelector:q=>q==="button"?button:status},
-    location:{href,assign:url=>{destination=url;}},
-    PublicKeyCredential:{parseRequestOptionsFromJSON:x=>x},
-    navigator:{credentials:{get:async({publicKey})=>({toJSON:()=>JSON.parse(credential(publicKey.challenge)).response})}},
-    fetch:async(url,init)=>{
-      if (url!==href) throw Error("Wrong endpoint");
-      const response=await requirePasskey(post(init),pool,action,env) ?? await approve(client,p,origin);
-      if (response.status>=300 && response.status<400) throw Error("Blocked cross-origin fetch");
-      return response;
-    }
-  });
-  await button.onclick();
-  assert.ok(destination,status.textContent);
-  const redirect=new URL(destination);
+  const {consent}=await import("../lib/cloud-oauth.mjs");
+  const config={...env,TBRAIN_ALLOW_CAPTURE:"1",TBRAIN_WRITER_ORIGIN:"https://writer.example",
+    TBRAIN_ALLOWED_SOURCE_IDS:"11111111-1111-4111-8111-111111111111"};
+  const submit=(access,h=headers)=>consent(new Request(origin+"/oauth/authorize?"+p,{
+    method:"POST",headers:h,body:new URLSearchParams({access})}),pool,config);
+  assert.equal((await submit("write",{})).status,401);
+  assert.equal((await submit("write",{...headers,origin:"https://other.example"})).status,403);
+  assert.equal((await submit("unknown")).status,400);
+  assert.equal((await submit("write")).status,400);
+  const read=await submit("read");
+  const readArgs=new URLSearchParams(p);
+  readArgs.set("code",new URL(read.headers.get("location")).searchParams.get("code"));
+  readArgs.set("grant_type","authorization_code");
+  readArgs.set("code_verifier",verifier);
+  const legacy=await (await exchange(client,readArgs,origin)).json();
+  assert.equal(legacy.scope,"read offline_access");
+  assert.ok(legacy.access_token);
+  p.set("scope","read write offline_access");
+  const response=await submit("write");
+  assert.equal(response.status,303);
+  const redirect=new URL(response.headers.get("location"));
   assert.equal(redirect.origin+redirect.pathname,callback);
   assert.equal(redirect.searchParams.get("state"),"test");
   assert.equal(redirect.searchParams.get("iss"),origin);
@@ -91,10 +85,20 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   assert.ok(next.access_token && next.access_token !== tokens.access_token);
   const {remoteMcp}=await import("../lib/cloud-mcp.mjs");
   assert.equal((await remoteMcp(listTools(tokens.access_token),pool,env)).status,401);
-  const names=(await (await remoteMcp(listTools(next.access_token),pool,env)).json()).result.tools.map(tool=>tool.name);
-  assert.ok(names.includes("prepare_capture") && names.includes("read_receipt") && !names.includes("archive_day"));
+  const names=(await (await remoteMcp(listTools(next.access_token),pool,config)).json()).result.tools.map(tool=>tool.name);
+  assert.ok(names.includes("prepare_capture") && names.includes("read_receipt") && names.includes("archive_day") && names.includes("remember"));
+  assert.equal(next.scope,"read write offline_access");
+  const {commitAgent}=await import("../lib/agent-write.mjs");
+  const input={action:"remember",input:{raw:"Remember this synthetic note",requestId:crypto.randomUUID()}};
+  const save=token=>commitAgent(pool,"brain_dev",token,input,{allowCapture:true});
+  await assert.rejects(save(legacy.access_token));
+  await assert.rejects(save("w."+legacy.access_token));
+  await assert.rejects(save(tokens.access_token));
+  assert.equal((await save(next.access_token)).replayed,false);
+  assert.equal((await save(next.access_token)).replayed,true);
   assert.equal((await exchange(client,p,origin)).status,400);
   await client.query("update tbrain_access.grants set revoked=true");
+  await assert.rejects(save(next.access_token));
   p.set("refresh_token",next.refresh_token);
   assert.equal((await exchange(client,p,origin)).status,400);
 });
@@ -370,12 +374,20 @@ test("hosted archive survives a lost reply and a new client verifies the origina
   }
   let loseReply=true;
   const errors=[];
-  t.mock.method(globalThis,"fetch",async (endpoint,{body})=>{
+  const delegated="w."+"z".repeat(43);
+  await client.query("insert into tbrain_access.grants(label,digest,capture,client_id) values('App',$1,true,'app')",[digest(delegated)]);
+  t.mock.method(globalThis,"fetch",async (endpoint,{body,headers,redirect})=>{
     assert.equal(endpoint,"https://writer.example/commit");
     const packet=JSON.parse(body);
     const commit=(data,cfg=tbrainRuntimeConfig(config))=>commitSigned(pool,"brain_dev",data,env.TBRAIN_ORIGIN,pin,cfg);
     if(restricted) await client.query("set role "+role);
     try {
+      if(headers?.Authorization) {
+        assert.equal(redirect,"error");
+        assert.equal(headers.Authorization,"Bearer "+delegated);
+        const {commitAgent}=await import("../lib/agent-write.mjs");
+        return Response.json(await commitAgent(pool,"brain_dev",delegated,packet,tbrainRuntimeConfig(config)));
+      }
       const changed=structuredClone(packet);
       changed.transfer.messages[0].text="different";
       await assert.rejects(commit(changed));
@@ -414,6 +426,13 @@ test("hosted archive survives a lost reply and a new client verifies the origina
   assert.equal((await upload(large.transfer)).status,200);
   assert.deepEqual(errors,[]);
   assert.equal((await upload({...large.transfer,source_key})).status,409);
+  const direct=await call(delegated,"prepare_capture",{...input,source_key:"direct"});
+  assert.equal(direct.review,undefined);
+  const saved=await call(delegated,"archive_day",{transfer:direct.transfer});
+  assert.equal(saved.replayed,false);
+  assert.equal((await call(delegated,"archive_day",{transfer:direct.transfer})).replayed,true);
+  const verified=await call(second,"read_receipt",{id:saved.id});
+  assert.equal((await call(second,"read_evidence",{id:verified.evidence_ids[0]})).evidence.text,messages[0].text);
   await client.query("update brain_dev.sources set exclusions=$1 where id=$2",[JSON.stringify([{value:"pottery"}]),source_id]);
   assert.equal((await upload({...draft.transfer,source_key:"blocked"})).status,403);
   const rows=(await client.query("select * from tbrain_access.journal order by seq")).rows;

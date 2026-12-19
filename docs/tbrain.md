@@ -3,7 +3,14 @@
 Tbrain keeps source evidence in the existing PostgreSQL database and keeps assistant reflections separate from approved memories.
 For hosted clients use the canonical HTTPS `/api/mcp` endpoint.
 Follow [owner approval and release checks](passkeys.md#hosted-archive-approvals) for browser imports and private review links.
-Agent credentials cannot commit archive transfers.
+Each hosted deployment serves one GitHub owner and one database.
+Do not share that database between owners.
+Connect a registered OAuth client requesting read, write and offline_access, then choose Allow read and save.
+For a client without OAuth, use a separate key under /agents and select save access.
+Existing credentials cannot gain save access through renewal.
+Anyone controlling an authorized client can use its permissions until revoked under /agents.
+Delegated saves use ordinary receipts, not individual signatures in the passkey journal.
+Use read_receipt and read_evidence to verify an archive, and read_write_receipt for an explicit memory request ID.
 The standalone MCP server uses private stdio.
 It can run locally or behind an authorized Secure MCP Tunnel.
 It does not start a public web listener, and the existing local web app is not a remote authentication boundary.

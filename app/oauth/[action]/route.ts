@@ -1,7 +1,6 @@
-import { formGate } from "@/lib/passkey.mjs";
 import { pool } from "@/lib/db";
 import { cloudAuth } from "@/lib/cloud-auth.mjs";
-import { approve, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
+import { canSave, consent, exchange, invalid, oauthClient, registration, validRequest } from "@/lib/cloud-oauth.mjs";
 
 export async function GET(request: Request) {
   const origin = process.env.TBRAIN_ORIGIN;
@@ -19,9 +18,12 @@ export async function GET(request: Request) {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
     <title>Connect ${label} to Tbrain</title><main style="max-width:34rem;margin:15vh auto;font:18px/1.5 system-ui;padding:1rem">
     <h1>Connect ${label}?</h1><p>${label} will be able to read your private stories, reminders and archive.
-    It cannot save or edit them. You can revoke access under Agents.</p>
-    <form method="post"><button style="padding:12px">Allow read access</button> <a href="/">Cancel</a></form></main></html>`,
-  { headers: { "Cache-Control":"private, no-store", "Content-Type":"text/html; charset=utf-8",
+    You can revoke access under Agents.</p>
+    <form method="post">
+    ${canSave(url.searchParams) ? `<p>With save access this app can also append notes, mark tasks complete and archive conversations without further Tbrain prompts. Only allow apps you trust.</p>
+    <button name="access" value="write" style="padding:12px">Allow read and save</button>` : ""}
+    <button name="access" value="read" style="padding:12px">Allow read only</button> <a href="/">Cancel</a></form></main></html>`,
+  { headers: { "Referrer-Policy":"no-referrer", "Cache-Control":"private, no-store", "Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" } });
 }
 
@@ -30,8 +32,7 @@ export async function POST(request: Request) {
   if (!origin) return invalid();
   const url = new URL(request.url);
   if (url.pathname === "/oauth/authorize") {
-    if (!validRequest(url.searchParams,origin)) return invalid();
-    return await formGate(request,pool,["oauth",url.search],"","Allow read access for "+oauthClient(url.searchParams).label) ?? approve(pool, url.searchParams, origin);
+    return consent(request,pool);
   }
   if (url.pathname === "/oauth/register") return registration(await request.json().catch(() => null));
   if (url.pathname === "/oauth/token") return exchange(pool, new URLSearchParams(await request.text()), origin);
