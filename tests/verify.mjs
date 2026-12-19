@@ -1,5 +1,5 @@
 // Rehearse migrations, builds and the full suite without using any caller database.
-import {createHash,randomBytes} from "node:crypto";
+import {createAccessTables} from "./helpers/cloud.mjs";
 import {makeClient} from "../scripts/brain.mjs";
 import {fixture} from "./helpers/tbrain-fixture.mjs";
 import {mkdtemp} from "node:fs/promises";
@@ -25,15 +25,12 @@ async function isolated(run,check) {
 }
 
 async function hostedSmoke(run,env) {
-  const token=randomBytes(32).toString("base64url");
   const client=makeClient({connectionString:env.DATABASE_URL});
   await client.connect();
   try {
-    await client.query("create schema tbrain_access; create table tbrain_access.grants(digest text,expires timestamptz,revoked boolean,client_id text)");
-    await client.query("insert into tbrain_access.grants values($1,'infinity',false,'chatgpt')",
-      [createHash("sha256").update(token).digest("hex")]);
+    await createAccessTables(client);
     await client.query("insert into brain_dev.sources(id,kind,label) values($1,'synthetic','smoke')",[fixture().source_id]);
-    await run(process.execPath,["tests/hosted-smoke.mjs"],{...env,TBRAIN_SMOKE_TOKEN:token});
+    await run(process.execPath,["tests/hosted-smoke.mjs"],env);
     if ((await client.query("select 1 from brain_dev.archive_records")).rowCount) throw Error("Preparation committed an archive");
   } finally {await client.end();}
 }

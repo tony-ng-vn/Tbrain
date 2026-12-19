@@ -36,21 +36,13 @@ test("the launcher supports piped writes and reads without the recall runtime", 
   const raw = "  Remember this goal due August 5 2097.\n";
   const { id, due_at } = invoke(["add-node"], { title: "Goal", raw });
   assert.equal(due_at, "2097-08-06T06:59:59.999Z");
-  assert.equal(invoke(["get-node", id]).raw, raw);
-  assert.equal(invoke(["get-node", id]).due_at, due_at);
+  const saved = invoke(["get-node", id]);
+  assert.equal(saved.raw, raw);
+  assert.equal(saved.due_at, due_at);
   assert.equal(invoke(["add-node"], { raw: "" }).error.code, "invalid");
   const status=portable(["status"]);
   assert.equal(status.storage, "ready");
   assert.deepEqual(status.exact_search_indexes,{quote_prefix:true,long_quotes:true});
-});
-
-test("MCP discovery and exact reads work without the local inference runtime", async t => {
-  const { start, cli } = await sandbox(t);
-  const node = cli("add-node", {title: "Port", raw: "Exact port"});
-  const client = await start("tbrain-mcp", { NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard(true)) });
-  assert.ok((await client.list()).some(tool => tool.name === "recall"));
-  assert.deepEqual((await client.call("status",{})).exact_search_indexes,{quote_prefix:true,long_quotes:true});
-  assert.equal((await client.call("get_node", {id:node.id})).raw, "Exact port");
 });
 
 test("model-free CLI and MCP find an identifier, inspect context and refine by speaker",async t=>{
@@ -59,6 +51,10 @@ test("model-free CLI and MCP find an identifier, inspect context and refine by s
   env.TBRAIN_ALLOWED_SOURCE_IDS=source_id;
   env.NODE_OPTIONS="--import=data:text/javascript,"+encodeURIComponent(guard(true));
   const client=await start("tbrain-mcp",{TBRAIN_ALLOW_CAPTURE:"1"});
+  const node = cli("add-node", {title: "Port", raw: "Exact port"});
+  assert.ok((await client.list()).some(tool => tool.name === "recall"));
+  assert.deepEqual((await client.call("status",{})).exact_search_indexes,{quote_prefix:true,long_quotes:true});
+  assert.equal((await client.call("get_node", {id:node.id})).raw, "Exact port");
   const query="A++ OR C# %_";
   const {transfer}=await client.call("prepare_capture",{
     source_key:"identifier",platform:"test",revision:"1",

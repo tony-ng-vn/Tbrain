@@ -30,10 +30,8 @@ test("read-only discovery, evidence instructions, source reads and bounded searc
   assert.deepEqual(await call("read_source", sourcePage), sourcePage);
   assert.deepEqual(await call("read_archive", page), { ...page, text_offset: 0, text_limit: 4000 });
   const { from, until, limit, offset } = await call("search_archive", { query: "possibility" });
-  assert.equal((await call("search_archive", { query:"two clues",mode:"episodes" })).mode,"episodes");
   assert.deepEqual({ from, until, limit, offset }, { from: null, until: null, limit: 10, offset: 0 });
-  assert.equal((await call("search_archive",{query:"x",mode:"episodes",per_episode:3})).per_episode,3);
-  for (const invalid of [{ per_episode:2 }, { mode:"episodes",per_episode:6 }, { limit: 21 }, { offset: -1 }, { from: "last week" }]) {
+  for (const invalid of [{ per_episode:2 }, { limit: 21 }, { offset: -1 }, { from: "last week" }]) {
     await call("search_archive", { query: "x", ...invalid }, true);
   }
 });
@@ -77,7 +75,6 @@ test("runtime capture requires opt-in and valid source IDs before database acces
   assert.equal(productionTbrainServices({ memory: "write" }).remember instanceof Function, true);
   assert.deepEqual(tbrainRuntimeConfig({}), { allowCapture: false, allowedSourceIds: [] });
   assert.equal(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "true" }).allowCapture, false);
-  assert.deepEqual(tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: ` ${source},${source} ` }), config);
   assert.throws(() => tbrainRuntimeConfig({ TBRAIN_ALLOWED_SOURCE_IDS: "invalid" }), /source configuration is invalid/i);
   const { start } = await sandbox(t, { storage: false });
   const server = await start("tbrain-mcp", { TBRAIN_ALLOW_CAPTURE: "1" });
@@ -103,15 +100,14 @@ test("only authorized capture borrows a connection and storage messages stay pri
 
 test("the same text search schema applies to every MCP client",async t=>{
   const client=await connect(t,createTbrainServer({searchArchive:echo}));
-  const tool=(await client.list()).find(t=>t.name==="search_archive");
-  assert.deepEqual(tool.inputSchema.properties.mode.enum,["literal","exact","episodes","messages","browse"]);
   const browse={mode:"browse",episode_id:id};
   assert.equal((await client.call("search_archive",browse)).episode_id,id);
   for (const invalid of [{},{episode_id:id},{mode:"browse"},{...browse,query:"x"}]) {
     await client.call("search_archive",invalid,true);
   }
   const request={query:"orchard",mode:"episodes",per_episode:5};
-  assert.equal((await client.call("search_archive",{...request,context:2})).context,2);
+  const result=await client.call("search_archive",{...request,context:2});
+  assert.deepEqual([result.mode,result.per_episode,result.context],["episodes",5,2]);
   assert.equal((await client.call("search_archive",{...request,focus:3})).focus,3);
   for(const extra of [{mode:"hybrid"},{per_episode:6},{role:"user",context:1},{focus:2,context:1}]){
     await client.call("search_archive",{...request,...extra},true);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cloudAuth } from "../lib/cloud-auth.mjs";
-import { env, request } from "./helpers/cloud.mjs";
+import { createAccessTables, env, request } from "./helpers/cloud.mjs";
 
 function listTools(key, origin) {
   return new Request(env.TBRAIN_ORIGIN+"/api/mcp", {
@@ -11,19 +11,21 @@ function listTools(key, origin) {
   });
 }
 
-test("remote MCP checks the hashed key before discovery and blocks hosted capture even for legacy grants", async () => {
+test("only dedicated legacy keys can propose and no legacy flag enables direct capture", async () => {
   const {remoteMcp, digest} = await import("../lib/cloud-mcp.mjs");
   const token = "a".repeat(43);
-  let capture = false;
-  const pool = {query:async (_, [hash])=>({rows:hash === digest(token)?[{capture}]:[]})};
-  const invoke = (key, origin) => remoteMcp(listTools(key, origin), pool, {...env, TBRAIN_ALLOW_CAPTURE:"1"});
+  const config = {...env, TBRAIN_ALLOW_CAPTURE:"1", TBRAIN_WRITER_ORIGIN:"https://writer.example",
+    TBRAIN_ALLOWED_SOURCE_IDS:"11111111-1111-4111-8111-111111111111"};
+  let grant = {};
+  const pool = {query:async (_, [hash])=>({rows:hash === digest(token)?[grant]:[]})};
+  const invoke = (key, origin) => remoteMcp(listTools(key, origin), pool, config);
   assert.equal((await invoke("x".repeat(43))).status,401);
   assert.equal((await invoke(token,"https://other.example")).status,401);
-  for (capture of [false,true]) {
+  for (grant of [{}, {client_id:"chatgpt",capture:true,memory_write:true},
+    {client_id:null,memory_write:false}, {client_id:null,memory_write:true,capture:true}]) {
     const tools = (await (await invoke(token)).json()).result.tools.map(tool=>tool.name);
-    assert.ok(tools.includes("recall") && tools.includes("search_archive") && tools.includes("explore_archive"));
-    assert.equal(tools.includes("archive_day"),false);
-    assert.ok(!tools.includes("remember") && !tools.includes("mark_complete"));
+    assert.ok(!tools.includes("archive_day"));
+    for (const name of ["remember","mark_complete"]) assert.equal(tools.includes(name),grant.client_id===null,name);
   }
 });
 
@@ -38,7 +40,7 @@ test("ChatGPT exchange binds the callback, resource and verifier, rejects reuse,
   const { registration, validRequest, exchange } = await import("../lib/cloud-oauth.mjs");
   const { randomToken } = await import("../lib/cloud-mcp.mjs");
   const { createHash } = await import("node:crypto");
-  const { client,pool,headers }=await signedSetup(t);
+  const { client,pool,headers }=await sessionSetup(t);
   const verifier = randomToken();
   const origin = env.TBRAIN_ORIGIN;
   const registrationResult = await registration({redirect_uris:[callback]}).json();
@@ -128,24 +130,10 @@ test("hosted import requires an allowed source and valid packet before storage",
   assert.equal((await importPacket(null,{source_id},config)).status,400);
 });
 
-test("only dedicated agent keys can propose memory changes", async () => {
-  const { remoteMcp } = await import("../lib/cloud-mcp.mjs");
-  for (const [grant,enabled] of [[{},false],[{memory_write:false,client_id:null},true],[{memory_write:true,client_id:"chatgpt"},false],[{memory_write:true,client_id:null},true]]) {
-    const pool = {query:async()=>({rows:[grant]})};
-    const response = await remoteMcp(listTools("b".repeat(43)), pool, env);
-    const names=(await response.json()).result.tools.map(tool=>tool.name);
-    for (const name of ["remember","mark_complete"]) assert.equal(names.includes(name),enabled);
-    assert.ok(!names.includes("archive_day"));
-  }
-});
-
 test("a signed cookie also needs a live session, and logout revokes its copy", async t => {
   const { isolatedDatabase } = await import("./helpers/tbrain-database.mjs");
-  const { readFile } = await import("node:fs/promises");
   const { client } = await isolatedDatabase(t);
-  await client.query("create schema tbrain_access");
-  const sql = await readFile("scripts/cloud-sessions.sql","utf8");
-  await client.query(sql.split("grant select")[0]+"commit;");
+  await createAccessTables(client);
   const auth = cloudAuth(env);
   const req = request("/api/graph",{cookie:auth.session()});
   assert.equal((await auth.authorize(req,client)).status,401);
@@ -184,20 +172,24 @@ test("hosted bearer requests can only propose, even with legacy write permission
   assert.ok(!result.review_url.includes("synthetic"));
 });
 
-async function signedSetup(t) {
-  const {proposals,review}=await import("../lib/approval.mjs");
+async function sessionSetup(t) {
   const {isolatedDatabase}=await import("./helpers/tbrain-database.mjs");
   const {client}=await isolatedDatabase(t);
-  const {readFile}=await import("node:fs/promises");
-  await client.query((await readFile("scripts/cloud-access.sql","utf8")).split("grant usage")[0]+"commit;");
-  await client.query(`create table tbrain_access.sessions(digest text,expires timestamptz);
-    insert into tbrain_access.grants(label,digest) values('Test','key')`);
+  await createAccessTables(client);
   const pool={query:client.query.bind(client),connect:async()=>({query:client.query.bind(client),release(){}})};
   const {digest}=await import("../lib/cloud-mcp.mjs");
   const auth=cloudAuth(env);
   const cookie=auth.session(), other=auth.session();
   for(const session of [cookie,other]) await client.query("insert into tbrain_access.sessions values($1,'infinity')",[digest(session.split("=")[1])]);
   const headers={cookie,origin:env.TBRAIN_ORIGIN};
+  return {client,pool,headers,cookie,other};
+}
+
+async function signedSetup(t) {
+  const {proposals,review}=await import("../lib/approval.mjs");
+  const {readFile}=await import("node:fs/promises");
+  const {client,pool,headers,cookie,other}=await sessionSetup(t);
+  await client.query("insert into tbrain_access.grants(label,digest) values('Test','key')");
   const send=(url,body,h=headers)=>review(new Request(url,{method:body?"POST":"GET",body,headers:h}),pool,{...env,BRAIN_SCHEMA:"brain_dev",TBRAIN_WRITER_ORIGIN:"https://writer.example"});
   const {generateKeyPairSync,createHash,sign,randomBytes}=await import("node:crypto");
   const {encodeCBOR}=await import("@levischuck/tiny-cbor");

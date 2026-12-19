@@ -67,6 +67,6 @@ test("capture recognizes the same source UUID in either letter case", async t =>
 });
 
 test("runtime configuration advertises one canonical UUID for duplicate case variants", () => {
-  const config = tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: `${SOURCE},${SOURCE.toUpperCase()}` });
-  assert.deepEqual(config.allowedSourceIds, [SOURCE]);
+  const config = tbrainRuntimeConfig({ TBRAIN_ALLOW_CAPTURE: "1", TBRAIN_ALLOWED_SOURCE_IDS: ` ${SOURCE},${SOURCE.toUpperCase()} ` });
+  assert.deepEqual(config, {allowCapture:true, allowedSourceIds:[SOURCE]});
 });
