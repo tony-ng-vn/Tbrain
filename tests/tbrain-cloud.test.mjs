@@ -148,6 +148,74 @@ test("a signed cookie also needs a live session, and logout revokes its copy", a
   assert.equal((await auth.authorize(read,client)).status,401);
 });
 
+test("native OAuth only accepts opted-in client callbacks and pins Codex's per-login path", async t => {
+  const {validRequest,registration,consent,exchange}=await import("../lib/cloud-oauth.mjs");
+  const {createHash}=await import("node:crypto");
+  const original=process.env.TBRAIN_NATIVE_OAUTH;
+  t.after(()=>{
+    if (original===undefined) delete process.env.TBRAIN_NATIVE_OAUTH;
+    else process.env.TBRAIN_NATIVE_OAUTH=original;
+  });
+  const origin=env.TBRAIN_ORIGIN, resource=origin+"/api/mcp";
+  const verifier="v".repeat(43);
+  const callback="http://127.0.0.1:57841/callback/tvQc0boVx6gl";
+  const p=new URLSearchParams({client_id:"tbrain-codex",redirect_uri:callback,resource,
+    response_type:"code",state:"nonce",scope:"read write offline_access",code_challenge_method:"S256",
+    code_challenge:createHash("sha256").update(verifier).digest("base64url")});
+  delete process.env.TBRAIN_NATIVE_OAUTH;
+  assert.equal(validRequest(p,origin),false);
+  process.env.TBRAIN_NATIVE_OAUTH="1";
+  assert.ok(validRequest(p,origin));
+  for (const [id,url] of [
+    ["codex","http://127.0.0.1:57841/callback"],
+    ["claude-code","http://localhost:57842/callback"],
+    ["cursor","http://localhost:8787/callback"],
+    ["droid","http://127.0.0.1:57843/callback"],
+    ["gemini","http://localhost:57844/oauth/callback"],
+    ["opencode","http://127.0.0.1:57845/callback"],
+    ["claude-desktop","https://claude.ai/api/mcp/auth_callback"],
+  ]) {
+    const registered=await registration({redirect_uris:[url],client_name:"Untrusted"}).json();
+    assert.equal(registered.client_id,"tbrain-"+id);
+    assert.notEqual(registered.client_name,"Untrusted");
+    const other=new URLSearchParams(p);
+    other.set("client_id",registered.client_id);
+    other.set("redirect_uri",url);
+    assert.ok(validRequest(other,origin));
+  }
+  for (const url of [callback+"?x",callback+"#x",callback+"/..",callback+"%2f",callback+"\n",
+    callback.replace("127.0.0.1","127.0.0.1.example"),callback.replace("57841","57842"),
+    callback.replace("127.0.0.1","owner@127.0.0.1"),"https://claude.ai.example/api/mcp/auth_callback"]) {
+    const bad=new URLSearchParams(p);
+    bad.set("redirect_uri",url);
+    assert.equal(validRequest(bad,origin),false);
+    assert.equal(registration({redirect_uris:[url]}).status,400);
+  }
+  for (const field of ["state","code_challenge","resource","code_challenge_method"]) {
+    const bad=new URLSearchParams(p);
+    bad.delete(field);
+    assert.equal(validRequest(bad,origin),false);
+  }
+  const {client,pool,headers}=await sessionSetup(t);
+  const config={...env,TBRAIN_ALLOW_CAPTURE:"1",TBRAIN_WRITER_ORIGIN:"https://writer.example",
+    TBRAIN_ALLOWED_SOURCE_IDS:"11111111-1111-4111-8111-111111111111"};
+  const response=await consent(new Request(origin+"/oauth/authorize?"+p,{
+    method:"POST",headers,body:new URLSearchParams({access:"write"})}),pool,config);
+  assert.equal(response.status,303);
+  const code=new URL(response.headers.get("location")).searchParams.get("code");
+  const token=new URLSearchParams({client_id:"tbrain-codex",resource,grant_type:"authorization_code",
+    code,code_verifier:verifier,redirect_uri:callback.replace("tvQc0boVx6gl","AAAAAAAAAAAA")});
+  assert.equal((await exchange(client,token,origin)).status,400);
+  token.set("redirect_uri",callback);
+  const grant=await (await exchange(client,token,origin)).json();
+  assert.equal(grant.scope,"read write offline_access");
+  const rotate=new URLSearchParams({client_id:"tbrain-claude-code",resource,grant_type:"refresh_token",refresh_token:grant.refresh_token});
+  assert.equal((await exchange(client,rotate,origin)).status,400);
+  rotate.set("client_id","tbrain-codex");
+  assert.equal((await (await exchange(client,rotate,origin)).json()).scope,grant.scope);
+  assert.equal((await exchange(client,rotate,origin)).status,400);
+});
+
 test("redirects must match one configured HTTPS client exactly", async () => {
   const { oauthClients } = await import("../lib/cloud-oauth.mjs");
   assert.deepEqual(oauthClients({}),[]);
