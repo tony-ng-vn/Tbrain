@@ -4,6 +4,20 @@ Changes to Tbrain.
 
 ---
 
+## v0.153.1
+
+2026-12-18
+
+**API**
+
+- Complete the passkey consent flow with browser navigation to the registered OAuth callback.
+  The background request stays on the Tbrain origin.
+
+**Tools**
+
+- Exercise the consent script through token renewal and tool discovery.
+  Run the archive tests once in full verification and retain the standalone archive command.
+
 ## v0.153.0
 
 2026-12-18

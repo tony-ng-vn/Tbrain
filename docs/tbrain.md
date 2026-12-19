@@ -243,13 +243,15 @@ After restoring, run `verify` on a known receipt and inspect its original source
 For one local release check, run `npm run verify` with `DATABASE_URL_DEV` set to an isolated loopback PostgreSQL cluster.
 Use a checkout with installed dependencies, Rust, PostgreSQL client tools, pg_trgm and a database user allowed to create temporary databases.
 The command creates fresh databases for each group and the backup round trip.
-It runs both required test commands alongside lint, type checking, Rust ranking replay and the production build.
+It runs the full suite including the archive files once, alongside lint, type checking, Rust ranking replay, the production build and a compiled HTTP smoke test.
 It reports elapsed time per group and the private temporary log directory.
 If a group fails, inspect its log and rerun the affected test before repeating verification.
 The command checks the checkout only and does not install a runtime or deploy anything.
 Use the individual commands for targeted feedback or when shared CPU or disk capacity is limited.
 
-Run `npm run test:tbrain` with DATABASE_URL_DEV pointing to an isolated local PostgreSQL instance with pg_trgm available.
+For the fast hosted workflow check, run `npm run test:core` with DATABASE_URL_DEV pointing to an isolated loopback PostgreSQL instance with pg_trgm.
+It covers OAuth consent and renewal, permissions, approved writes, archive retries and cross-client readback with synthetic credentials.
+Run `npm run test:tbrain` for the broader standalone archive suite when needed.
 Run the repository's required `npm test`, `npm run lint` and `npm run typecheck` before release.
 The dedicated CI workflow provisions a disposable PostgreSQL instance and exercises the actual CLI and stdio boundaries.
 See docs/tbrain-verification.md for measured results and scenario coverage.
