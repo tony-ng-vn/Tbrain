@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.154.3
+
+2026-12-18
+
+**Docs**
+
+- Retire the ChatGPT tunnel setup and explain how to verify read and save access in each hosted client.
+
+---
+
 ## v0.154.2
 
 2026-12-18

@@ -1,42 +1,40 @@
 # Tbrain operation and transfer
 
 Tbrain keeps source evidence in the existing PostgreSQL database and keeps assistant reflections separate from approved memories.
-For hosted clients use the canonical HTTPS `/api/mcp` endpoint.
-Follow [owner approval and release checks](passkeys.md#hosted-archive-approvals) for browser imports and private review links.
-Each hosted deployment serves one GitHub owner and one database.
-Do not share that database between owners.
-Connect a registered OAuth client requesting read, write and offline_access, then choose Allow read and save.
-The registered ChatGPT callback also offers this choice when reconnecting with its original read scopes.
-For a client without OAuth, use a separate key under /agents and select save access.
-Existing credentials cannot gain save access through renewal.
-Anyone controlling an authorized client can use its permissions until revoked under /agents.
-Delegated saves use ordinary receipts, not individual signatures in the passkey journal.
-Use read_receipt and read_evidence to verify an archive, and read_write_receipt for an explicit memory request ID.
-The standalone MCP server uses private stdio.
-It can run locally or behind an authorized Secure MCP Tunnel.
-It does not start a public web listener, and the existing local web app is not a remote authentication boundary.
+
+## Hosted access
+
+Use the HTTPS `/api/mcp` URL on the owner's `/agents` page.
+For ChatGPT, select Tbrain Cloud in the account where you chat.
+If setting it up for the first time, add that URL as a custom MCP server with OAuth.
+Skip local setup and runtime installation for hosted clients.
+
+1. Sign in through GitHub.
+   Tbrain checks the numeric account ID against the single owner configured for this deployment.
+   Keep a separate database for each owner.
+2. Grant the client read access or choose **Allow read and save** for direct writes.
+   A registered OAuth client can request `read`, `write` and `offline_access`.
+   ChatGPT can also offer save access when reconnecting with its previous read scopes.
+   Renewal preserves the original choice.
+   For clients without OAuth, create a separate key under `/agents` and choose its permissions.
+3. In a fresh chat with that connection selected, call `status`.
+   Check storage readiness and `capture_enabled` separately.
+   For direct archive saves, also check that `archive_day` is listed and `transfer_format` allows the source.
+   Success in another client does not verify this connection.
+4. Verify the next authorized archive with `read_receipt` and `read_evidence`.
+   For explicitly requested memories, use `read_write_receipt` with the request ID.
+
+Anyone controlling an authorized client can use its grant until revoked under `/agents`.
+Revoking a grant prevents future use and renewal.
+Delegated saves use receipts without a passkey prompt for every entry.
+See [owner approval and release checks](passkeys.md#hosted-archive-approvals) for browser imports and private review links.
 
 ## Current capability status
 
 Implemented and verified: file validation, authorized import, source exclusions, atomic receipts, replay/conflict handling, source revision history, bounded source reads, lexical search, shared recall provenance, private stdio capture and backup/restore.
 The automated tests use synthetic records in isolated local PostgreSQL databases.
 
-### Historical tunnel verification on September 10, 2026
-
-This describes an earlier deployment and does not verify the current hosted app.
-That release applied the additive migration to production after a private backup, configured one authorized ChatGPT source, installed the pinned runtime for detected local clients, and connected a private ChatGPT developer-mode app through an OpenAI Secure MCP Tunnel.
-The tunnel runtime key is restricted to Tunnels Read and Use.
-The managed local daemon ran Tbrain through the pinned runtime at that time.
-
-The ChatGPT connection discovered all eight tools.
-A synthetic source-export transfer committed to `brain_dev`, and a fresh ChatGPT conversation retrieved the exact passage, receipt ID, source platform, speaker, fidelity and coverage kind.
-An invalid model-assembled transfer that claimed complete original bytes failed before commit.
-After the test, the daemon switched to production and ChatGPT reported storage ready, private stdio transport, one authorized source and no automations.
-Production still contained zero archive records after the synthetic test.
-
-The [current developer-mode guide](https://developers.openai.com/api/docs/guides/developer-mode) describes read/write access.
-The [tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) requires a registered tunnel, runtime credentials and the correct workspace association.
-This account completed that setup and round trip on September 10, 2026.
+The [September 2026 verification report](tbrain-verification.md) covers the retired tunnel only.
 
 ## One-time local setup
 
@@ -149,32 +147,9 @@ The preparation tool defaults unknown metadata to null and requires an explicit 
 Use the full transfer format for source exports and explicit omissions.
 The write tool is correctly declared as a write.
 It cannot create approved memories, semantic edges or commitments.
-The old `scripts/fuzzy-brain-mcp.mjs`, package name, installed identities and `~/.fuzzy-brain` launchers remain compatible.
-Those launchers use a pinned runtime.
-A new checkout alone does not update an already installed client.
-To roll back CLI startup changes, revert the startup commit through the regular release process and refresh the pinned runtime from the restored main branch.
-The same launcher and command arguments work on both releases.
-Check offline help, then read a known disposable receipt before resuming writes.
-Do not point an existing production launcher at an unfinished development branch.
-After a release reaches `main`, run `npm run agents:install` once.
-The installer refreshes the pinned runtime and registers `tbrain` with each detected local MCP client.
-Existing legacy entries remain available during migration.
-The stable stdio command for a tunnel or another private client is `~/.fuzzy-brain/bin/brain-run tbrain-mcp.mjs`.
-This installation completed that step for Codex, Claude Code, Cursor, Gemini and Claude Desktop.
 
-For a new ChatGPT installation, create an authorized Secure MCP Tunnel and associate it with the actual ChatGPT workspace.
-Use the official tunnel-client setup command for the installed version, with the private stdio command above as the target.
-Keep its control-plane credential outside prompts and source control.
-Then create the private ChatGPT connection and inspect the discovered tools.
-Use a development-schema connection and synthetic transfer for the first write/readback test.
-If the account exposes reads only, preserve that boundary and use the daily file path.
-Do not rename writes as reads.
-
-A tunnel still needs a running process and database access.
-The verified managed local runtime depends on this Mac being awake and starts from the `tbrain` tunnel-client profile.
-Inspect it with `tunnel-client runtimes status tbrain --json` and `tunnel-client doctor --profile tbrain --explain`.
-An always-available runtime needs a separately approved host and operating budget; this release makes no such deployment claim.
-Stop the runtime or remove the tunnel/workspace association to revoke remote access, and revoke its runtime credential through the provider's credential controls.
+For optional local stdio clients, see [the pinned runtime](../README.md#the-pinned-runtime).
+The legacy launcher and package identities remain compatible.
 
 ## Transfer format
 
@@ -262,12 +237,8 @@ It covers OAuth consent and renewal, permissions, approved writes, archive retri
 Run `npm run test:tbrain` for the broader standalone archive suite when needed.
 Run the repository's required `npm test`, `npm run lint` and `npm run typecheck` before release.
 The dedicated CI workflow provisions a disposable PostgreSQL instance and exercises the actual CLI and stdio boundaries.
-See docs/tbrain-verification.md for measured results and scenario coverage.
-
-The historical tunnel test does not cover hosted OAuth, signed archive imports or the current ChatGPT tool catalog.
-The synthetic ChatGPT capture and fresh-conversation retrieval ran only against `brain_dev`.
-Each future archive still requires an explicit authorized request such as a close-of-day review and may include only material actually supplied to the client.
-The historical ChatGPT permission flow asked for the synthetic write and received one-time permission.
+Check each hosted client's actual connection using [hosted access](#hosted-access).
+Each archive requires an explicit authorized request and may include only material supplied to that client.
 No reminders, paid-host commitment, public personal-data endpoint or synthetic production record is part of this release.
 
 ## Operation tracing

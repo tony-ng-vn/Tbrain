@@ -2,8 +2,12 @@
 
 Tbrain is Tony's append-mostly personal memory: ratified nodes and human-approved why-edges beside a larger, explicitly unratified evidence store.
 
-The local app renders the brain.
-The command-line tools and local MCP server let Codex and other agents recall it, save explicit memories, understand deadlines, and append completion events without rewriting history.
+## Connect a hosted agent
+
+Use the HTTPS MCP URL shown on the owner's `/agents` page.
+For ChatGPT, use the private Tbrain Cloud connection in the account where you actually chat.
+See [hosted setup and verification](docs/tbrain.md#hosted-access) before changing a client.
+Hosted agents need no local install, sync job or running Mac.
 
 ## Portable daily memory
 
@@ -61,6 +65,9 @@ It does not promote session text into ratified nodes.
 Setup, privacy boundaries, operations, and verification are documented in [docs/fusion-bridge.md](docs/fusion-bridge.md).
 
 ## Connect a coding agent
+
+Only follow this section for a local stdio client that needs its own runtime.
+Hosted clients use the deployed server.
 
 ```bash
 npm run agents:install

@@ -1,4 +1,7 @@
-# Tbrain release evidence
+# Historical Tbrain release evidence
+
+The tunnel described here is retired.
+Use [hosted access](tbrain.md#hosted-access) for current setup and verification.
 
 Local and live verification date: September 10, 2026.
 Automated fixtures and ChatGPT write tests used isolated synthetic data in `brain_dev`.
