@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.154.1
+
+2026-12-18
+
+**API**
+
+- Offer the owner a save option when the registered ChatGPT app reconnects with its previous read scopes.
+
+---
+
 ## v0.154.0
 
 2026-12-18
