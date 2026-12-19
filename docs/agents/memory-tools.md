@@ -149,7 +149,14 @@ It does not check storage, exclusions, existing revisions, or permission to perf
 To disclose omissions or retain a provided source export, use the full transfer schema and `validate_transfer`.
 Validation returns field paths to repair without returning rejected private values.
 
-When the review is authorized and `archive_day` is available, pass the prepared transfer to it.
+Hosted clients never get `archive_day`.
+Check `owner_import` separately from direct capture and storage availability.
+Keep the exact `transfer` object as a private JSON file until verified.
+When present, give the owner `review.review_url` privately without opening it.
+If the review is too large or the link expires, give them the file and `import_url`.
+If the connector itself is down, the signed-in owner can open the hosted `/archive` page independently.
+Do not treat an app refresh, a backup link, or successful memory approval as a verified archive.
+For an authorized standalone review where `archive_day` is available, pass the prepared transfer to it.
 After an uncertain failure, retry the identical source key, revision and content.
 Never change the identity just to make a retry succeed.
 Only a committed result proves persistence; verify its `id` with `read_receipt` and read the source back.

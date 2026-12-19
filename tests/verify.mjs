@@ -1,4 +1,7 @@
 // Rehearse migrations, builds and both suites without using any caller database.
+import {createHash,randomBytes} from "node:crypto";
+import {makeClient} from "../scripts/brain.mjs";
+import {fixture} from "./helpers/tbrain-fixture.mjs";
 import {mkdtemp} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
@@ -19,6 +22,20 @@ async function isolated(run,check) {
     }
     await check(env);
   } finally {await database.close();}
+}
+
+async function hostedSmoke(run,env) {
+  const token=randomBytes(32).toString("base64url");
+  const client=makeClient({connectionString:env.DATABASE_URL});
+  await client.connect();
+  try {
+    await client.query("create schema tbrain_access; create table tbrain_access.grants(digest text,expires timestamptz,revoked boolean,client_id text)");
+    await client.query("insert into tbrain_access.grants values($1,'infinity',false,'chatgpt')",
+      [createHash("sha256").update(token).digest("hex")]);
+    await client.query("insert into brain_dev.sources(id,kind,label) values($1,'synthetic','smoke')",[fixture().source_id]);
+    await run(process.execPath,["tests/hosted-smoke.mjs"],{...env,TBRAIN_SMOKE_TOKEN:token});
+    if ((await client.query("select 1 from brain_dev.archive_records")).rowCount) throw Error("Preparation committed an archive");
+  } finally {await client.end();}
 }
 
 async function verify() {
@@ -45,6 +62,7 @@ async function verify() {
       await run("cargo",["build","--release","--locked","--example","rank-shadow"],env);
       await run(process.execPath,["--test","tests/agent-ranking.test.mjs"],{...env,TBRAIN_RANK_SHADOW:"1"});
       await run("npm",["run","build"],env);
+      await hostedSmoke(run,env);
     }),
   });
 }

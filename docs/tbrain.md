@@ -1,7 +1,10 @@
 # Tbrain operation and transfer
 
 Tbrain keeps source evidence in the existing PostgreSQL database and keeps assistant reflections separate from approved memories.
-The dedicated MCP server uses private stdio.
+For hosted clients use the canonical HTTPS `/api/mcp` endpoint.
+Follow [owner approval and release checks](passkeys.md#hosted-archive-approvals) for browser imports and private review links.
+Agent credentials cannot commit archive transfers.
+The standalone MCP server uses private stdio.
 It can run locally or behind an authorized Secure MCP Tunnel.
 It does not start a public web listener, and the existing local web app is not a remote authentication boundary.
 
@@ -9,9 +12,13 @@ It does not start a public web listener, and the existing local web app is not a
 
 Implemented and verified: file validation, authorized import, source exclusions, atomic receipts, replay/conflict handling, source revision history, bounded source reads, lexical search, shared recall provenance, private stdio capture and backup/restore.
 The automated tests use synthetic records in isolated local PostgreSQL databases.
-The September 10, 2026 release also applied the additive migration to production after a private backup, configured one authorized ChatGPT source, installed the pinned runtime for detected local clients, and connected a private ChatGPT developer-mode app through an OpenAI Secure MCP Tunnel.
+
+### Historical tunnel verification on September 10, 2026
+
+This describes an earlier deployment and does not verify the current hosted app.
+That release applied the additive migration to production after a private backup, configured one authorized ChatGPT source, installed the pinned runtime for detected local clients, and connected a private ChatGPT developer-mode app through an OpenAI Secure MCP Tunnel.
 The tunnel runtime key is restricted to Tunnels Read and Use.
-The managed local daemon is healthy and starts Tbrain through the pinned runtime.
+The managed local daemon ran Tbrain through the pinned runtime at that time.
 
 The ChatGPT connection discovered all eight tools.
 A synthetic source-export transfer committed to `brain_dev`, and a fresh ChatGPT conversation retrieved the exact passage, receipt ID, source platform, speaker, fidelity and coverage kind.
@@ -247,10 +254,10 @@ Run the repository's required `npm test`, `npm run lint` and `npm run typecheck`
 The dedicated CI workflow provisions a disposable PostgreSQL instance and exercises the actual CLI and stdio boundaries.
 See docs/tbrain-verification.md for measured results and scenario coverage.
 
-The production migration, source allowlist, private tunnel, restricted runtime key and private ChatGPT connection are complete.
+The historical tunnel test does not cover hosted OAuth, signed archive imports or the current ChatGPT tool catalog.
 The synthetic ChatGPT capture and fresh-conversation retrieval ran only against `brain_dev`.
 Each future archive still requires an explicit authorized request such as a close-of-day review and may include only material actually supplied to the client.
-The current ChatGPT permission flow asked for the synthetic write and received one-time permission.
+The historical ChatGPT permission flow asked for the synthetic write and received one-time permission.
 No reminders, paid-host commitment, public personal-data endpoint or synthetic production record is part of this release.
 
 ## Operation tracing

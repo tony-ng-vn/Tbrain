@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
     const denial = auth.deny(request);
     if (denial) return denial;
   }
-  if (path !== "/" && path !== "/agents") return NextResponse.next();
+  if (path !== "/" && path !== "/agents" && path !== "/archive") return NextResponse.next();
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64");
   const policy = [
     "default-src 'self'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
@@ -27,4 +27,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/agents", "/api/:path*"] };
+export const config = { matcher: ["/", "/agents", "/archive", "/api/:path*"] };

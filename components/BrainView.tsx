@@ -1,5 +1,4 @@
 "use client";
-import { verifiedPost } from "@/lib/graph-client";
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -134,7 +133,7 @@ export default function BrainView({ hosted = false }: { hosted?: boolean }) {
     clearSelection();
   };
 
-  const runIngest = async (file?: File) => {
+  const runIngest = async () => {
     setShowAdd(false);
     setShowTalk(false);
     clearSelection();
@@ -142,24 +141,12 @@ export default function BrainView({ hosted = false }: { hosted?: boolean }) {
     setIngestResult(null);
     setIngestError(null);
     try {
-      if (file && file.size > 4 * 1024 * 1024) throw new Error("Transfers must be 4 MiB or smaller.");
-      const body = await file?.text();
-      if (body !== undefined) {
-        const transfer = JSON.parse(body);
-        if (transfer?.format !== "tbrain.transfer.v1" || !Array.isArray(transfer.messages)) {
-          throw new Error("Choose a Tbrain transfer JSON file.");
-        }
-        if (!window.confirm("Archive " + transfer.messages.length + " messages from " + file?.name +
-          " as unratified evidence? The original export may be included.")) return;
-      }
-      const res = await verifiedPost("/api/ingest", {
-        body,
+      const res = await fetch("/api/ingest", {
         method: "POST",
         headers: { "x-fuzzy-brain-sync": "1" },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `request failed (${res.status})`);
-      if (file) { setIngestResult(data.output); return; }
       const fresh = await fetchGraph();
       if (!fresh) throw new Error("Sessions synced, but the graph did not refresh. Try reloading the page.");
       setIngestResult(data.output as string);
@@ -231,13 +218,7 @@ export default function BrainView({ hosted = false }: { hosted?: boolean }) {
           {hosted ? "search + draft" : "talk"}
         </button>
         {hosted ? <>
-          <label style={styles.addButton}>{ingesting ? "importing..." : "import transfer"}
-            <input hidden type="file" accept=".json" disabled={ingesting} onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void runIngest(file);
-            }} />
-          </label>
+          <form action="/archive"><button style={styles.addButton}>import transfer</button></form>
           <form action="/agents"><button style={styles.addButton}>agents</button></form><form action="/api/auth/logout" method="post"><button style={styles.addButton}>sign out</button></form></> :
         <button style={styles.addButton} disabled={ingesting} onClick={() => runIngest()}>
           {ingesting ? "syncing sessions..." : "sync sessions"}
