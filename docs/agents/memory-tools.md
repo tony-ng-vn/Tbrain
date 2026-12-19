@@ -149,14 +149,16 @@ It does not check storage, exclusions, existing revisions, or permission to perf
 To disclose omissions or retain a provided source export, use the full transfer schema and `validate_transfer`.
 Validation returns field paths to repair without returning rejected private values.
 
-Hosted clients never get `archive_day`.
-Check `owner_import` separately from direct capture and storage availability.
-Keep the exact `transfer` object as a private JSON file until verified.
+Check `status` and the actual tool list in the client performing the review.
+When `capture_enabled` is true and `archive_day` is available, submit the authorized transfer directly.
+Hosted and standalone clients both support this path.
+
+Otherwise check `owner_import` and keep the exact transfer as a private JSON file until verified.
 When present, give the owner `review.review_url` privately without opening it.
 If the review is too large or the link expires, give them the file and `import_url`.
 If the connector itself is down, the signed-in owner can open the hosted `/archive` page independently.
 Do not treat an app refresh, a backup link, or successful memory approval as a verified archive.
-For an authorized standalone review where `archive_day` is available, pass the prepared transfer to it.
+
 After an uncertain failure, retry the identical source key, revision and content.
 Never change the identity just to make a retry succeed.
 Only a committed result proves persistence; verify its `id` with `read_receipt` and read the source back.
@@ -214,11 +216,12 @@ Read commands preserve the older positional offset and limit arguments as well a
 
 ## Keep installed agents current
 
-The stable launcher runs committed `main` from the pinned runtime.
-After a release, run `npm run agents:install -- --runtime-only` from the canonical checkout.
-Version-only releases reuse the existing dependency installation.
-Start a fresh MCP connection to load the new tools; an already running server keeps the code it loaded at startup.
-The private tunnel and the database have separate availability requirements.
+Hosted clients use the deployed server.
+Refresh their tools after a deployment and [verify each connection](../tbrain.md#hosted-access).
+A local runtime install cannot update a hosted client.
+
+For local stdio installations only, follow [the pinned runtime guide](../../README.md#the-pinned-runtime).
+Restart the local MCP process to load the updated tools.
 Use `transfer_format` for offline discovery and `status` to test storage availability.
 
 Receipt support requires the additive memory migration before installing the new runtime.
