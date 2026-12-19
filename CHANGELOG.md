@@ -4,6 +4,21 @@ Changes to Tbrain.
 
 ---
 
+## v0.154.0
+
+2026-12-18
+
+**API**
+
+- Let the signed-in owner grant an agent read and save access once.
+  Existing tokens retain their previous permissions.
+
+**UI**
+
+- Connect and revoke agents with the owner session, without a passkey prompt.
+
+---
+
 ## v0.153.1
 
 2026-12-18
