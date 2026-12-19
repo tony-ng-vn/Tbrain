@@ -26,6 +26,8 @@ Skip local setup and runtime installation for hosted clients.
 
 To enable the seven built-in agent configurations, set `TBRAIN_NATIVE_OAUTH=1` on the hosted reader.
 Use the client ID and callback from [the client list](../lib/cloud-oauth.mjs) and request `read write offline_access`.
+An existing registration takes precedence when its ID or callback overlaps a built-in entry.
+Use the ID returned by registration in that case.
 Each client stores and renews its own grant.
 The callback only receives a one-use code during sign-in.
 Local client names are unverified, so approve only a sign-in you started on this computer and check its return address.

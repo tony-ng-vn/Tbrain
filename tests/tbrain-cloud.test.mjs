@@ -216,6 +216,21 @@ test("native OAuth only accepts opted-in client callbacks and pins Codex's per-l
   assert.equal((await exchange(client,rotate,origin)).status,400);
 });
 
+test("agent opt-in preserves existing clients when a callback or ID is already registered", async () => {
+  const {oauthClients}=await import("../lib/cloud-oauth.mjs");
+  const configured=[
+    {id:"tbrain-chatgpt",label:"ChatGPT",callback:"https://chatgpt.com/connector_platform_oauth_redirect"},
+    {id:"tbrain-claude",label:"Claude",callback:"https://claude.ai/api/mcp/auth_callback"},
+    {id:"tbrain-droid",label:"Other",callback:"https://client.example.test/callback"},
+  ];
+  const clients=oauthClients({TBRAIN_NATIVE_OAUTH:"1",TBRAIN_OAUTH_CLIENTS:JSON.stringify(configured)});
+  assert.deepEqual(clients.slice(0,3),configured);
+  assert.equal(clients.length,8);
+  assert.ok(clients.some(c=>c.id==="tbrain-codex"));
+  assert.equal(new Set(clients.map(c=>c.id)).size,clients.length);
+  assert.equal(new Set(clients.map(c=>c.callback)).size,clients.length);
+});
+
 test("redirects must match one configured HTTPS client exactly", async () => {
   const { oauthClients } = await import("../lib/cloud-oauth.mjs");
   assert.deepEqual(oauthClients({}),[]);

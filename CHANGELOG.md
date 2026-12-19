@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.155.1
+
+2026-12-19
+
+**API**
+
+- Keep existing OAuth registrations and renewals available when enabling a built-in client with the same callback or ID.
+
+---
+
 ## v0.155.0
 
 2026-12-19
