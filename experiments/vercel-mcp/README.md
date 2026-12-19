@@ -7,7 +7,7 @@ It uses no embedding model.
 
 ## Run the local test
 
-Install Tbrain's dependencies, then run `node --test tests/tbrain-vercel-mcp.test.mjs` from the repository root.
+Install Tbrain's dependencies, then run `node --test experiments/vercel-mcp/handler.test.mjs` from the repository root.
 
 ## Preview configuration
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHandler } from "../experiments/vercel-mcp/handler.mjs";
+import { createHandler } from "./handler.mjs";
 
 const token = "test-only";
 const request = (method, params, authorization) => new Request("https://example.test/api/mcp", {

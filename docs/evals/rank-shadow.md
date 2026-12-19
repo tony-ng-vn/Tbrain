@@ -6,10 +6,13 @@ Run these commands from the repository root.
 
 ```sh
 cargo build --locked --release --example rank-shadow
-TBRAIN_RANK_SHADOW=1 node --test --test-concurrency=1 \
+TBRAIN_RANK_BENCH=1 TBRAIN_RANK_SHADOW=1 node --test --test-concurrency=1 \
   tests/agent-ranking.test.mjs tests/agent-counterevidence.test.mjs \
   tests/agent-recall-scope.test.mjs tests/agent-evidence-provenance.test.mjs
 ```
+
+The default correctness run checks each query twice, once cold and once repeated.
+Set TBRAIN_RANK_BENCH=1 for the original twenty samples per query and latency diagnostics.
 
 Node supplies both the result and the comparison target.
 The fixture hook runs for a supplied brain_dev client inside the Node test runner.

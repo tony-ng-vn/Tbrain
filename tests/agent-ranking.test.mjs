@@ -6,6 +6,7 @@ import { recall } from "./helpers/rank-shadow.mjs";
 import { tokenize } from "../scripts/lib/retrieval/text.mjs";
 import { importTransfer } from "../scripts/lib/tbrain-store.mjs";
 import { fixture } from "./helpers/tbrain-fixture.mjs";
+const runs = process.env.TBRAIN_RANK_BENCH === "1" ? 20 : 2;
 const p95 = values => values.toSorted((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
 const key = hit => hit.node_id ?? hit.provenance.evidence_id;
 const marker = "orchard festival";
@@ -46,7 +47,7 @@ test("held-out bilingual candidate, ordering and source contracts", async t => {
       : new Set([ids[i]]);
     assert.ok(expected.size > 0);
     let first = 0, topTen = 0, present = 0, direct = 0;
-    for (let run = 0; run < 20; run++) {
+    for (let run = 0; run < runs; run++) {
       const probe = laneProbe(client);
       const start = performance.now();
       const result = await recall(query, { ...options, client: probe });
@@ -59,7 +60,7 @@ test("held-out bilingual candidate, ordering and source contracts", async t => {
     }
     const fraction = n => +(n / samples.length).toFixed(3);
     t.diagnostic(JSON.stringify({ locale, family, samples: samples.length, lane, laneHit: fraction(direct), candidateRecall: fraction(present),
-      topOne: fraction(first), recallAt10: fraction(topTen), p95ms: +p95(samples).toFixed(2) }));
+      topOne: fraction(first), recallAt10: fraction(topTen), p95ms: runs === 20 ? +p95(samples).toFixed(2) : undefined }));
     if (family !== "typo") assert.equal(direct, samples.length, locale + " " + family + " candidate");
     assert.equal(first, samples.length, locale + " " + family + " first place");
     assert.equal(topTen, samples.length, locale + " " + family + " top ten");

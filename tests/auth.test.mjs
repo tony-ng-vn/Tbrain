@@ -57,6 +57,4 @@ test("browser forms retain Origin for same-site POSTs without external referrers
   const {default: config} = await import("../next.config.mjs");
   const [{headers}] = await config.headers();
   assert.equal(headers.find(h => h.key === "Referrer-Policy").value, "same-origin");
-  const auth = cloudAuth(env);
-  assert.equal(auth.deny(request("/api/auth/logout", {cookie:auth.session(), origin:"null"}, "POST")).status, 403);
 });

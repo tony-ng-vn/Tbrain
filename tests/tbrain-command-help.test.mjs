@@ -31,15 +31,15 @@ test("every portable command explains its use without storage or input files", a
 });
 
 test("file commands expose the actual JSON format without reading a supplied file", async () => {
-  await Promise.all(["validate", "import", "report-outcome"].map(async command => {
+  const [, , report] = await Promise.all(["validate", "import", "report-outcome"].map(async command => {
     const result = await cli(command, "/PRIVATE_MISSING_FILE", "--help");
     const help = JSON.parse(result.stdout);
     assert.equal(help.input_schema.type, "object");
     assert.ok(help.input_schema.properties);
     assert.doesNotMatch(result.stdout, /PRIVATE_MISSING_FILE/);
     assert.equal(result.stderr, "");
+    return help;
   }));
-  const report = JSON.parse((await cli("report-outcome", "--help")).stdout);
   assert.ok(report.input_schema.properties.finding.enum.includes("incomplete_readback"));
   assert.match(report.note, /operation_id.*workflow_id/);
   assert.deepEqual(report.input_schema.required, ["stage", "outcome", "finding"]);
