@@ -48,3 +48,16 @@ test("inferred dates use the deadline's offset even when the server or season di
   assert.equal(deadline("Due November 7 2027"), "2027-11-08T07:59:59.999Z");
   assert.equal(deadline("Due August 5 2027 at 3pm UTC"), "2027-08-05T15:00:00.000Z");
 });
+
+test("deadline cues must describe the date they select", () => {
+  const title = "Apple Arcade repair (December 25, 2026).";
+  const referenceDate = new Date("2026-12-26T01:09:38.264Z");
+  const detect = text => inferDeadline({ title, text, referenceDate });
+  assert.equal(detect(title + "\nNo saves were modified by the repair."), null);
+  assert.equal(detect("Reviewed by Tony on December 25, 2026."), null);
+  assert.equal(detect("December 25, 2026. Fixed by restarting."), null);
+  assert.equal(detect("Due to an outage on December 25, 2026."), null);
+  assert.equal(detect("Submit by tomorrow. Reference: January 8, 2027.").matchedText, "tomorrow");
+  assert.equal(detect("The deadline is January 8, 2027.").matchedText, "January 8, 2027");
+  assert.equal(detect("January 8, 2027 is the deadline.").matchedText, "January 8, 2027");
+});
