@@ -4,6 +4,16 @@ Changes to Tbrain.
 
 ---
 
+## v0.156.1
+
+2026-12-25
+
+**Data**
+
+- Tbrain now requires deadline wording next to a date before creating a reminder. An unrelated "by" elsewhere in a note no longer turns its historical date into a deadline.
+
+---
+
 ## v0.156.0
 
 2026-12-19

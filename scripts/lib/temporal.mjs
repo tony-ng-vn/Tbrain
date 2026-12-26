@@ -3,7 +3,12 @@ import * as chrono from "chrono-node/en";
 
 export const DEFAULT_TIMEZONE = "America/Los_Angeles";
 
-const DEADLINE_CUE = /\b(?:by|deadline|due|expires?|expiration|through|until|valid\s+until|lasts?\s+(?:for|until))\b/i;
+const DEADLINE_CUE = /\b(?:by|deadline|due|expires?|expiration|through|until|lasts?\s+for)\b/i;
+const BEFORE_DATE = new RegExp(
+  DEADLINE_CUE.source + String.raw`(?:\s+(?:date|is|on|at|the|end of|close of business|no later than|by)){0,5}\s*[:=-]?\s*$`,
+  "i",
+);
+const AFTER_DATE = /^\s*(?:is\s+(?:the\s+)?|[-:]\s*)?(?:deadline|due date|expiration date)\b/i;
 
 export function normalizeTimestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) {
@@ -15,11 +20,15 @@ export function normalizeTimestamp(value) {
 }
 
 function resultScore(result, source, referenceDate) {
-  const before = source.slice(Math.max(0, result.index - 36), result.index);
-  const around = source.slice(Math.max(0, result.index - 24), result.index + result.text.length + 12);
-  let score = 0;
-  if (DEADLINE_CUE.test(before)) score += 8;
-  else if (DEADLINE_CUE.test(around)) score += 4;
+  // A year or future date can rank deadlines, but cannot establish one.
+  // Require the cue to introduce this date or label it directly afterwards.
+  const end = result.index + result.text.length;
+  const before = source.slice(Math.max(0, result.index - 80), result.index);
+  const after = source.slice(end, end + 40);
+  let score;
+  if (BEFORE_DATE.test(before)) score = 8;
+  else if (AFTER_DATE.test(after)) score = 4;
+  else return 0;
   if (result.start.isCertain("year")) score += 2;
   if (result.start.date().getTime() >= referenceDate.getTime()) score += 1;
   return score;
